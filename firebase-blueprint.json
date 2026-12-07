@@ -1,0 +1,371 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe user profile without PII email, including 2x/24h username change rate-limit state and watch stats.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-zA-Z0-9_]+$" },
+        "usernameWindowStart": { "type": "string", "format": "date-time" },
+        "usernameChangesInWindow": { "type": "number" },
+        "watchMinutes": { "type": "number" },
+        "avatarPreset": { "type": "string", "maxLength": 40 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["user", "moderator", "admin"] },
+        "isBanned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "username", "usernameWindowStart", "usernameChangesInWindow", "watchMinutes", "role", "isBanned", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document containing user email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "FavoriteStreamer": {
+      "title": "FavoriteStreamer",
+      "description": "A Kick streamer saved in the user's synchronized favorites list.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 80 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "sortOrder": { "type": "number" },
+        "notifyOnLive": { "type": "boolean" },
+        "addedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "username", "displayName", "category", "sortOrder", "notifyOnLive", "addedAt", "updatedAt"]
+    },
+    "WatchHistoryEntry": {
+      "title": "WatchHistoryEntry",
+      "description": "Record of a stream watched by the user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 80 },
+        "watchedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "channelSlug", "channelName", "category", "watchedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User preferences synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "language": { "type": "string", "enum": ["ar", "en"] },
+        "theme": { "type": "string", "enum": ["dark", "light", "auto"] },
+        "fontSize": { "type": "string", "enum": ["sm", "md", "lg"] },
+        "soundEnabled": { "type": "boolean" },
+        "soundVolume": { "type": "number" },
+        "defaultQuality": { "type": "string", "maxLength": 20 },
+        "smartContinuity": { "type": "boolean" },
+        "pushNotifications": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "language", "theme", "fontSize", "soundEnabled", "soundVolume", "defaultQuality", "smartContinuity", "pushNotifications", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "In-app notification entry for a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "type": { "type": "string", "enum": ["live", "system", "broadcast"] },
+        "channelSlug": { "type": "string", "maxLength": 64 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "body", "type", "isRead", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin privilege marker document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global platform configuration controlled completely by founder and admins.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "taglineAr": { "type": "string", "maxLength": 120 },
+        "taglineEn": { "type": "string", "maxLength": 120 },
+        "heroBadgeAr": { "type": "string", "maxLength": 60 },
+        "heroBadgeEn": { "type": "string", "maxLength": 60 },
+        "heroTitleAr": { "type": "string", "maxLength": 120 },
+        "heroTitleEn": { "type": "string", "maxLength": 120 },
+        "heroChannelSlug": { "type": "string", "maxLength": 64 },
+        "footerTextAr": { "type": "string", "maxLength": 200 },
+        "footerTextEn": { "type": "string", "maxLength": 200 },
+        "announcementAr": { "type": "string", "maxLength": 240 },
+        "announcementEn": { "type": "string", "maxLength": 240 },
+        "announcementType": { "type": "string", "enum": ["royal", "warning", "gold"] },
+        "announcementLink": { "type": "string", "maxLength": 300 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "secondaryColor": { "type": "string", "maxLength": 20 },
+        "defaultTheme": { "type": "string", "enum": ["dark", "light", "auto"] },
+        "defaultLanguage": { "type": "string", "enum": ["ar", "en"] },
+        "cardDensity": { "type": "string", "enum": ["comfortable", "compact"] },
+        "streamsPerRow": { "type": "number" },
+        "defaultHomeSort": { "type": "string", "enum": ["viewers", "recent"] },
+        "enableGlass": { "type": "boolean" },
+        "enableAnimations": { "type": "boolean" },
+        "enableChat": { "type": "boolean" },
+        "enableKickWsChat": { "type": "boolean" },
+        "enableMultiView": { "type": "boolean" },
+        "maxMultiViewSlots": { "type": "number" },
+        "enableStats": { "type": "boolean" },
+        "enableReplays": { "type": "boolean" },
+        "enablePolls": { "type": "boolean" },
+        "enableAiMood": { "type": "boolean" },
+        "enableSearch": { "type": "boolean" },
+        "enableManualAdd": { "type": "boolean" },
+        "enableNotifications": { "type": "boolean" },
+        "enableFavorites": { "type": "boolean" },
+        "enableAboutPage": { "type": "boolean" },
+        "showHeroSpotlight": { "type": "boolean" },
+        "showTrendingRow": { "type": "boolean" },
+        "showCategoriesBar": { "type": "boolean" },
+        "showFeaturedRow": { "type": "boolean" },
+        "showContinueWatching": { "type": "boolean" },
+        "showViewerCounts": { "type": "boolean" },
+        "allowRegistration": { "type": "boolean" },
+        "guestCanWatch": { "type": "boolean" },
+        "playerDefaultQuality": { "type": "string", "maxLength": 20 },
+        "playerDefaultAspect": { "type": "string", "enum": ["contain", "cover"] },
+        "enableDvrSeek": { "type": "boolean" },
+        "enablePlaybackSpeed": { "type": "boolean" },
+        "enableAudioBoost": { "type": "boolean" },
+        "enableFrameSnapshot": { "type": "boolean" },
+        "enableSleepTimer": { "type": "boolean" },
+        "enableMiniPlayer": { "type": "boolean" },
+        "showStreamTelemetry": { "type": "boolean" },
+        "autoReconnectLimit": { "type": "number" },
+        "chatSlowModeSec": { "type": "number" },
+        "chatMaxLength": { "type": "number" },
+        "linksAllowedInChat": { "type": "boolean" },
+        "blockedWords": { "type": "array" },
+        "hiddenCategories": { "type": "array" },
+        "blockedChannels": { "type": "array" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessageAr": { "type": "string", "maxLength": 300 },
+        "maintenanceMessageEn": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "announcementAr", "announcementEn", "accentColor", "enableChat", "enableMultiView", "enableStats", "updatedAt"]
+    },
+    "FeaturedStreamer": {
+      "title": "FeaturedStreamer",
+      "description": "Pinned or featured Kick channel curated by admins.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 80 },
+        "language": { "type": "string", "maxLength": 16 },
+        "priority": { "type": "number" },
+        "isPinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "username", "displayName", "category", "language", "priority", "isPinned", "createdAt", "updatedAt"]
+    },
+    "BroadcastMessage": {
+      "title": "BroadcastMessage",
+      "description": "Admin-sent broadcast notification for all users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "body", "senderUid", "createdAt"]
+    },
+    "StatsSnapshot": {
+      "title": "StatsSnapshot",
+      "description": "Hourly viewership snapshot for historical trend charts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hourKey": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "totalViewers": { "type": "number" },
+        "activeChannels": { "type": "number" },
+        "topChannelSlug": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "topChannelViewers": { "type": "number" },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "hourKey", "totalViewers", "activeChannels", "topChannelSlug", "topChannelViewers", "recordedByUid", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Live channel community chat message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "isAdminBadge": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "channelSlug", "authorUid", "authorName", "text", "isAdminBadge", "createdAt"]
+    },
+    "LivePoll": {
+      "title": "LivePoll",
+      "description": "Community poll created by founder or admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "question": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "options": { "type": "array" },
+        "count0": { "type": "number" },
+        "count1": { "type": "number" },
+        "count2": { "type": "number" },
+        "count3": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "question", "channelSlug", "options", "count0", "count1", "count2", "count3", "isActive", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "LivePollVote": {
+      "title": "LivePollVote",
+      "description": "Single vote record per user per poll.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pollId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "optionIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "pollId", "optionIndex", "createdAt"]
+    },
+    "ChannelPin": {
+      "title": "ChannelPin",
+      "description": "Founder/admin pinned announcement banner inside a channel chat.",
+      "type": "object",
+      "properties": {
+        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "pinnedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "pinnedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelSlug", "text", "pinnedByName", "pinnedByUid", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Founder and admin audit trail entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "target": { "type": "string", "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorName", "action", "target", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile summary (without PII email)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Private PII document storing email, owner/admin only."
+    },
+    "/users/{userId}/favorites/{streamerId}": {
+      "schema": { "$ref": "#/entities/FavoriteStreamer" },
+      "description": "User's favorite Kick streamers."
+    },
+    "/users/{userId}/history/{entryId}": {
+      "schema": { "$ref": "#/entities/WatchHistoryEntry" },
+      "description": "User's watch history entries."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User preferences synchronized across devices."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "User notifications log."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role grant records."
+    },
+    "/site_config/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Global site settings and maintenance mode."
+    },
+    "/featured_streamers/{slug}": {
+      "schema": { "$ref": "#/entities/FeaturedStreamer" },
+      "description": "Admin-curated featured streamers."
+    },
+    "/broadcasts/{broadcastId}": {
+      "schema": { "$ref": "#/entities/BroadcastMessage" },
+      "description": "Global admin broadcasts."
+    },
+    "/stats_snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/StatsSnapshot" },
+      "description": "Hourly viewership history snapshots."
+    },
+    "/channels/{channelSlug}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Live channel chat messages."
+    },
+    "/polls/{pollId}": {
+      "schema": { "$ref": "#/entities/LivePoll" },
+      "description": "Founder/admin live community polls."
+    },
+    "/polls/{pollId}/votes/{userId}": {
+      "schema": { "$ref": "#/entities/LivePollVote" },
+      "description": "User poll vote records."
+    },
+    "/channel_pins/{channelSlug}": {
+      "schema": { "$ref": "#/entities/ChannelPin" },
+      "description": "Founder/admin pinned message per channel chat."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Founder and admin action audit logs."
+    }
+  }
+}

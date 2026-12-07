@@ -1,0 +1,1733 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  ADMIN_EMAIL,
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from './lib/firebase';
+import { playUISound } from './lib/audio';
+import { fetchKickChannel, fetchKickData } from './lib/kickApi';
+import {
+  AppView,
+  AvatarPreset,
+  FavoriteStreamer,
+  FeaturedStreamer,
+  KickStreamItem,
+  SiteConfig,
+  StatsSnapshot,
+  ThemeMode,
+  UserNotification,
+  UserProfile,
+  UserSettings,
+  WatchHistoryEntry,
+} from './types';
+import { TRANSLATIONS } from './i18n/translations';
+import {
+  BellIcon,
+  BrandLogoMark,
+  CloseIcon,
+  FullscreenIcon,
+  HeartIcon,
+  HomeIcon,
+  InfoIcon,
+  MoonIcon,
+  PlayIcon,
+  SearchIcon,
+  SettingsIcon,
+  ShieldIcon,
+  StatsIcon,
+  SunIcon,
+  UserAvatar,
+  UserIcon,
+} from './components/icons/CustomIcons';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { AuthModal } from './components/AuthModal';
+import { AddStreamerModal } from './components/AddStreamerModal';
+import { HomeBrowseView } from './components/HomeBrowseView';
+import { PlayerWorkspace } from './components/PlayerWorkspace';
+import { SmartPlayer } from './components/SmartPlayer';
+import { FavoritesView } from './components/FavoritesView';
+import { StatsView } from './components/StatsView';
+import { NotificationsView } from './components/NotificationsView';
+import { ProfileView } from './components/ProfileView';
+import { SettingsView } from './components/SettingsView';
+import { AdminPanelView } from './components/AdminPanelView';
+import { AboutView } from './components/AboutView';
+import { CommandPalette } from './components/CommandPalette';
+import { ErrorBoundary } from './components/ErrorBoundary';
+
+const DEFAULT_SETTINGS: UserSettings = {
+  language: 'ar',
+  theme: 'dark',
+  fontSize: 'md',
+  soundEnabled: true,
+  soundVolume: 0.4,
+  defaultQuality: 'Auto',
+  smartContinuity: true,
+  pushNotifications: true,
+};
+
+const DEFAULT_SITE_CONFIG: SiteConfig = {
+  siteName: 'RESPECT FANS',
+  taglineAr: 'منصة البث المباشر العربية · بثوث حقيقية لحظة بلحظة',
+  taglineEn: 'Real-Time Kick Streaming Studio',
+  heroBadgeAr: 'بث مباشر الآن',
+  heroBadgeEn: 'LIVE SPOTLIGHT',
+  heroTitleAr: '',
+  heroTitleEn: '',
+  heroChannelSlug: '',
+  footerTextAr: 'RESPECT FANS · استوديو البث المباشر',
+  footerTextEn: 'RESPECT FANS · Live Streaming Studio',
+  accentColor: '#6C2BD9',
+  secondaryColor: '#A855F7',
+  defaultTheme: 'dark',
+  defaultLanguage: 'ar',
+  cardDensity: 'comfortable',
+  streamsPerRow: 4,
+  defaultHomeSort: 'viewers',
+  enableGlass: true,
+  enableAnimations: true,
+  announcementAr: '',
+  announcementEn: '',
+  announcementType: 'royal',
+  announcementLink: '',
+  enableChat: true,
+  enableKickWsChat: true,
+  enableMultiView: true,
+  maxMultiViewSlots: 4,
+  enableStats: true,
+  enableReplays: true,
+  enablePolls: true,
+  enableAiMood: true,
+  enableSearch: true,
+  enableManualAdd: true,
+  enableNotifications: true,
+  enableFavorites: true,
+  enableAboutPage: true,
+  showHeroSpotlight: true,
+  showTrendingRow: true,
+  showCategoriesBar: true,
+  showFeaturedRow: true,
+  showContinueWatching: true,
+  showViewerCounts: true,
+  allowRegistration: true,
+  guestCanWatch: true,
+  playerDefaultQuality: 'Auto',
+  playerDefaultAspect: 'contain',
+  enableDvrSeek: true,
+  enablePlaybackSpeed: true,
+  enableAudioBoost: true,
+  enableFrameSnapshot: true,
+  enableSleepTimer: true,
+  enableMiniPlayer: true,
+  showStreamTelemetry: true,
+  autoReconnectLimit: 8,
+  chatSlowModeSec: 0,
+  chatMaxLength: 260,
+  linksAllowedInChat: true,
+  blockedWords: [],
+  hiddenCategories: [],
+  blockedChannels: [],
+  maintenanceMode: false,
+  maintenanceMessageAr: '',
+  maintenanceMessageEn: '',
+};
+
+function hasSavedLocalSettings(): boolean {
+  try {
+    return Boolean(localStorage.getItem('rf_settings'));
+  } catch {
+    return false;
+  }
+}
+
+function readLocalSettings(): UserSettings {
+  try {
+    const raw = localStorage.getItem('rf_settings');
+    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    // القيم الافتراضية
+  }
+  return DEFAULT_SETTINGS;
+}
+
+function resolveTheme(mode: ThemeMode): 'dark' | 'light' {
+  if (mode === 'auto') {
+    const hour = new Date().getHours();
+    return hour >= 19 || hour < 6 ? 'dark' : 'light';
+  }
+  return mode;
+}
+
+function buildDefaultUsername(user: User): string {
+  const base = (user.email?.split('@')[0] || 'rf_user').replace(/[^a-zA-Z0-9_]/g, '_');
+  const suffix = user.uid.slice(0, 4).replace(/[^a-zA-Z0-9_]/g, '0');
+  const candidate = `${base}_${suffix}`.slice(0, 24);
+  return candidate.length >= 3 ? candidate : `rf_${suffix}`.padEnd(4, '0');
+}
+
+interface ToastItem {
+  id: string;
+  title: string;
+  body: string;
+}
+
+function RespectFansApp() {
+  const [view, setView] = useState<AppView>('home');
+  const [settings, setSettings] = useState<UserSettings>(readLocalSettings);
+  const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>(() =>
+    resolveTheme(readLocalSettings().theme)
+  );
+  const [user, setUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  const [streams, setStreams] = useState<KickStreamItem[]>([]);
+  const [streamFeedOk, setStreamFeedOk] = useState(true);
+  const [streamFeedMessage, setStreamFeedMessage] = useState<string | undefined>(undefined);
+  const [loadingStreams, setLoadingStreams] = useState(true);
+  const [activeChannel, setActiveChannel] = useState<KickStreamItem | null>(null);
+  const [multiChannels, setMultiChannels] = useState<KickStreamItem[]>([]);
+  const [miniPlayerDismissed, setMiniPlayerDismissed] = useState(false);
+
+  const [favorites, setFavorites] = useState<FavoriteStreamer[]>([]);
+  const [history, setHistory] = useState<WatchHistoryEntry[]>([]);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const [featured, setFeatured] = useState<FeaturedStreamer[]>([]);
+  const [snapshots, setSnapshots] = useState<StatsSnapshot[]>([]);
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const knownLiveRef = useRef<Set<string>>(new Set());
+
+  const lang = settings.language;
+  const t = TRANSLATIONS[lang];
+  const isAr = lang === 'ar';
+
+  const showToast = useCallback(
+    (title: string, body: string, sound = true) => {
+      const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, body }]);
+      if (sound) {
+        playUISound('notify', settings.soundEnabled, settings.soundVolume);
+      }
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, 4500);
+    },
+    [settings.soundEnabled, settings.soundVolume]
+  );
+
+  // مزامنة اللغة والاتجاه والمظهر وحجم الخط + الألوان والزجاج والأنيميشن من إعدادات الإدارة
+  useEffect(() => {
+    const syncTheme = () => {
+      const resolved = resolveTheme(settings.theme);
+      setEffectiveTheme(resolved);
+      const root = document.documentElement;
+      root.lang = settings.language;
+      root.dir = settings.language === 'ar' ? 'rtl' : 'ltr';
+      if (resolved === 'dark') {
+        root.classList.add('dark');
+      } else {
+        root.classList.remove('dark');
+      }
+      const fontScale = settings.fontSize === 'sm' ? '14px' : settings.fontSize === 'lg' ? '18px' : '16px';
+      root.style.fontSize = fontScale;
+    };
+
+    syncTheme();
+    localStorage.setItem('rf_settings', JSON.stringify(settings));
+
+    if (settings.theme !== 'auto') return;
+    const timer = setInterval(syncTheme, 60_000);
+    return () => clearInterval(timer);
+  }, [settings]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--rf-primary', siteConfig.accentColor || '#6C2BD9');
+    root.style.setProperty('--rf-secondary', siteConfig.secondaryColor || '#A855F7');
+    root.dataset.glass = siteConfig.enableGlass === false ? 'off' : 'on';
+    root.dataset.animations = siteConfig.enableAnimations === false ? 'off' : 'on';
+  }, [siteConfig]);
+
+  // اختصار لوحة المفاتيح العام (Ctrl+K أو /)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (siteConfig.enableSearch === false) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setCommandOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [siteConfig.enableSearch]);
+
+  // جلب القنوات الحية من البروكسي الحقيقي (/api/kick/streams)
+  const loadStreams = useCallback(async () => {
+    setLoadingStreams(true);
+    try {
+      const res = await fetchKickData();
+      setStreams(res.streams);
+      setStreamFeedOk(res.ok);
+      setStreamFeedMessage(res.message);
+      setActiveChannel((prev) => prev || res.streams[0] || null);
+      setMultiChannels((prev) => (prev.length > 0 ? prev : res.streams.slice(0, 1)));
+    } catch {
+      setStreamFeedOk(false);
+    } finally {
+      setLoadingStreams(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStreams();
+    const timer = setInterval(loadStreams, 60_000);
+    return () => clearInterval(timer);
+  }, [loadStreams]);
+
+  // الاستماع لحالة المصادقة (الحفاظ الكامل على منطق تسجيل الدخول وعزل PII)
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      if (!currentUser) {
+        setIsAdmin(false);
+        setUserProfile(null);
+        setFavorites([]);
+        setHistory([]);
+        setNotifications([]);
+        setAuthReady(true);
+        return;
+      }
+
+      const verifiedAdminEmail =
+        currentUser.email === ADMIN_EMAIL && currentUser.emailVerified;
+
+      try {
+        const userRef = doc(db, 'users', currentUser.uid);
+        const existingSnap = await getDoc(userRef);
+        const cleanName = (
+          currentUser.displayName ||
+          currentUser.email?.split('@')[0] ||
+          'مستخدم'
+        ).slice(0, 80);
+        const defaultUsername = buildDefaultUsername(currentUser);
+
+        if (!existingSnap.exists()) {
+          await setDoc(userRef, {
+            uid: currentUser.uid,
+            displayName: cleanName,
+            username: defaultUsername,
+            usernameWindowStart: serverTimestamp(),
+            usernameChangesInWindow: 0,
+            watchMinutes: 0,
+            avatarPreset: 'royal',
+            ...(currentUser.photoURL && currentUser.photoURL.startsWith('https://')
+              ? { photoURL: currentUser.photoURL.slice(0, 500) }
+              : {}),
+            role: verifiedAdminEmail ? 'admin' : 'user',
+            isBanned: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const existingData = existingSnap.data();
+          if (!existingData.username) {
+            await updateDoc(userRef, {
+              username: defaultUsername,
+              usernameWindowStart: serverTimestamp(),
+              usernameChangesInWindow: 0,
+              watchMinutes: typeof existingData.watchMinutes === 'number' ? existingData.watchMinutes : 0,
+              avatarPreset: existingData.avatarPreset || 'royal',
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        if (currentUser.email) {
+          await setDoc(doc(db, 'users', currentUser.uid, 'private', 'info'), {
+            uid: currentUser.uid,
+            email: currentUser.email.slice(0, 254),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        if (verifiedAdminEmail) {
+          setIsAdmin(true);
+          await setDoc(doc(db, 'admins', currentUser.uid), {
+            uid: currentUser.uid,
+            grantedBy: currentUser.uid,
+            createdAt: serverTimestamp(),
+          }).catch(() => {});
+        } else {
+          const data = existingSnap.data();
+          setIsAdmin(data?.role === 'admin');
+        }
+      } catch {
+        // تعامل صامت مع أخطاء المزامنة الأولية
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return unsub;
+  }, []);
+
+  // جلب الإعدادات العامة للموقع كاملة لحظياً
+  useEffect(() => {
+    const unsubCfg = onSnapshot(
+      doc(db, 'site_config', 'global'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          const merged: SiteConfig = {
+            ...DEFAULT_SITE_CONFIG,
+            siteName: String(d.siteName || 'RESPECT FANS'),
+            taglineAr: typeof d.taglineAr === 'string' ? d.taglineAr : DEFAULT_SITE_CONFIG.taglineAr,
+            taglineEn: typeof d.taglineEn === 'string' ? d.taglineEn : DEFAULT_SITE_CONFIG.taglineEn,
+            heroBadgeAr: typeof d.heroBadgeAr === 'string' ? d.heroBadgeAr : DEFAULT_SITE_CONFIG.heroBadgeAr,
+            heroBadgeEn: typeof d.heroBadgeEn === 'string' ? d.heroBadgeEn : DEFAULT_SITE_CONFIG.heroBadgeEn,
+            heroTitleAr: typeof d.heroTitleAr === 'string' ? d.heroTitleAr : '',
+            heroTitleEn: typeof d.heroTitleEn === 'string' ? d.heroTitleEn : '',
+            heroChannelSlug: typeof d.heroChannelSlug === 'string' ? d.heroChannelSlug : '',
+            footerTextAr: typeof d.footerTextAr === 'string' ? d.footerTextAr : DEFAULT_SITE_CONFIG.footerTextAr,
+            footerTextEn: typeof d.footerTextEn === 'string' ? d.footerTextEn : DEFAULT_SITE_CONFIG.footerTextEn,
+            accentColor: String(d.accentColor || '#6C2BD9'),
+            secondaryColor: typeof d.secondaryColor === 'string' ? d.secondaryColor : '#A855F7',
+            defaultTheme: d.defaultTheme === 'light' || d.defaultTheme === 'auto' ? d.defaultTheme : 'dark',
+            defaultLanguage: d.defaultLanguage === 'en' ? 'en' : 'ar',
+            cardDensity: d.cardDensity === 'compact' ? 'compact' : 'comfortable',
+            streamsPerRow: typeof d.streamsPerRow === 'number' ? d.streamsPerRow : 4,
+            defaultHomeSort: d.defaultHomeSort === 'recent' ? 'recent' : 'viewers',
+            enableGlass: d.enableGlass !== false,
+            enableAnimations: d.enableAnimations !== false,
+            announcementAr: String(d.announcementAr || ''),
+            announcementEn: String(d.announcementEn || ''),
+            announcementType:
+              d.announcementType === 'warning' || d.announcementType === 'gold'
+                ? d.announcementType
+                : 'royal',
+            announcementLink: typeof d.announcementLink === 'string' ? d.announcementLink : '',
+            enableChat: d.enableChat !== false,
+            enableKickWsChat: d.enableKickWsChat !== false,
+            enableMultiView: d.enableMultiView !== false,
+            maxMultiViewSlots: typeof d.maxMultiViewSlots === 'number' ? d.maxMultiViewSlots : 4,
+            enableStats: d.enableStats !== false,
+            enableReplays: d.enableReplays !== false,
+            enablePolls: d.enablePolls !== false,
+            enableAiMood: d.enableAiMood !== false,
+            enableSearch: d.enableSearch !== false,
+            enableManualAdd: d.enableManualAdd !== false,
+            enableNotifications: d.enableNotifications !== false,
+            enableFavorites: d.enableFavorites !== false,
+            enableAboutPage: d.enableAboutPage !== false,
+            showHeroSpotlight: d.showHeroSpotlight !== false,
+            showTrendingRow: d.showTrendingRow !== false,
+            showCategoriesBar: d.showCategoriesBar !== false,
+            showFeaturedRow: d.showFeaturedRow !== false,
+            showContinueWatching: d.showContinueWatching !== false,
+            showViewerCounts: d.showViewerCounts !== false,
+            allowRegistration: d.allowRegistration !== false,
+            guestCanWatch: d.guestCanWatch !== false,
+            playerDefaultQuality: typeof d.playerDefaultQuality === 'string' ? d.playerDefaultQuality : 'Auto',
+            playerDefaultAspect: d.playerDefaultAspect === 'cover' ? 'cover' : 'contain',
+            enableDvrSeek: d.enableDvrSeek !== false,
+            enablePlaybackSpeed: d.enablePlaybackSpeed !== false,
+            enableAudioBoost: d.enableAudioBoost !== false,
+            enableFrameSnapshot: d.enableFrameSnapshot !== false,
+            enableSleepTimer: d.enableSleepTimer !== false,
+            enableMiniPlayer: d.enableMiniPlayer !== false,
+            showStreamTelemetry: d.showStreamTelemetry !== false,
+            autoReconnectLimit: typeof d.autoReconnectLimit === 'number' ? d.autoReconnectLimit : 8,
+            chatSlowModeSec: typeof d.chatSlowModeSec === 'number' ? d.chatSlowModeSec : 0,
+            chatMaxLength: typeof d.chatMaxLength === 'number' ? d.chatMaxLength : 260,
+            linksAllowedInChat: d.linksAllowedInChat !== false,
+            blockedWords: Array.isArray(d.blockedWords) ? d.blockedWords.map(String) : [],
+            hiddenCategories: Array.isArray(d.hiddenCategories) ? d.hiddenCategories.map(String) : [],
+            blockedChannels: Array.isArray(d.blockedChannels) ? d.blockedChannels.map(String) : [],
+            maintenanceMode: Boolean(d.maintenanceMode),
+            maintenanceMessageAr: String(d.maintenanceMessageAr || ''),
+            maintenanceMessageEn: String(d.maintenanceMessageEn || ''),
+          };
+          setSiteConfig(merged);
+
+          if (!hasSavedLocalSettings()) {
+            setSettings((prev) => ({
+              ...prev,
+              theme: merged.defaultTheme || prev.theme,
+              language: merged.defaultLanguage || prev.language,
+              defaultQuality: merged.playerDefaultQuality || prev.defaultQuality,
+            }));
+          }
+        }
+      },
+      () => {}
+    );
+
+    const unsubFeat = onSnapshot(
+      query(
+        collection(db, 'featured_streamers'),
+        where('priority', '>=', 0),
+        orderBy('priority', 'asc'),
+        limit(20)
+      ),
+      (snap) => {
+        setFeatured(
+          snap.docs.map((d) => {
+            const x = d.data();
+            return {
+              slug: d.id,
+              username: String(x.username || d.id),
+              displayName: String(x.displayName || d.id),
+              category: String(x.category || ''),
+              language: String(x.language || 'ar'),
+              priority: Number(x.priority || 0),
+              isPinned: Boolean(x.isPinned),
+            };
+          })
+        );
+      },
+      () => {}
+    );
+
+    getDocs(
+      query(
+        collection(db, 'stats_snapshots'),
+        where('totalViewers', '>=', 0),
+        orderBy('createdAt', 'asc'),
+        limit(24)
+      )
+    )
+      .then((snap) => {
+        setSnapshots(
+          snap.docs.map((d) => {
+            const x = d.data();
+            return {
+              id: d.id,
+              hourKey: String(x.hourKey || ''),
+              totalViewers: Number(x.totalViewers || 0),
+              activeChannels: Number(x.activeChannels || 0),
+              topChannelSlug: String(x.topChannelSlug || ''),
+              topChannelViewers: Number(x.topChannelViewers || 0),
+              createdAt:
+                x.createdAt && typeof x.createdAt.toDate === 'function'
+                  ? x.createdAt.toDate().toISOString()
+                  : new Date().toISOString(),
+            };
+          })
+        );
+      })
+      .catch(() => {});
+
+    return () => {
+      unsubCfg();
+      unsubFeat();
+    };
+  }, []);
+
+  // مزامنة ملف المستخدم، المفضلة، الإعدادات، السجل والإشعارات
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const uid = user.uid;
+
+    const unsubProfile = onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data();
+        setUserProfile({
+          uid,
+          displayName: String(d.displayName || user.displayName || 'User'),
+          username: String(d.username || buildDefaultUsername(user)),
+          usernameWindowStart:
+            d.usernameWindowStart && typeof d.usernameWindowStart.toDate === 'function'
+              ? d.usernameWindowStart.toDate()
+              : null,
+          usernameChangesInWindow: Number(d.usernameChangesInWindow || 0),
+          watchMinutes: Number(d.watchMinutes || 0),
+          avatarPreset: (d.avatarPreset as AvatarPreset) || 'royal',
+          photoURL: typeof d.photoURL === 'string' ? d.photoURL : undefined,
+          role: (d.role as UserProfile['role']) || 'user',
+          isBanned: Boolean(d.isBanned),
+          createdAt:
+            d.createdAt && typeof d.createdAt.toDate === 'function'
+              ? d.createdAt.toDate()
+              : null,
+          updatedAt:
+            d.updatedAt && typeof d.updatedAt.toDate === 'function'
+              ? d.updatedAt.toDate()
+              : null,
+        });
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
+    );
+
+    getDoc(doc(db, 'users', uid, 'settings', 'preferences'))
+      .then((snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setSettings((prev) => ({
+            ...prev,
+            language: d.language === 'en' ? 'en' : 'ar',
+            theme: d.theme === 'light' || d.theme === 'auto' ? d.theme : 'dark',
+            fontSize: d.fontSize === 'sm' || d.fontSize === 'lg' ? d.fontSize : 'md',
+            soundEnabled: Boolean(d.soundEnabled),
+            soundVolume: typeof d.soundVolume === 'number' ? d.soundVolume : 0.4,
+            defaultQuality: String(d.defaultQuality || 'Auto'),
+            smartContinuity: Boolean(d.smartContinuity),
+            pushNotifications: Boolean(d.pushNotifications),
+          }));
+        }
+      })
+      .catch(() => {});
+
+    const favPath = `users/${uid}/favorites`;
+    const unsubFav = onSnapshot(
+      query(
+        collection(db, favPath),
+        where('ownerId', '==', uid),
+        orderBy('sortOrder', 'asc'),
+        limit(50)
+      ),
+      (snap) => {
+        setFavorites(
+          snap.docs.map((d) => {
+            const x = d.data();
+            return {
+              id: d.id,
+              ownerId: uid,
+              username: String(x.username || d.id),
+              displayName: String(x.displayName || d.id),
+              category: String(x.category || 'Just Chatting'),
+              thumbnailUrl: typeof x.thumbnailUrl === 'string' ? x.thumbnailUrl : undefined,
+              sortOrder: Number(x.sortOrder || 0),
+              notifyOnLive: Boolean(x.notifyOnLive),
+            };
+          })
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, favPath)
+    );
+
+    const histPath = `users/${uid}/history`;
+    const unsubHist = onSnapshot(
+      query(
+        collection(db, histPath),
+        where('ownerId', '==', uid),
+        orderBy('watchedAt', 'desc'),
+        limit(20)
+      ),
+      (snap) => {
+        setHistory(
+          snap.docs.map((d) => {
+            const x = d.data();
+            return {
+              id: d.id,
+              ownerId: uid,
+              channelSlug: String(x.channelSlug || ''),
+              channelName: String(x.channelName || ''),
+              category: String(x.category || ''),
+              watchedAt:
+                x.watchedAt && typeof x.watchedAt.toDate === 'function'
+                  ? x.watchedAt.toDate().toISOString()
+                  : new Date().toISOString(),
+            };
+          })
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, histPath)
+    );
+
+    const notifPath = `users/${uid}/notifications`;
+    const unsubNotif = onSnapshot(
+      query(
+        collection(db, notifPath),
+        where('ownerId', '==', uid),
+        orderBy('createdAt', 'desc'),
+        limit(30)
+      ),
+      (snap) => {
+        setNotifications(
+          snap.docs.map((d) => {
+            const x = d.data();
+            return {
+              id: d.id,
+              ownerId: uid,
+              title: String(x.title || ''),
+              body: String(x.body || ''),
+              type: (x.type as UserNotification['type']) || 'system',
+              channelSlug: typeof x.channelSlug === 'string' ? x.channelSlug : undefined,
+              isRead: Boolean(x.isRead),
+              createdAt:
+                x.createdAt && typeof x.createdAt.toDate === 'function'
+                  ? x.createdAt.toDate().toISOString()
+                  : new Date().toISOString(),
+            };
+          })
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, notifPath)
+    );
+
+    const unsubBroadcast = onSnapshot(
+      query(
+        collection(db, 'broadcasts'),
+        where('createdAt', '>', new Date(Date.now() - 24 * 60 * 60 * 1000)),
+        orderBy('createdAt', 'desc'),
+        limit(5)
+      ),
+      (snap) => {
+        snap.docChanges().forEach((chg) => {
+          if (chg.type === 'added') {
+            const d = chg.doc.data();
+            const seenKey = `rf_bc_${chg.doc.id}`;
+            if (!localStorage.getItem(seenKey)) {
+              localStorage.setItem(seenKey, '1');
+              showToast(String(d.title || 'RESPECT FANS'), String(d.body || ''));
+            }
+          }
+        });
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubProfile();
+      unsubFav();
+      unsubHist();
+      unsubNotif();
+      unsubBroadcast();
+    };
+  }, [authReady, user, showToast]);
+
+  // إشعار عند بدء بث ستريمر مفضل
+  useEffect(() => {
+    if (!favorites.length || !streams.length) return;
+    const liveMap = new Map(streams.map((s) => [s.slug, s]));
+    favorites.forEach((fav) => {
+      const live = liveMap.get(fav.id);
+      if (live?.isLive && fav.notifyOnLive && !knownLiveRef.current.has(fav.id)) {
+        knownLiveRef.current.add(fav.id);
+        if (settings.pushNotifications) {
+          const title = isAr ? `${fav.displayName} يبث الآن!` : `${fav.displayName} is LIVE!`;
+          const body = live.title;
+          showToast(title, body);
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            new Notification(title, { body, icon: '/pwa-192x192.png' });
+          }
+        }
+      }
+    });
+  }, [favorites, streams, settings.pushNotifications, isAr, showToast]);
+
+  const handleUpdateSettings = async (patch: Partial<UserSettings>) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    playUISound('settings', next.soundEnabled, next.soundVolume);
+
+    if (user) {
+      const path = `users/${user.uid}/settings/preferences`;
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'settings', 'preferences'), {
+          ownerId: user.uid,
+          language: next.language,
+          theme: next.theme,
+          fontSize: next.fontSize,
+          soundEnabled: next.soundEnabled,
+          soundVolume: next.soundVolume,
+          defaultQuality: next.defaultQuality,
+          smartContinuity: next.smartContinuity,
+          pushNotifications: next.pushNotifications,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, path);
+      }
+    }
+  };
+
+  const handleTrackWatchMinute = useCallback(async () => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        watchMinutes: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // تجاهل
+    }
+  }, [user]);
+
+  const handleCaptureSnapshot = useCallback(async () => {
+    if (!user || !user.emailVerified || streams.length === 0) return;
+    const now = new Date();
+    const hourKey = `${now.toISOString().slice(0, 13)}`;
+    const snapId = `snap_${hourKey.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const total = streams.reduce((acc, s) => acc + s.viewersCount, 0);
+    const top = [...streams].sort((a, b) => b.viewersCount - a.viewersCount)[0];
+    if (!top) return;
+
+    try {
+      await setDoc(doc(db, 'stats_snapshots', snapId), {
+        id: snapId,
+        hourKey,
+        totalViewers: total,
+        activeChannels: streams.length,
+        topChannelSlug: top.slug,
+        topChannelViewers: top.viewersCount,
+        recordedByUid: user.uid,
+        createdAt: serverTimestamp(),
+      });
+      localStorage.setItem('rf_last_snap_hour', hourKey);
+      showToast(
+        isAr ? 'تم حفظ اللقطة التاريخية' : 'Snapshot Saved',
+        `${total.toLocaleString()} ${t.viewers}`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `stats_snapshots/${snapId}`);
+    }
+  }, [user, streams, isAr, t.viewers, showToast]);
+
+  useEffect(() => {
+    if (!user || !user.emailVerified || streams.length === 0) return;
+    const hourKey = new Date().toISOString().slice(0, 13);
+    if (localStorage.getItem('rf_last_snap_hour') !== hourKey) {
+      const top = [...streams].sort((a, b) => b.viewersCount - a.viewersCount)[0];
+      if (!top) return;
+      localStorage.setItem('rf_last_snap_hour', hourKey);
+      const snapId = `snap_${hourKey.replace(/[^a-zA-Z0-9]/g, '_')}`;
+      const total = streams.reduce((acc, s) => acc + s.viewersCount, 0);
+      setDoc(doc(db, 'stats_snapshots', snapId), {
+        id: snapId,
+        hourKey,
+        totalViewers: total,
+        activeChannels: streams.length,
+        topChannelSlug: top.slug,
+        topChannelViewers: top.viewersCount,
+        recordedByUid: user.uid,
+        createdAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+  }, [user, streams]);
+
+  const recordWatchHistory = useCallback(
+    async (ch: KickStreamItem) => {
+      if (!user) return;
+      const entryId = `h_${Date.now()}_${ch.slug.slice(0, 16)}`;
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'history', entryId), {
+          id: entryId,
+          ownerId: user.uid,
+          channelSlug: ch.slug,
+          channelName: ch.displayName.slice(0, 80),
+          category: ch.category.slice(0, 80),
+          watchedAt: serverTimestamp(),
+        });
+      } catch {
+        // تجاهل
+      }
+    },
+    [user]
+  );
+
+  const maxSlots = Math.min(4, Math.max(2, Number(siteConfig.maxMultiViewSlots || 4)));
+
+  const handleWatchChannel = useCallback(
+    (ch: KickStreamItem) => {
+      setMiniPlayerDismissed(false);
+      setActiveChannel(ch);
+      setMultiChannels((prev) => {
+        if (prev.some((p) => p.slug === ch.slug)) return prev;
+        return [ch, ...prev].slice(0, maxSlots);
+      });
+      setView('player');
+      recordWatchHistory(ch);
+    },
+    [recordWatchHistory, maxSlots]
+  );
+
+  const handleLaunchMultiChannels = useCallback(
+    (channels: KickStreamItem[]) => {
+      if (channels.length === 0) return;
+      const sliced = channels.slice(0, maxSlots);
+      setMiniPlayerDismissed(false);
+      setActiveChannel(sliced[0]);
+      setMultiChannels(sliced);
+      setView('player');
+    },
+    [maxSlots]
+  );
+
+  const handleWatchBySlug = useCallback(
+    async (slug: string) => {
+      const clean = slug.trim().toLowerCase();
+      const found = streams.find((s) => s.slug.toLowerCase() === clean);
+      if (found && found.playbackUrl) {
+        handleWatchChannel(found);
+        return;
+      }
+      try {
+        const { channel } = await fetchKickChannel(clean);
+        handleWatchChannel(channel);
+      } catch {
+        if (found) {
+          handleWatchChannel(found);
+          return;
+        }
+        showToast(isAr ? 'تعذر فتح القناة' : 'Unable to open channel', clean);
+      }
+    },
+    [streams, handleWatchChannel, showToast, isAr]
+  );
+
+  const handleAddStreamer = useCallback(
+    async (ch: KickStreamItem) => {
+      if (!user) {
+        setAuthModalOpen(true);
+        return;
+      }
+      const path = `users/${user.uid}/favorites/${ch.slug}`;
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'favorites', ch.slug), {
+          id: ch.slug,
+          ownerId: user.uid,
+          username: ch.username,
+          displayName: ch.displayName,
+          category: ch.category,
+          ...(ch.thumbnailUrl ? { thumbnailUrl: ch.thumbnailUrl.slice(0, 500) } : {}),
+          sortOrder: favorites.length,
+          notifyOnLive: true,
+          addedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        playUISound('add', settings.soundEnabled, settings.soundVolume);
+        showToast(
+          isAr ? 'تمت إضافة الستريمر' : 'Streamer Added',
+          ch.displayName,
+          false
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, path);
+      }
+    },
+    [user, favorites.length, settings.soundEnabled, settings.soundVolume, isAr, showToast]
+  );
+
+  const handleRemoveFavorite = useCallback(
+    async (streamerId: string) => {
+      if (!user) return;
+      const path = `users/${user.uid}/favorites/${streamerId}`;
+      try {
+        await deleteDoc(doc(db, 'users', user.uid, 'favorites', streamerId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [user]
+  );
+
+  const handleToggleFavorite = useCallback(
+    async (ch: KickStreamItem) => {
+      if (!user) {
+        setAuthModalOpen(true);
+        return;
+      }
+      const exists = favorites.some((f) => f.id === ch.slug);
+      if (exists) {
+        await handleRemoveFavorite(ch.slug);
+      } else {
+        await handleAddStreamer(ch);
+      }
+    },
+    [user, favorites, handleRemoveFavorite, handleAddStreamer]
+  );
+
+  const handleToggleNotify = async (fav: FavoriteStreamer) => {
+    if (!user) return;
+    const path = `users/${user.uid}/favorites/${fav.id}`;
+    try {
+      await updateDoc(doc(db, 'users', user.uid, 'favorites', fav.id), {
+        notifyOnLive: !fav.notifyOnLive,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const handleReorderFavorites = async (nextOrder: FavoriteStreamer[]) => {
+    setFavorites(nextOrder);
+    if (!user) return;
+    const batch = writeBatch(db);
+    nextOrder.forEach((item, index) => {
+      batch.update(doc(db, 'users', user.uid, 'favorites', item.id), {
+        sortOrder: index,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/favorites`);
+    }
+  };
+
+  const handleMarkNotifRead = async (id: string) => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'users', user.uid, 'notifications', id), { isRead: true });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/notifications/${id}`);
+    }
+  };
+
+  const handleMarkAllNotifsRead = async () => {
+    if (!user) return;
+    const batch = writeBatch(db);
+    notifications
+      .filter((n) => !n.isRead)
+      .forEach((n) => {
+        batch.update(doc(db, 'users', user.uid, 'notifications', n.id), { isRead: true });
+      });
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/notifications`);
+    }
+  };
+
+  const handleDeleteNotif = async (id: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'users', user.uid, 'notifications', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/notifications/${id}`);
+    }
+  };
+
+  const handleRequestBrowserPush = async () => {
+    if (typeof Notification === 'undefined') return;
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      showToast(
+        isAr ? 'تم تفعيل الإشعارات' : 'Push Enabled',
+        isAr ? 'ستصلك تنبيهات عند بدء بث ستريمرزك.' : 'You will be notified when streamers go live.'
+      );
+    }
+  };
+
+  const openView = useCallback(
+    (next: AppView) => {
+      if (next === 'settings') {
+        playUISound('settings', settings.soundEnabled, settings.soundVolume);
+      }
+      setView(next);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [settings.soundEnabled, settings.soundVolume]
+  );
+
+  const handleOpenManualAdd = useCallback(() => setAddModalOpen(true), []);
+  const handleRequireSignIn = useCallback(() => setAuthModalOpen(true), []);
+  const handleAddToMulti = useCallback(
+    (ch: KickStreamItem) => {
+      setMultiChannels((prev) => {
+        if (prev.some((p) => p.slug === ch.slug)) return prev;
+        if (prev.length >= maxSlots) {
+          showToast(
+            isAr ? `الحد الأقصى ${maxSlots} قنوات` : `Max ${maxSlots} Channels`,
+            isAr
+              ? 'أزل إحدى القنوات من المشاهدة المتعددة أولاً.'
+              : 'Remove one stream from Multi-View first.',
+            false
+          );
+          return prev;
+        }
+        showToast(
+          isAr ? 'أُضيف للمشاهدة المتعددة' : 'Added to Multi-View',
+          ch.displayName,
+          false
+        );
+        return [...prev, ch];
+      });
+    },
+    [isAr, showToast, maxSlots]
+  );
+
+  const handleRemoveFromMulti = useCallback((slug: string) => {
+    setMultiChannels((prev) => prev.filter((p) => p.slug !== slug));
+  }, []);
+
+  const favoriteSlugs = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.isRead).length,
+    [notifications]
+  );
+
+  const totalLiveViewers = useMemo(
+    () => streams.reduce((acc, s) => acc + s.viewersCount, 0),
+    [streams]
+  );
+
+  const railNavItems: { id: AppView; label: string; icon: React.ReactNode; badge?: number }[] = [
+    { id: 'home', label: t.navHome, icon: <HomeIcon className="w-4 h-4" /> },
+    { id: 'player', label: t.navPlayer, icon: <PlayIcon className="w-4 h-4" /> },
+    ...(siteConfig.enableFavorites !== false
+      ? [{ id: 'favorites' as AppView, label: t.navFavorites, icon: <HeartIcon className="w-4 h-4" /> }]
+      : []),
+    ...(siteConfig.enableStats
+      ? [{ id: 'stats' as AppView, label: t.navStats, icon: <StatsIcon className="w-4 h-4" /> }]
+      : []),
+    ...(siteConfig.enableNotifications !== false
+      ? [
+          {
+            id: 'notifications' as AppView,
+            label: t.navNotifications,
+            icon: <BellIcon className="w-4 h-4" />,
+            badge: unreadCount > 0 ? unreadCount : undefined,
+          },
+        ]
+      : []),
+    { id: 'profile', label: t.navProfile, icon: <UserIcon className="w-4 h-4" /> },
+    { id: 'settings', label: t.navSettings, icon: <SettingsIcon className="w-4 h-4" /> },
+    ...(siteConfig.enableAboutPage !== false
+      ? [{ id: 'about' as AppView, label: t.navAbout, icon: <InfoIcon className="w-4 h-4" /> }]
+      : []),
+  ];
+
+  const mobileTabs: { id: AppView; icon: React.FC<{ className?: string }>; label: string }[] = [
+    { id: 'home', icon: HomeIcon, label: t.navHome },
+    { id: 'player', icon: PlayIcon, label: t.navPlayer },
+    siteConfig.enableFavorites !== false
+      ? { id: 'favorites', icon: HeartIcon, label: t.navFavorites }
+      : { id: 'settings', icon: SettingsIcon, label: t.navSettings },
+    siteConfig.enableStats
+      ? { id: 'stats', icon: StatsIcon, label: t.navStats }
+      : { id: 'about', icon: InfoIcon, label: t.navAbout },
+    { id: 'profile', icon: UserIcon, label: t.navProfile },
+  ];
+
+  const cycleTheme = () => {
+    const order: ThemeMode[] = ['dark', 'light', 'auto'];
+    const next = order[(order.indexOf(settings.theme) + 1) % order.length];
+    handleUpdateSettings({ theme: next });
+  };
+
+  const rootStyle = useMemo(
+    () =>
+      ({
+        '--rf-primary': siteConfig.accentColor || '#6C2BD9',
+        '--rf-secondary': siteConfig.secondaryColor || '#A855F7',
+      }) as React.CSSProperties,
+    [siteConfig.accentColor, siteConfig.secondaryColor]
+  );
+
+  const showFloatingMiniPlayer =
+    Boolean(activeChannel) &&
+    view !== 'player' &&
+    siteConfig.enableMiniPlayer !== false &&
+    !miniPlayerDismissed &&
+    (siteConfig.guestCanWatch !== false || Boolean(user)) &&
+    !(siteConfig.maintenanceMode && !isAdmin);
+
+  return (
+    <div
+      style={rootStyle}
+      className={`min-h-screen flex transition-colors duration-200 ${
+        effectiveTheme === 'dark'
+          ? 'rf-royal-bg text-[#F5F2FF]'
+          : 'rf-light-bg text-[#210A47]'
+      }`}
+    >
+      {/* الشريط الجانبي الثابت لسطح المكتب (Studio Navigation Rail) */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 sticky top-0 h-screen border-e border-purple-200/70 dark:border-purple-300/15 rf-studio-rail rf-glass z-30">
+        <div className="p-4 border-b border-purple-200/60 dark:border-purple-300/10">
+          <button
+            type="button"
+            onClick={() => openView('home')}
+            className="flex items-center gap-3 text-start w-full group"
+          >
+            <BrandLogoMark className="w-10 h-10 shrink-0" />
+            <div className="min-w-0">
+              <div className="font-display-rf text-lg font-extrabold tracking-tight rf-logo-text truncate">
+                {siteConfig.siteName || 'RESPECT FANS'}
+              </div>
+              <div className="text-[11px] text-purple-700/70 dark:text-purple-200/70 truncate">
+                {(isAr ? siteConfig.taglineAr : siteConfig.taglineEn) || 'Live Kick Studio'}
+              </div>
+            </div>
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+          {railNavItems.map((item) => {
+            const active = view === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => openView(item.id)}
+                className={`w-full min-h-[42px] px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-all whitespace-nowrap ${
+                  active
+                    ? 'rf-btn-primary shadow-md'
+                    : 'text-purple-900/75 dark:text-purple-100/80 hover:bg-purple-500/12'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  {item.icon}
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.badge && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-purple-950 text-[10px] font-tabular font-extrabold">
+                    {item.badge > 9 ? '9+' : item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => openView('admin')}
+              className={`w-full min-h-[42px] px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center gap-2.5 transition-all whitespace-nowrap mt-2 ${
+                view === 'admin'
+                  ? 'bg-amber-400 text-purple-950 shadow-md shadow-amber-500/30'
+                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-300 hover:bg-amber-500/25'
+              }`}
+            >
+              <ShieldIcon className="w-4 h-4" />
+              <span>{t.adminTotalControl}</span>
+            </button>
+          )}
+        </nav>
+
+        {/* ملخص النبض المباشر في أسفل الشريط الجانبي */}
+        <div className="p-3.5 m-3 rounded-2xl rf-surface-soft space-y-2 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 font-bold">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>{isAr ? 'القنوات الحية' : 'Live Now'}</span>
+            </span>
+            <span className="font-tabular font-extrabold">{streams.length}</span>
+          </div>
+          {siteConfig.showViewerCounts !== false && (
+            <div className="flex items-center justify-between text-[11px] opacity-80">
+              <span>{t.viewers}</span>
+              <span className="font-tabular font-bold">{totalLiveViewers.toLocaleString()}</span>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* الهيكل الرئيسي (رأس نظيف من 3 مناطق + مساحة العمل) */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-30 border-b border-purple-200/75 dark:border-purple-300/15 bg-[#F8F6FF]/85 dark:bg-[#0D071A]/85 rf-glass">
+          <div className="max-w-7xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2.5">
+            {/* المنطقة 1: الهوية في الموبايل / المسار في سطح المكتب */}
+            <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+              <button
+                type="button"
+                onClick={() => openView('home')}
+                className="lg:hidden flex items-center gap-2 whitespace-nowrap shrink-0"
+              >
+                <BrandLogoMark className="w-8 h-8" />
+                <span className="font-display-rf text-base font-extrabold tracking-tight rf-logo-text">
+                  {siteConfig.siteName || 'RESPECT FANS'}
+                </span>
+              </button>
+
+              <div className="hidden lg:flex items-center gap-2 text-xs font-bold text-purple-800/80 dark:text-purple-200/85">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="font-tabular">
+                  {streams.length} {t.liveBadge}
+                </span>
+                {siteConfig.showViewerCounts !== false && (
+                  <span className="opacity-70 font-tabular">
+                    · {totalLiveViewers.toLocaleString()} {t.viewers}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* المنطقة 2: البحث الفوري (Ctrl+K) */}
+            {siteConfig.enableSearch !== false && (
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                className="hidden sm:flex flex-1 max-w-sm min-h-[38px] px-3.5 rounded-xl rf-surface-soft hover:border-purple-400/50 items-center justify-between gap-2 text-xs text-purple-800/75 dark:text-purple-200/75 transition-colors"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <SearchIcon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{t.commandPaletteHint}</span>
+                </span>
+                <span className="font-tabular text-[11px] opacity-70 shrink-0" dir="ltr">
+                  Ctrl+K
+                </span>
+              </button>
+            )}
+
+            {/* المنطقة 3: الأدوات السريعة والحساب */}
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={cycleTheme}
+                title={t.themeSetting}
+                aria-label={t.themeSetting}
+                className="min-w-[36px] min-h-[36px] rounded-xl text-purple-900 dark:text-purple-100 hover:bg-purple-500/15 flex items-center justify-center transition-colors"
+              >
+                {effectiveTheme === 'light' ? (
+                  <SunIcon className="w-4 h-4 text-amber-500" />
+                ) : (
+                  <MoonIcon className="w-4 h-4" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleUpdateSettings({ language: isAr ? 'en' : 'ar' })}
+                title={t.langSetting}
+                aria-label={t.langSetting}
+                className="min-w-[34px] min-h-[36px] px-2 rounded-xl text-purple-900 dark:text-purple-100 hover:bg-purple-500/15 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+              >
+                {isAr ? 'EN' : 'AR'}
+              </button>
+
+              {siteConfig.enableNotifications !== false && (
+                <button
+                  type="button"
+                  onClick={() => openView('notifications')}
+                  title={t.navNotifications}
+                  aria-label={t.navNotifications}
+                  className={`relative min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
+                    view === 'notifications'
+                      ? 'rf-btn-primary'
+                      : 'text-purple-900 dark:text-purple-100 hover:bg-purple-500/15'
+                  }`}
+                >
+                  <BellIcon className="w-4 h-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-0.5 -end-0.5 w-4 h-4 rounded-full bg-amber-400 text-[10px] font-tabular font-extrabold text-purple-950 flex items-center justify-center shadow">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => openView('settings')}
+                title={t.navSettings}
+                aria-label={t.navSettings}
+                className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
+                  view === 'settings'
+                    ? 'rf-btn-primary'
+                    : 'text-purple-900 dark:text-purple-100 hover:bg-purple-500/15'
+                }`}
+              >
+                <SettingsIcon className="w-4 h-4" />
+              </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => openView('admin')}
+                  title={t.navAdmin}
+                  aria-label={t.navAdmin}
+                  className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
+                    view === 'admin'
+                      ? 'bg-amber-400 text-purple-950 shadow-md shadow-amber-500/30'
+                      : 'bg-amber-500/15 text-amber-600 dark:text-amber-300 hover:bg-amber-500/25'
+                  }`}
+                >
+                  <ShieldIcon className="w-4 h-4" />
+                </button>
+              )}
+
+              <PWAInstallButton lang={lang} />
+
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => openView('profile')}
+                  className={`min-h-[38px] ps-1.5 pe-2.5 sm:pe-3 py-1 rounded-xl flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
+                    view === 'profile'
+                      ? 'rf-btn-primary'
+                      : 'bg-purple-600/12 dark:bg-purple-400/15 hover:bg-purple-600/20 border border-purple-400/30'
+                  }`}
+                >
+                  <UserAvatar
+                    photoURL={userProfile?.photoURL || user.photoURL || undefined}
+                    preset={userProfile?.avatarPreset || 'royal'}
+                    className="w-6 h-6 rounded-lg"
+                  />
+                  <span className="hidden md:inline text-xs font-bold max-w-[96px] truncate">
+                    {userProfile?.displayName?.split(' ')[0] ||
+                      user.displayName?.split(' ')[0] ||
+                      t.navProfile}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="min-h-[38px] px-3.5 sm:px-4 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <UserIcon className="w-4 h-4" />
+                  <span>{t.signIn}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* المحتوى الرئيسي */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 pt-5 pb-24 lg:pb-12">
+          {siteConfig.maintenanceMode && !isAdmin ? (
+            <section className="max-w-lg mx-auto my-12 rounded-3xl rf-surface rf-glass p-8 text-center space-y-4">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+                <ShieldIcon className="w-6 h-6" />
+              </div>
+              <h1 className="font-display-rf text-2xl font-bold">
+                {isAr ? 'المنصة في وضع الصيانة مؤقتاً' : 'Platform Under Maintenance'}
+              </h1>
+              <p className="text-sm text-purple-900/75 dark:text-purple-100/85 leading-relaxed">
+                {(isAr ? siteConfig.maintenanceMessageAr : siteConfig.maintenanceMessageEn) ||
+                  (isAr
+                    ? 'نعمل حالياً على تحديث المنصة وتطوير البثوث. سنعود للعمل خلال لحظات.'
+                    : 'We are currently upgrading the platform. Please check back shortly.')}
+              </p>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="min-h-[42px] px-5 py-2 rounded-2xl rf-btn-primary text-xs font-bold"
+                >
+                  {t.signIn}
+                </button>
+              )}
+            </section>
+          ) : (
+            <div key={view} className="rf-enter">
+              {view === 'home' && (
+                <HomeBrowseView
+                  streams={streams}
+                  streamFeedOk={streamFeedOk}
+                  streamFeedMessage={streamFeedMessage}
+                  featured={featured}
+                  favoriteSlugs={favoriteSlugs}
+                  history={history}
+                  siteConfig={siteConfig}
+                  loading={loadingStreams}
+                  lang={lang}
+                  announcement={isAr ? siteConfig.announcementAr : siteConfig.announcementEn}
+                  onRefreshStreams={loadStreams}
+                  onWatch={handleWatchChannel}
+                  onWatchSlug={handleWatchBySlug}
+                  onAddToMulti={handleAddToMulti}
+                  onToggleFavorite={handleToggleFavorite}
+                  onOpenManualAdd={handleOpenManualAdd}
+                />
+              )}
+
+              {view === 'player' && (
+                siteConfig.guestCanWatch === false && !user ? (
+                  <section className="max-w-lg mx-auto my-12 rounded-3xl rf-surface rf-glass p-8 text-center space-y-4">
+                    <div className="w-12 h-12 mx-auto rounded-2xl bg-purple-600/20 text-purple-400 flex items-center justify-center">
+                      <UserIcon className="w-6 h-6" />
+                    </div>
+                    <h1 className="font-display-rf text-xl font-bold">{t.guestRestrictedTitle}</h1>
+                    <p className="text-sm opacity-80 leading-relaxed">{t.guestRestrictedDesc}</p>
+                    <button
+                      type="button"
+                      onClick={() => setAuthModalOpen(true)}
+                      className="min-h-[42px] px-6 py-2 rounded-2xl rf-btn-primary text-xs font-bold"
+                    >
+                      {t.signIn}
+                    </button>
+                  </section>
+                ) : (
+                  <PlayerWorkspace
+                    streams={streams}
+                    activeChannel={activeChannel}
+                    multiChannels={multiChannels}
+                    favoriteSlugs={favoriteSlugs}
+                    multiViewEnabled={siteConfig.enableMultiView}
+                    replaysEnabled={siteConfig.enableReplays !== false}
+                    pollsEnabled={siteConfig.enablePolls !== false}
+                    siteConfig={siteConfig}
+                    lang={lang}
+                    user={user}
+                    authReady={authReady}
+                    isAdmin={isAdmin}
+                    chatEnabled={siteConfig.enableChat}
+                    defaultQuality={settings.defaultQuality || siteConfig.playerDefaultQuality || 'Auto'}
+                    smartContinuity={settings.smartContinuity}
+                    onSelectActive={(ch) => {
+                      setMiniPlayerDismissed(false);
+                      setActiveChannel(ch);
+                    }}
+                    onToggleFavorite={handleToggleFavorite}
+                    onAddToMulti={handleAddToMulti}
+                    onRemoveFromMulti={handleRemoveFromMulti}
+                    onRequireSignIn={handleRequireSignIn}
+                    onOpenManualAdd={handleOpenManualAdd}
+                    onTrackWatchMinute={handleTrackWatchMinute}
+                  />
+                )
+              )}
+
+              {view === 'favorites' && (
+                <FavoritesView
+                  favorites={favorites}
+                  history={history}
+                  liveStreams={streams}
+                  lang={lang}
+                  onOpenManualAdd={() => (user ? setAddModalOpen(true) : setAuthModalOpen(true))}
+                  onWatchSlug={handleWatchBySlug}
+                  onAddToMulti={handleAddToMulti}
+                  onLaunchMultiChannels={handleLaunchMultiChannels}
+                  onRemoveFavorite={handleRemoveFavorite}
+                  onToggleNotify={handleToggleNotify}
+                  onReorderFavorites={handleReorderFavorites}
+                />
+              )}
+
+              {view === 'stats' && (
+                <StatsView
+                  streams={streams}
+                  snapshots={snapshots}
+                  favorites={favorites}
+                  history={history}
+                  watchMinutes={userProfile?.watchMinutes || 0}
+                  lang={lang}
+                  canCaptureSnapshot={Boolean(user?.emailVerified)}
+                  onCaptureSnapshot={handleCaptureSnapshot}
+                  onWatch={handleWatchChannel}
+                  onWatchSlug={handleWatchBySlug}
+                />
+              )}
+
+              {view === 'notifications' && (
+                <NotificationsView
+                  notifications={notifications}
+                  lang={lang}
+                  onMarkRead={handleMarkNotifRead}
+                  onMarkAllRead={handleMarkAllNotifsRead}
+                  onDelete={handleDeleteNotif}
+                  onWatchSlug={handleWatchBySlug}
+                  onRequestBrowserPush={handleRequestBrowserPush}
+                />
+              )}
+
+              {view === 'profile' && (
+                <ProfileView
+                  user={user}
+                  profile={userProfile}
+                  favorites={favorites}
+                  history={history}
+                  lang={lang}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onNotify={(title, body) => showToast(title, body)}
+                  onWatchSlug={handleWatchBySlug}
+                />
+              )}
+
+              {view === 'settings' && (
+                <SettingsView
+                  settings={settings}
+                  user={user}
+                  profile={userProfile}
+                  lang={lang}
+                  onUpdateSettings={handleUpdateSettings}
+                  onSignOut={() => signOut(auth)}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onOpenProfile={() => openView('profile')}
+                />
+              )}
+
+              {view === 'admin' && isAdmin && user && (
+                <AdminPanelView
+                  user={user}
+                  userProfile={userProfile}
+                  lang={lang}
+                  siteConfig={siteConfig}
+                  featured={featured}
+                  streams={streams}
+                  snapshots={snapshots}
+                  onCaptureSnapshot={handleCaptureSnapshot}
+                  onWatchChannel={handleWatchChannel}
+                  onToast={showToast}
+                />
+              )}
+
+              {view === 'about' && <AboutView lang={lang} />}
+            </div>
+          )}
+        </main>
+
+        {/* فوتر الاستوديو لسطح المكتب */}
+        <footer className="hidden lg:block border-t border-purple-200/50 dark:border-purple-300/10 py-4 px-6 text-xs text-purple-800/65 dark:text-purple-200/65">
+          <div className="max-w-7xl mx-auto flex items-center justify-between">
+            <span>{(isAr ? siteConfig.footerTextAr : siteConfig.footerTextEn) || siteConfig.siteName}</span>
+            <span className="font-tabular">RESPECT FANS Studio Engine</span>
+          </div>
+        </footer>
+      </div>
+
+      {/* المشغّل العائم عند التصفح بعيداً عن صفحة المشغّل */}
+      {showFloatingMiniPlayer && activeChannel && (
+        <div className="fixed bottom-20 lg:bottom-5 end-4 z-40 w-72 sm:w-80 rounded-2xl rf-surface rf-glass overflow-hidden shadow-2xl shadow-purple-950/70 border border-purple-400/35 rf-enter">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-purple-200/50 dark:border-purple-300/15 bg-black/25 text-xs">
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+              <span className="font-bold truncate">{activeChannel.displayName}</span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => openView('player')}
+                title={t.expandSlot}
+                aria-label={t.expandSlot}
+                className="p-1.5 rounded-lg hover:bg-purple-500/25"
+              >
+                <FullscreenIcon className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMiniPlayerDismissed(true)}
+                title={t.close}
+                aria-label={t.close}
+                className="p-1.5 rounded-lg hover:bg-rose-500/25 text-rose-400"
+              >
+                <CloseIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+          <SmartPlayer
+            channel={activeChannel}
+            lang={lang}
+            defaultQuality={settings.defaultQuality || siteConfig.playerDefaultQuality || 'Auto'}
+            smartContinuityDefault={settings.smartContinuity}
+            siteConfig={siteConfig}
+            compact
+            onChannelRefresh={(updated) => setActiveChannel(updated)}
+          />
+        </div>
+      )}
+
+      {/* شريط تنقل سفلي مضغوط للجوال (5 أيقونات رئيسية بوضوح تام) */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 border-t border-purple-200/80 dark:border-purple-300/20 bg-[#F8F6FF]/92 dark:bg-[#0D071A]/92 rf-glass grid grid-cols-5 items-center">
+        {mobileTabs.map((tabItem) => {
+          const IconComp = tabItem.icon;
+          const active = view === tabItem.id;
+          return (
+            <button
+              key={tabItem.id}
+              type="button"
+              onClick={() => openView(tabItem.id)}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
+                active
+                  ? 'text-[#6C2BD9] dark:text-[#E9D5FF]'
+                  : 'text-purple-900/55 dark:text-purple-200/65'
+              }`}
+            >
+              <IconComp className="w-5 h-5" />
+              <span className="truncate max-w-[64px]">{tabItem.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* إشعارات Toast داخل التطبيق */}
+      <div className="fixed top-20 end-4 z-50 space-y-2 max-w-xs w-full pointer-events-none">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className="pointer-events-auto rounded-2xl border border-purple-300/35 bg-[#1B0E35]/95 rf-glass text-white p-3.5 shadow-2xl rf-enter"
+          >
+            <div className="text-xs font-bold text-[#E9D5FF]">{toast.title}</div>
+            {toast.body && <div className="text-xs text-purple-100/90 mt-0.5">{toast.body}</div>}
+          </div>
+        ))}
+      </div>
+
+      <OfflineIndicator lang={lang} />
+
+      <CommandPalette
+        open={commandOpen}
+        lang={lang}
+        theme={settings.theme}
+        streams={streams}
+        isAdmin={isAdmin}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={openView}
+        onWatchChannel={handleWatchChannel}
+        onWatchSlug={handleWatchBySlug}
+        onToggleLanguage={() =>
+          handleUpdateSettings({ language: isAr ? 'en' : 'ar' })
+        }
+        onCycleTheme={cycleTheme}
+        onOpenManualAdd={() => setAddModalOpen(true)}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        lang={lang}
+        allowRegistration={siteConfig.allowRegistration !== false}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={() =>
+          showToast(
+            isAr ? 'أهلاً بك في RESPECT FANS' : 'Welcome to RESPECT FANS',
+            isAr ? 'تم تسجيل دخولك بنجاح.' : 'Signed in successfully.'
+          )
+        }
+      />
+
+      <AddStreamerModal
+        open={addModalOpen}
+        lang={lang}
+        onClose={() => setAddModalOpen(false)}
+        onAdd={handleAddStreamer}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <RespectFansApp />
+    </ErrorBoundary>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "RESPECT FANS",
+  "description": "مشغل بث مباشر فاخر لقنوات Kick.com بواجهة عربية RTL، استمرارية ذكية، مشاهدة متعددة، وإحصائيات حية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
