@@ -43,12 +43,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onSuccess();
       onClose();
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : String(err);
-      setErrorMsg(
-        lang === 'ar'
-          ? `تعذر تسجيل الدخول عبر Google: ${msg}`
-          : `Google sign-in failed: ${msg}`
-      );
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'respect-self.vercel.app';
+        setErrorMsg(
+          lang === 'ar'
+            ? `النطاق (${host}) غير مضاف بعد في قائمة Authorized Domains داخل Firebase Console → Authentication → Settings.`
+            : `Domain (${host}) is not yet added to Authorized Domains in Firebase Console → Authentication → Settings.`
+        );
+      } else {
+        setErrorMsg(
+          lang === 'ar'
+            ? `تعذر تسجيل الدخول عبر Google: ${msg}`
+            : `Google sign-in failed: ${msg}`
+        );
+      }
     } finally {
       setLoading(false);
     }

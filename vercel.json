@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "vite build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/__/auth/(.*)",
+      "destination": "https://gen-lang-client-0580084207.firebaseapp.com/__/auth/$1"
+    },
+    {
+      "source": "/__/firebase/(.*)",
+      "destination": "https://gen-lang-client-0580084207.firebaseapp.com/__/firebase/$1"
+    },
+    {
+      "source": "/((?!api/|assets/|src/|__/|.*\\..*).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

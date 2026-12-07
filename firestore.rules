@@ -420,8 +420,8 @@ service cloud.firestore {
         incoming().isBanned == false &&
         (incoming().role == 'user' || (incoming().role == 'admin' && isAdmin()));
       allow update: if isValidId(userId) && isValidUserProfile(incoming(), userId) &&
-        incoming().uid == existing().uid &&
-        incoming().createdAt == existing().createdAt &&
+        (!('uid' in existing()) ? incoming().uid == userId : incoming().uid == existing().uid) &&
+        (!('createdAt' in existing()) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt) &&
         incoming().updatedAt == request.time &&
         (isAdmin() || isValidUsernameRateLimit(incoming(), existing())) &&
         (isAdmin() || isValidWatchIncrement(incoming(), existing())) && (
@@ -459,11 +459,11 @@ service cloud.firestore {
           (request.auth.uid == userId && resource.data.ownerId == userId) || isAdmin()
         );
         allow create: if isValidId(userId) && isValidId(streamerId) && isOwner(userId) &&
-          isNotBanned(userId) &&
+          (isNotBanned(userId) || isAdmin()) &&
           isValidFavorite(incoming(), userId, streamerId) &&
           incoming().addedAt == request.time;
         allow update: if isValidId(userId) && isValidId(streamerId) && isOwner(userId) &&
-          isNotBanned(userId) &&
+          (isNotBanned(userId) || isAdmin()) &&
           isValidFavorite(incoming(), userId, streamerId) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&

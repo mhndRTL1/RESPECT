@@ -127,7 +127,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     commandPlaceholder: 'ابحث عن قناة، انتقل لصفحة، أو شغّل اختصاراً...',
     shortcutsTitle: 'اختصارات لوحة المفاتيح',
     realApiUnavailableTitle: 'تعذر جلب البثوث مباشرة من Kick.com',
-    realApiUnavailableDesc: 'التطبيق متصل بالبيانات الحقيقية 100% دون أي قنوات وهمية. أضف أي قناة يدوياً باليوزر نيم أو جرّب التحديث.',
+    realApiUnavailableDesc: 'التطبيق متصل ببيانات Kick المباشرة دون أي قنوات وهمية. أضف أي قناة يدوياً باليوزر نيم أو جرّب التحديث.',
     aiMoodTitle: 'اقترح لي ستريمر حسب مزاجي',
     aiMoodSubtitle: 'مساعد الذكاء الاصطناعي يطابق مزاجك مع أفضل بث حي على Kick الآن.',
     aiMoodPlaceholder: 'اكتب مزاجك... (مثلاً: أريد ضحك وسوالف أو تحدي ألعاب)',

@@ -514,18 +514,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     }
 
     const isDirectMp4 = /\.mp4(\?|$)/i.test(effectivePlaybackUrl);
-    let needsProxyDirect = false;
-    try {
-      const parsedUrl = new URL(effectivePlaybackUrl);
-      needsProxyDirect =
-        parsedUrl.hostname === 'live-video.net' ||
-        parsedUrl.hostname.endsWith('.live-video.net') ||
-        parsedUrl.hostname.endsWith('.kick-video.com') ||
-        parsedUrl.hostname === 'clips.kick.com';
-    } catch {
-      needsProxyDirect = false;
-    }
-    const shouldUseProxy = useHlsProxyFallback || needsProxyDirect;
+    const shouldUseProxy = useHlsProxyFallback;
     const targetStreamUrl = shouldUseProxy
       ? `/api/hls-proxy?url=${encodeURIComponent(effectivePlaybackUrl)}`
       : effectivePlaybackUrl;
@@ -1728,10 +1717,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           </div>
         )}
 
-        {/* مؤشر تحميل أو إعادة اتصال */}
+        {/* مؤشر تحميل هيكلية (Skeleton) أو إعادة اتصال */}
         {(loadingStream || reconnectingAttempt > 0) && effectivePlaybackUrl && !streamError && (
-          <div className="absolute inset-0 z-20 bg-black/45 flex flex-col items-center justify-center gap-2.5 text-white p-4 pointer-events-none">
-            <div className="w-9 h-9 rounded-full border-2 border-[#A855F7] border-t-transparent animate-spin" />
+          <div className="absolute inset-0 z-20 bg-[#0D071A]/70 rf-glass flex flex-col items-center justify-center gap-3 text-white p-6 pointer-events-none">
+            <div className="w-10 h-10 rounded-full border-2 border-[#A855F7] border-t-transparent animate-spin" />
             <p className="text-xs font-medium text-purple-100 text-center">
               {reconnectingAttempt > 0
                 ? lang === 'ar'
@@ -1739,6 +1728,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                   : `Reconnecting stream (${reconnectingAttempt}/${maxReconnects})...`
                 : t.prebuffering}
             </p>
+            <div className="w-48 space-y-1.5 animate-pulse">
+              <div className="h-1.5 rounded-full bg-purple-300/25" />
+              <div className="h-1.5 w-32 mx-auto rounded-full bg-purple-300/15" />
+            </div>
           </div>
         )}
 

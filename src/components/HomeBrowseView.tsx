@@ -483,7 +483,22 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                     <span>{isAr ? 'نتائج البحث المباشر في Kick.com' : 'Live Kick.com Search Results'}</span>
                     {searchingKick && <span>{isAr ? 'جاري البحث...' : 'Searching...'}</span>}
                   </div>
-                  {suggestions.length === 0 && !searchingKick ? (
+                  {searchingKick && suggestions.length === 0 ? (
+                    <div className="space-y-1.5 p-1.5 animate-pulse">
+                      {Array.from({ length: 2 }).map((_, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl bg-purple-500/10">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-9 h-9 rounded-xl bg-purple-400/25" />
+                            <div className="space-y-1.5">
+                              <div className="h-3.5 w-24 rounded bg-purple-400/25" />
+                              <div className="h-2.5 w-32 rounded bg-purple-400/15" />
+                            </div>
+                          </div>
+                          <div className="h-3 w-12 rounded bg-purple-400/20" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : suggestions.length === 0 ? (
                     <div className="px-3 py-3 text-xs text-purple-900/70 dark:text-purple-200/75">
                       {isAr
                         ? 'لم يتم العثور على قنوات مطابقة على Kick.com.'
@@ -804,12 +819,44 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
         </section>
       )}
 
-      {/* شبكة الستريمرز الرئيسية */}
+      {/* شبكة الستريمرز الرئيسية مع شاشة تحميل هيكلية أنيقة (Skeleton Loading) */}
       {loading ? (
-        <div className={gridColsClass + ' grid'}>
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="rounded-3xl rf-surface h-64 animate-pulse" />
-          ))}
+        <div className="space-y-6" aria-busy="true" aria-label={isAr ? 'جاري تحميل القنوات' : 'Loading streams'}>
+          <div className="rounded-3xl rf-surface rf-glass overflow-hidden grid grid-cols-1 lg:grid-cols-12 animate-pulse">
+            <div className="lg:col-span-7 aspect-video lg:min-h-[270px] bg-purple-500/15 dark:bg-purple-400/10" />
+            <div className="lg:col-span-5 p-5 sm:p-7 flex flex-col justify-between gap-5">
+              <div className="space-y-3">
+                <div className="h-3 w-24 rounded-full bg-purple-400/25" />
+                <div className="h-7 w-3/4 rounded-xl bg-purple-400/20" />
+                <div className="h-4 w-full rounded-lg bg-purple-400/15" />
+                <div className="h-4 w-2/3 rounded-lg bg-purple-400/15" />
+              </div>
+              <div className="flex items-center gap-2.5">
+                <div className="h-11 w-32 rounded-2xl bg-purple-500/25" />
+                <div className="h-11 w-11 rounded-2xl bg-purple-400/15" />
+                <div className="h-11 w-11 rounded-2xl bg-purple-400/15" />
+              </div>
+            </div>
+          </div>
+
+          <div className={gridColsClass + ' grid'}>
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div
+                key={i}
+                className="rounded-3xl rf-surface rf-glass overflow-hidden animate-pulse"
+              >
+                <div className="aspect-video bg-purple-500/15 dark:bg-purple-400/10 relative">
+                  <div className="absolute top-3 start-3 h-6 w-16 rounded-xl bg-purple-400/20" />
+                  <div className="absolute bottom-3 end-3 h-4 w-20 rounded-lg bg-purple-400/20" />
+                </div>
+                <div className="p-4 space-y-2.5">
+                  <div className="h-4 w-2/3 rounded-lg bg-purple-400/20" />
+                  <div className="h-3 w-full rounded-lg bg-purple-400/15" />
+                  <div className="h-3 w-1/2 rounded-lg bg-purple-400/10" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : visibleStreams.length === 0 ? (
         <div className="rounded-3xl rf-surface rf-glass p-8 text-center space-y-4 max-w-xl mx-auto">

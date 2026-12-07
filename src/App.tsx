@@ -317,6 +317,72 @@ function RespectFansApp() {
     return () => clearInterval(timer);
   }, [loadStreams]);
 
+  const ensureUserDoc = useCallback(async (currentUser: User): Promise<boolean> => {
+    const verifiedAdminEmail =
+      currentUser.email === ADMIN_EMAIL && currentUser.emailVerified;
+    const userRef = doc(db, 'users', currentUser.uid);
+    const existingSnap = await getDoc(userRef);
+    const cleanName = (
+      currentUser.displayName ||
+      currentUser.email?.split('@')[0] ||
+      'مستخدم'
+    ).slice(0, 80);
+    const defaultUsername = buildDefaultUsername(currentUser);
+
+    if (!existingSnap.exists()) {
+      await setDoc(userRef, {
+        uid: currentUser.uid,
+        displayName: cleanName,
+        username: defaultUsername,
+        usernameWindowStart: serverTimestamp(),
+        usernameChangesInWindow: 0,
+        watchMinutes: 0,
+        avatarPreset: 'royal',
+        ...(currentUser.photoURL && currentUser.photoURL.startsWith('https://')
+          ? { photoURL: currentUser.photoURL.slice(0, 500) }
+          : {}),
+        role: verifiedAdminEmail ? 'admin' : 'user',
+        isBanned: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return verifiedAdminEmail;
+    }
+
+    const existingData = existingSnap.data();
+    const needsMigration =
+      !existingData.uid ||
+      !existingData.username ||
+      !existingData.usernameWindowStart ||
+      typeof existingData.usernameChangesInWindow !== 'number' ||
+      typeof existingData.watchMinutes !== 'number' ||
+      typeof existingData.isBanned !== 'boolean' ||
+      !existingData.createdAt ||
+      !existingData.role;
+
+    if (needsMigration) {
+      await updateDoc(userRef, {
+        uid: existingData.uid || currentUser.uid,
+        displayName: existingData.displayName || cleanName,
+        username: existingData.username || defaultUsername,
+        usernameWindowStart: existingData.usernameWindowStart || serverTimestamp(),
+        usernameChangesInWindow:
+          typeof existingData.usernameChangesInWindow === 'number'
+            ? existingData.usernameChangesInWindow
+            : 0,
+        watchMinutes:
+          typeof existingData.watchMinutes === 'number' ? existingData.watchMinutes : 0,
+        avatarPreset: existingData.avatarPreset || 'royal',
+        role: existingData.role || (verifiedAdminEmail ? 'admin' : 'user'),
+        isBanned: typeof existingData.isBanned === 'boolean' ? existingData.isBanned : false,
+        createdAt: existingData.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return verifiedAdminEmail || existingData.role === 'admin';
+  }, []);
+
   // الاستماع لحالة المصادقة (الحفاظ الكامل على منطق تسجيل الدخول وعزل PII)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
@@ -335,45 +401,7 @@ function RespectFansApp() {
         currentUser.email === ADMIN_EMAIL && currentUser.emailVerified;
 
       try {
-        const userRef = doc(db, 'users', currentUser.uid);
-        const existingSnap = await getDoc(userRef);
-        const cleanName = (
-          currentUser.displayName ||
-          currentUser.email?.split('@')[0] ||
-          'مستخدم'
-        ).slice(0, 80);
-        const defaultUsername = buildDefaultUsername(currentUser);
-
-        if (!existingSnap.exists()) {
-          await setDoc(userRef, {
-            uid: currentUser.uid,
-            displayName: cleanName,
-            username: defaultUsername,
-            usernameWindowStart: serverTimestamp(),
-            usernameChangesInWindow: 0,
-            watchMinutes: 0,
-            avatarPreset: 'royal',
-            ...(currentUser.photoURL && currentUser.photoURL.startsWith('https://')
-              ? { photoURL: currentUser.photoURL.slice(0, 500) }
-              : {}),
-            role: verifiedAdminEmail ? 'admin' : 'user',
-            isBanned: false,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          const existingData = existingSnap.data();
-          if (!existingData.username) {
-            await updateDoc(userRef, {
-              username: defaultUsername,
-              usernameWindowStart: serverTimestamp(),
-              usernameChangesInWindow: 0,
-              watchMinutes: typeof existingData.watchMinutes === 'number' ? existingData.watchMinutes : 0,
-              avatarPreset: existingData.avatarPreset || 'royal',
-              updatedAt: serverTimestamp(),
-            });
-          }
-        }
+        const adminFlag = await ensureUserDoc(currentUser);
 
         if (currentUser.email) {
           await setDoc(doc(db, 'users', currentUser.uid, 'private', 'info'), {
@@ -391,17 +419,17 @@ function RespectFansApp() {
             createdAt: serverTimestamp(),
           }).catch(() => {});
         } else {
-          const data = existingSnap.data();
-          setIsAdmin(data?.role === 'admin');
+          setIsAdmin(adminFlag);
         }
-      } catch {
-        // تعامل صامت مع أخطاء المزامنة الأولية
+      } catch (err) {
+        console.error('Auth profile sync failed:', err);
+        if (verifiedAdminEmail) setIsAdmin(true);
       } finally {
         setAuthReady(true);
       }
     });
     return unsub;
-  }, []);
+  }, [ensureUserDoc]);
 
   // جلب الإعدادات العامة للموقع كاملة لحظياً
   useEffect(() => {
@@ -916,31 +944,79 @@ function RespectFansApp() {
         setAuthModalOpen(true);
         return;
       }
-      const path = `users/${user.uid}/favorites/${ch.slug}`;
+      const safeId =
+        ch.slug
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .slice(0, 64) || 'channel';
+      const safeUsername = (ch.username || safeId).trim().slice(0, 64) || safeId;
+      const safeDisplayName = (ch.displayName || safeUsername).trim().slice(0, 80) || safeUsername;
+      const safeCategory = (ch.category || 'Just Chatting').trim().slice(0, 80);
+      const safeThumbnail =
+        ch.thumbnailUrl && typeof ch.thumbnailUrl === 'string'
+          ? ch.thumbnailUrl.trim().slice(0, 500)
+          : '';
+      const safeSortOrder = Math.min(10000, Math.max(0, favorites.length));
+      const path = `users/${user.uid}/favorites/${safeId}`;
+      const favRef = doc(db, 'users', user.uid, 'favorites', safeId);
+
       try {
-        await setDoc(doc(db, 'users', user.uid, 'favorites', ch.slug), {
-          id: ch.slug,
-          ownerId: user.uid,
-          username: ch.username,
-          displayName: ch.displayName,
-          category: ch.category,
-          ...(ch.thumbnailUrl ? { thumbnailUrl: ch.thumbnailUrl.slice(0, 500) } : {}),
-          sortOrder: favorites.length,
-          notifyOnLive: true,
-          addedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        if (!userProfile) {
+          await ensureUserDoc(user).catch(() => {});
+        }
+        const existingFav = await getDoc(favRef).catch(() => null);
+        if (existingFav && existingFav.exists()) {
+          const exData = existingFav.data();
+          if (exData.id === safeId && exData.ownerId === user.uid && exData.addedAt) {
+            await updateDoc(favRef, {
+              displayName: safeDisplayName,
+              category: safeCategory,
+              ...(safeThumbnail ? { thumbnailUrl: safeThumbnail } : {}),
+              sortOrder: typeof exData.sortOrder === 'number' ? exData.sortOrder : safeSortOrder,
+              notifyOnLive: typeof exData.notifyOnLive === 'boolean' ? exData.notifyOnLive : true,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await deleteDoc(favRef);
+            await setDoc(favRef, {
+              id: safeId,
+              ownerId: user.uid,
+              username: safeUsername,
+              displayName: safeDisplayName,
+              category: safeCategory,
+              ...(safeThumbnail ? { thumbnailUrl: safeThumbnail } : {}),
+              sortOrder: safeSortOrder,
+              notifyOnLive: true,
+              addedAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } else {
+          await setDoc(favRef, {
+            id: safeId,
+            ownerId: user.uid,
+            username: safeUsername,
+            displayName: safeDisplayName,
+            category: safeCategory,
+            ...(safeThumbnail ? { thumbnailUrl: safeThumbnail } : {}),
+            sortOrder: safeSortOrder,
+            notifyOnLive: true,
+            addedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
         playUISound('add', settings.soundEnabled, settings.soundVolume);
         showToast(
           isAr ? 'تمت إضافة الستريمر' : 'Streamer Added',
-          ch.displayName,
+          safeDisplayName,
           false
         );
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, path);
       }
     },
-    [user, favorites.length, settings.soundEnabled, settings.soundVolume, isAr, showToast]
+    [user, userProfile, ensureUserDoc, favorites.length, settings.soundEnabled, settings.soundVolume, isAr, showToast]
   );
 
   const handleRemoveFavorite = useCallback(
@@ -962,9 +1038,15 @@ function RespectFansApp() {
         setAuthModalOpen(true);
         return;
       }
-      const exists = favorites.some((f) => f.id === ch.slug);
-      if (exists) {
-        await handleRemoveFavorite(ch.slug);
+      const safeId =
+        ch.slug
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .slice(0, 64) || 'channel';
+      const existing = favorites.find((f) => f.id.toLowerCase() === safeId);
+      if (existing) {
+        await handleRemoveFavorite(existing.id);
       } else {
         await handleAddStreamer(ch);
       }
