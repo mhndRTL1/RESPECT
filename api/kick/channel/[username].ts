@@ -13,7 +13,7 @@ function sanitizeSlug(raw: string): string | null {
   return SLUG_REGEX.test(cleaned) ? cleaned : null;
 }
 
-async function fetchJson(url: string, headers: Record<string, string>, timeoutMs = 3200) {
+async function fetchJson(url: string, headers: Record<string, string>, timeoutMs = 3000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -42,12 +42,12 @@ async function fetchKickV2(targetUrl: string) {
     `${PROXY_URL}${pathPart}`,
   ];
   for (const wUrl of workerUrls) {
-    const wRes = await fetchJson(wUrl, { Accept: 'application/json' }, 2200);
+    const wRes = await fetchJson(wUrl, { Accept: 'application/json' }, 1500);
     if (wRes.status === 200 && wRes.data) {
       return { source: 'cloudflare-worker' as const, status: 200, data: wRes.data };
     }
   }
-  const direct = await fetchJson(targetUrl, KICK_HEADERS, 3200);
+  const direct = await fetchJson(targetUrl, KICK_HEADERS, 3000);
   return { source: 'kick-web' as const, status: direct.status, data: direct.data };
 }
 
@@ -64,13 +64,19 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const channelUrl = `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`;
-  const livestreamUrl = `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}/livestream`;
-
-  const [chRes, lsRes] = await Promise.all([
-    fetchKickV2(channelUrl),
-    fetchKickV2(livestreamUrl),
+  let resolvedSlug = slug;
+  let [chRes, lsRes] = await Promise.all([
+    fetchKickV2(`https://kick.com/api/v2/channels/${encodeURIComponent(resolvedSlug)}`),
+    fetchKickV2(`https://kick.com/api/v2/channels/${encodeURIComponent(resolvedSlug)}/livestream`),
   ]);
+
+  if (chRes.status === 404 && !lsRes.data && resolvedSlug.includes('-')) {
+    resolvedSlug = resolvedSlug.replace(/-/g, '_');
+    [chRes, lsRes] = await Promise.all([
+      fetchKickV2(`https://kick.com/api/v2/channels/${encodeURIComponent(resolvedSlug)}`),
+      fetchKickV2(`https://kick.com/api/v2/channels/${encodeURIComponent(resolvedSlug)}/livestream`),
+    ]);
+  }
 
   if (chRes.status === 404 && !lsRes.data) {
     res.statusCode = 404;
@@ -109,6 +115,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   const userObj = (chData?.user && typeof chData.user === 'object' ? chData.user : {}) as Record<string, unknown>;
   const chLs = (chData?.livestream && typeof chData.livestream === 'object' ? chData.livestream : null) as Record<string, unknown> | null;
+  const prevStreams = Array.isArray(chData?.previous_livestreams)
+    ? (chData.previous_livestreams as Array<Record<string, unknown>>)
+    : [];
   const chatroom = (chData?.chatroom && typeof chData.chatroom === 'object' ? chData.chatroom : null) as Record<string, unknown> | null;
   const playbackUrl =
     (typeof lsData?.playback_url === 'string' && lsData.playback_url.startsWith('https://')
@@ -123,7 +132,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     ? (lsData.categories as Array<Record<string, unknown>>)
     : Array.isArray(chLs?.categories)
       ? (chLs.categories as Array<Record<string, unknown>>)
-      : [];
+      : Array.isArray(chData?.recent_categories)
+        ? (chData.recent_categories as Array<Record<string, unknown>>)
+        : [];
   const catObj = lsData?.category && typeof lsData.category === 'object' ? (lsData.category as Record<string, unknown>) : null;
   const catName =
     (typeof catObj?.name === 'string' && catObj.name) ||
@@ -138,11 +149,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const bannerObj = (chData?.offline_banner_image && typeof chData.offline_banner_image === 'object'
     ? chData.offline_banner_image
     : null) as Record<string, unknown> | null;
+  const avatarUrl = typeof userObj.profile_pic === 'string' ? userObj.profile_pic : '';
   const thumbUrl =
     (typeof thumbObj?.url === 'string' ? thumbObj.url : null) ||
     (typeof thumbObj?.src === 'string' ? thumbObj.src : null) ||
     (typeof bannerObj?.src === 'string' ? bannerObj.src : null) ||
-    (typeof userObj.profile_pic === 'string' ? userObj.profile_pic : null) ||
+    avatarUrl ||
     '';
 
   const viewersCount = isLive
@@ -155,15 +167,21 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           : 0
     : 0;
 
+  const lastBroadcastAt =
+    (typeof lsData?.created_at === 'string' ? lsData.created_at : null) ||
+    (typeof chLs?.created_at === 'string' ? chLs.created_at : null) ||
+    (typeof prevStreams[0]?.created_at === 'string' ? prevStreams[0].created_at : null) ||
+    null;
+
   res.statusCode = 200;
   res.end(
     JSON.stringify({
       ok: true,
       source: lsRes.status === 200 ? lsRes.source : chRes.source,
       channel: {
-        slug: typeof chData?.slug === 'string' && chData.slug ? chData.slug : slug,
-        username: slug,
-        displayName: typeof userObj.username === 'string' ? userObj.username : slug,
+        slug: typeof chData?.slug === 'string' && chData.slug ? chData.slug.toLowerCase() : resolvedSlug,
+        username: resolvedSlug,
+        displayName: typeof userObj.username === 'string' ? userObj.username : resolvedSlug,
         title:
           (typeof lsData?.session_title === 'string' && lsData.session_title.trim() ? lsData.session_title : null) ||
           (typeof chLs?.session_title === 'string' && chLs.session_title.trim() ? chLs.session_title : null) ||
@@ -175,17 +193,20 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             ? lsData.language.slice(0, 2).toLowerCase()
             : typeof chLs?.language === 'string'
               ? chLs.language.slice(0, 2).toLowerCase()
-              : 'en',
+              : 'ar',
         isLive,
         viewersCount,
         viewerDelta1h: 0,
+        followersCount: typeof chData?.followers_count === 'number' ? chData.followers_count : 0,
         thumbnailUrl: thumbUrl,
+        avatarUrl,
         playbackUrl,
         chatroomId: typeof chatroom?.id === 'number' ? chatroom.id : null,
         startedAt:
           (typeof lsData?.created_at === 'string' ? lsData.created_at : null) ||
           (typeof chLs?.created_at === 'string' ? chLs.created_at : null) ||
-          new Date().toISOString(),
+          '',
+        lastBroadcastAt,
         qualities: ['1080p60', '720p60', '480p', '360p'],
         accentTheme: '#6C2BD9',
       },

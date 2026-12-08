@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { searchKickChannels } from '../lib/kickApi';
+import { sortRespectStreams } from '../data/respectRoster';
 import {
   FeaturedStreamer,
   KickStreamItem,
@@ -10,9 +11,11 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import { AiMoodAssistant } from './AiMoodAssistant';
 import {
+  BrandLogoMark,
   CheckIcon,
   ClockIcon,
   CloseIcon,
+  EyeIcon,
   HeartIcon,
   MultiViewIcon,
   PlayIcon,
@@ -31,55 +34,142 @@ interface HomeBrowseViewProps {
   history?: WatchHistoryEntry[];
   siteConfig?: SiteConfig;
   loading: boolean;
+  hydrating?: boolean;
+  lastUpdatedAt?: Date | null;
+  isAdmin?: boolean;
   lang: Language;
   announcement: string;
   onRefreshStreams: () => void;
   onWatch: (channel: KickStreamItem) => void;
   onWatchSlug?: (slug: string) => void;
+  onOpenProfile: (channel: KickStreamItem) => void;
   onAddToMulti?: (channel: KickStreamItem) => void;
+  onLaunchMultiRoom?: () => void;
+  onOpenChannelRequest: () => void;
+  onAdminAddStreamerToRoster?: (channel: KickStreamItem) => Promise<void>;
   onToggleFavorite: (channel: KickStreamItem) => void;
   onOpenManualAdd: () => void;
 }
 
+type DirectoryTab = 'all' | 'live' | 'offline' | 'favorites';
+
 const HERO_STAGE_IMAGE = '/src/assets/images/hero_royal_stage_1796593178939.jpg';
 
-interface StreamerCardProps {
+function formatCompactCount(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return '0';
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return n.toLocaleString();
+}
+
+function formatRelativeBroadcast(
+  iso: string | null | undefined,
+  hint: string | undefined,
+  lang: Language
+): string {
+  if (iso) {
+    const ts = new Date(iso).getTime();
+    if (!Number.isNaN(ts)) {
+      const diffMin = Math.max(1, Math.floor((Date.now() - ts) / 60_000));
+      if (diffMin < 60) {
+        return lang === 'ar' ? `منذ ${diffMin} دقيقة` : `${diffMin}m ago`;
+      }
+      const diffHr = Math.floor(diffMin / 60);
+      if (diffHr < 24) {
+        return lang === 'ar' ? `منذ ${diffHr} ساعة` : `${diffHr}h ago`;
+      }
+      const diffDays = Math.floor(diffHr / 24);
+      if (diffDays < 30) {
+        return lang === 'ar' ? `منذ ${diffDays} يوم` : `${diffDays}d ago`;
+      }
+      const diffMonths = Math.floor(diffDays / 30);
+      return lang === 'ar' ? `منذ ${diffMonths} شهر` : `${diffMonths}mo ago`;
+    }
+  }
+  if (hint && hint.trim()) return hint;
+  return lang === 'ar' ? 'آخر بث غير مرصود' : 'Last broadcast N/A';
+}
+
+const ChannelAvatar: React.FC<{
+  avatarUrl?: string;
+  displayName: string;
+  isLive: boolean;
+  sizeClass?: string;
+}> = ({ avatarUrl, displayName, isLive, sizeClass = 'w-11 h-11' }) => {
+  const [broken, setBroken] = useState(false);
+  const valid = Boolean(avatarUrl && avatarUrl.startsWith('http') && !broken);
+  const initials = (displayName || 'R').replace(/^@/, '').slice(0, 2).toUpperCase();
+
+  return (
+    <div
+      className={`relative ${sizeClass} rounded-full p-[2px] shrink-0 ${
+        isLive
+          ? 'bg-gradient-to-tr from-emerald-400 via-[#A855F7] to-[#6C2BD9]'
+          : 'bg-purple-400/35 dark:bg-purple-300/25'
+      }`}
+    >
+      {valid && avatarUrl ? (
+        <img
+          src={avatarUrl}
+          alt={displayName}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setBroken(true)}
+          className="w-full h-full rounded-full object-cover bg-[#15082B]"
+        />
+      ) : (
+        <div className="w-full h-full rounded-full bg-gradient-to-br from-[#5B21B6] to-[#1D0B3B] text-white font-display-rf text-xs font-extrabold flex items-center justify-center">
+          {initials}
+        </div>
+      )}
+      <span
+        className={`absolute -bottom-0.5 -end-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#16092D] ${
+          isLive ? 'bg-emerald-400' : 'bg-purple-300/50 dark:bg-purple-200/40'
+        }`}
+      />
+    </div>
+  );
+};
+
+interface LiveChannelCardProps {
   stream: KickStreamItem;
   isFav: boolean;
   isPinned: boolean;
   showViewerCounts: boolean;
-  compact: boolean;
   lang: Language;
   liveLabel: string;
-  offlineLabel: string;
   viewersLabel: string;
-  favAriaLabel: string;
   thumbFailed: boolean;
   onThumbError: (slug: string) => void;
   onWatch: (channel: KickStreamItem) => void;
+  onOpenProfile: (channel: KickStreamItem) => void;
   onAddToMulti?: (channel: KickStreamItem) => void;
   onToggleFavorite: (channel: KickStreamItem) => void;
 }
 
-const StreamerCard = React.memo<StreamerCardProps>(
+const LiveChannelCard = React.memo<LiveChannelCardProps>(
   ({
     stream,
     isFav,
     isPinned,
     showViewerCounts,
-    compact,
     lang,
     liveLabel,
-    offlineLabel,
     viewersLabel,
-    favAriaLabel,
     thumbFailed,
     onThumbError,
     onWatch,
+    onOpenProfile,
     onAddToMulti,
     onToggleFavorite,
   }) => {
-    const showImage = Boolean(stream.thumbnailUrl && !thumbFailed);
+    const isAr = lang === 'ar';
+    const previewImg =
+      (stream.thumbnailUrl && !thumbFailed && stream.thumbnailUrl) ||
+      stream.avatarUrl ||
+      HERO_STAGE_IMAGE;
+
     return (
       <article
         onClick={() => onWatch(stream)}
@@ -91,53 +181,47 @@ const StreamerCard = React.memo<StreamerCardProps>(
             onWatch(stream);
           }
         }}
-        className="group cursor-pointer rounded-3xl rf-surface rf-glass overflow-hidden hover:-translate-y-1 hover:border-purple-400/60 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A855F7]"
+        className="group cursor-pointer rounded-3xl rf-surface rf-glass overflow-hidden hover:-translate-y-1 hover:border-purple-400/65 transition-all duration-200 flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A855F7]"
       >
         <div className="relative aspect-video bg-[#130829] overflow-hidden">
           <img
-            src={showImage ? stream.thumbnailUrl : HERO_STAGE_IMAGE}
+            src={previewImg}
             alt={stream.displayName}
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => onThumbError(stream.slug)}
-            className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 ${
-              showImage ? '' : 'opacity-80'
-            }`}
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0D071A]/90 via-[#0D071A]/15 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0D061B]/95 via-[#0D061B]/20 to-transparent" />
 
-          <div className="absolute top-3 start-3 flex items-center gap-1.5 text-[11px] font-bold text-white px-2.5 py-1 rounded-xl bg-black/65 rf-glass border border-white/15">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                stream.isLive ? 'bg-emerald-400' : 'bg-purple-300/50'
-              }`}
-            />
-            <span>{stream.isLive ? liveLabel : offlineLabel}</span>
+          <div className="absolute top-3 start-3 flex items-center gap-1.5 text-[11px] font-bold text-white px-2.5 py-1 rounded-xl bg-black/65 rf-glass border border-emerald-400/35">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>{liveLabel}</span>
           </div>
 
           <div className="absolute top-2.5 end-2.5 flex items-center gap-1.5">
             {onAddToMulti && (
               <button
                 type="button"
-                aria-label="Add to Multi-View"
+                aria-label={isAr ? 'أضف لغرفة البثوث' : 'Add to Stream Room'}
                 onClick={(e) => {
                   e.stopPropagation();
                   onAddToMulti(stream);
                 }}
-                className="opacity-0 group-hover:opacity-100 min-w-[34px] min-h-[34px] rounded-xl bg-black/65 rf-glass border border-white/15 text-white hover:bg-[#6C2BD9] flex items-center justify-center transition-all"
+                className="min-w-[34px] min-h-[34px] rounded-xl bg-black/65 rf-glass border border-white/15 text-white hover:bg-[#6C2BD9] flex items-center justify-center transition-colors"
               >
                 <MultiViewIcon className="w-4 h-4" />
               </button>
             )}
             <button
               type="button"
-              aria-label={favAriaLabel}
+              aria-label={isAr ? 'أضف للمفضلة' : 'Toggle favorite'}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleFavorite(stream);
               }}
-              className={`min-w-[34px] min-h-[34px] rounded-xl rf-glass border flex items-center justify-center transition-all duration-200 ${
+              className={`min-w-[34px] min-h-[34px] rounded-xl rf-glass border flex items-center justify-center transition-all ${
                 isFav
                   ? 'rf-btn-primary border-purple-200/50'
                   : 'bg-black/65 border-white/15 text-white/90 hover:bg-[#6C2BD9] hover:text-white'
@@ -148,32 +232,177 @@ const StreamerCard = React.memo<StreamerCardProps>(
           </div>
 
           {showViewerCounts && (
-            <div className="absolute bottom-2.5 end-3 text-xs font-tabular font-bold text-white drop-shadow">
-              {stream.viewersCount.toLocaleString()} {viewersLabel}
+            <div className="absolute bottom-2.5 end-3 px-2.5 py-1 rounded-lg bg-black/70 border border-white/10 text-xs font-tabular font-extrabold text-white flex items-center gap-1">
+              <EyeIcon className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{stream.viewersCount.toLocaleString()}</span>
+              <span className="opacity-75 font-semibold hidden sm:inline">{viewersLabel}</span>
             </div>
           )}
         </div>
 
-        <div className={compact ? 'p-3 space-y-1' : 'p-4 space-y-1.5'}>
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display-rf text-base font-extrabold truncate group-hover:text-[#6C2BD9] dark:group-hover:text-[#E9D5FF] transition-colors">
-              {stream.displayName}
-            </h3>
-            {isPinned && (
-              <span className="text-[11px] font-bold text-amber-500 shrink-0">
-                {lang === 'ar' ? 'مثبت' : 'Featured'}
-              </span>
-            )}
+        <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <ChannelAvatar
+              avatarUrl={stream.avatarUrl || stream.thumbnailUrl}
+              displayName={stream.displayName}
+              isLive={true}
+              sizeClass="w-11 h-11"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-1.5">
+                <h3 className="font-display-rf text-base font-extrabold truncate group-hover:text-[#6C2BD9] dark:group-hover:text-[#E9D5FF] transition-colors">
+                  {stream.displayName}
+                </h3>
+                {isPinned && (
+                  <span className="text-[10px] font-extrabold text-amber-500 shrink-0">★</span>
+                )}
+              </div>
+              {stream.characterName && (
+                <div className="text-xs font-bold text-purple-700 dark:text-purple-300 truncate">
+                  {stream.characterName}
+                </div>
+              )}
+              <p className="text-xs text-purple-900/75 dark:text-purple-100/80 line-clamp-1 mt-0.5">
+                {stream.title}
+              </p>
+            </div>
           </div>
 
-          <p className="text-xs text-purple-900/75 dark:text-purple-100/80 line-clamp-1">
-            {stream.title}
-          </p>
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-purple-200/45 dark:border-purple-300/10">
+            <span className="text-[11px] font-bold text-purple-900/65 dark:text-purple-200/70 truncate">
+              KICK · {stream.category}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenProfile(stream);
+                }}
+                className="min-h-[32px] px-3 py-1 rounded-xl rf-surface-soft hover:border-purple-400/60 text-[11px] font-bold transition-colors"
+              >
+                {isAr ? 'ملف القناة' : 'Profile'}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onWatch(stream);
+                }}
+                className="min-h-[32px] px-3 py-1 rounded-xl rf-btn-primary text-[11px] font-bold flex items-center gap-1"
+              >
+                <PlayIcon className="w-3.5 h-3.5" />
+                <span>{isAr ? 'شاهد البث' : 'Watch'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  }
+);
 
-          <div className="text-[11px] text-purple-900/60 dark:text-purple-200/70 flex items-center gap-1.5 truncate">
-            <span className="truncate">{lang === 'ar' ? stream.categoryAr : stream.category}</span>
-            <span aria-hidden="true">·</span>
-            <span className="uppercase font-tabular">{stream.language}</span>
+interface OfflineDirectoryCardProps {
+  stream: KickStreamItem;
+  isFav: boolean;
+  lang: Language;
+  onOpenProfile: (channel: KickStreamItem) => void;
+  onWatch: (channel: KickStreamItem) => void;
+  onToggleFavorite: (channel: KickStreamItem) => void;
+}
+
+const OfflineDirectoryCard = React.memo<OfflineDirectoryCardProps>(
+  ({ stream, isFav, lang, onOpenProfile, onWatch, onToggleFavorite }) => {
+    const isAr = lang === 'ar';
+    const relativeTime = formatRelativeBroadcast(
+      stream.lastBroadcastAt,
+      stream.lastSeenHint,
+      lang
+    );
+
+    return (
+      <article
+        onClick={() => onOpenProfile(stream)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpenProfile(stream);
+          }
+        }}
+        className="group cursor-pointer rounded-2xl rf-surface rf-glass p-4 hover:-translate-y-0.5 hover:border-purple-400/55 transition-all duration-200 flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A855F7]"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <ChannelAvatar
+              avatarUrl={stream.avatarUrl || stream.thumbnailUrl}
+              displayName={stream.displayName}
+              isLive={false}
+              sizeClass="w-12 h-12"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h3 className="font-display-rf text-sm sm:text-base font-extrabold truncate group-hover:text-[#6C2BD9] dark:group-hover:text-[#E9D5FF] transition-colors">
+                  {stream.displayName}
+                </h3>
+                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400/90 shrink-0">
+                  KICK
+                </span>
+              </div>
+              <div className="text-xs font-bold text-purple-800/85 dark:text-purple-200/85 truncate">
+                {stream.characterName || `@${stream.username}`}
+              </div>
+              <div className="text-[11px] opacity-60 truncate" dir="ltr">
+                @{stream.username}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            aria-label={isAr ? 'أضف للمفضلة' : 'Toggle favorite'}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite(stream);
+            }}
+            className={`min-w-[32px] min-h-[32px] rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+              isFav
+                ? 'rf-btn-primary border-purple-200/50'
+                : 'rf-surface-soft hover:border-purple-400/60'
+            }`}
+          >
+            {isFav ? <CheckIcon className="w-3.5 h-3.5" /> : <HeartIcon className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-purple-200/45 dark:border-purple-300/10 text-[11px]">
+          <span className="text-purple-900/70 dark:text-purple-200/75 truncate flex items-center gap-1">
+            <ClockIcon className="w-3.5 h-3.5 shrink-0 opacity-75" />
+            <span className="truncate">{relativeTime}</span>
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onWatch(stream);
+              }}
+              className="px-2.5 py-1 rounded-lg rf-surface-soft hover:border-purple-400/60 font-bold transition-colors"
+              title={isAr ? 'مشاهدة إعادة البث' : 'Watch Replays'}
+            >
+              {isAr ? 'VODs' : 'VODs'}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenProfile(stream);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-purple-600/15 hover:bg-purple-600 hover:text-white text-purple-800 dark:text-purple-200 font-bold transition-colors"
+            >
+              {isAr ? 'ملف القناة' : 'Profile'}
+            </button>
           </div>
         </div>
       </article>
@@ -184,34 +413,40 @@ const StreamerCard = React.memo<StreamerCardProps>(
 const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
   streams,
   streamFeedOk,
-  streamFeedMessage,
   featured,
   favoriteSlugs,
   history = [],
   siteConfig,
   loading,
+  hydrating = false,
+  lastUpdatedAt,
+  isAdmin = false,
   lang,
   announcement,
   onRefreshStreams,
   onWatch,
   onWatchSlug,
+  onOpenProfile,
   onAddToMulti,
+  onLaunchMultiRoom,
+  onOpenChannelRequest,
+  onAdminAddStreamerToRoster,
   onToggleFavorite,
-  onOpenManualAdd,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
+
+  const [directoryTab, setDirectoryTab] = useState<DirectoryTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [suggestions, setSuggestions] = useState<KickStreamItem[]>([]);
+  const [kickSearchHits, setKickSearchHits] = useState<KickStreamItem[]>([]);
   const [searchingKick, setSearchingKick] = useState(false);
-  const [showSuggestions, setShowSuggestions] = useState(false);
   const [catFilter, setCatFilter] = useState('all');
-  const [langFilter, setLangFilter] = useState<'all' | 'ar' | 'en'>('all');
   const [sortBy, setSortBy] = useState<'viewers' | 'recent'>(
     siteConfig?.defaultHomeSort || 'viewers'
   );
   const [showAiDrawer, setShowAiDrawer] = useState(false);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
+  const [addingRosterSlug, setAddingRosterSlug] = useState<string | null>(null);
 
   useEffect(() => {
     if (siteConfig?.defaultHomeSort) {
@@ -219,10 +454,11 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
     }
   }, [siteConfig?.defaultHomeSort]);
 
+  // البحث المباشر المرتبط بـ Kick.com (لإظهار نتائج Kick خارج القائمة إن رغب المستخدم بالمشاهدة أو أضافها المسؤول)
   useEffect(() => {
     const q = searchQuery.trim().replace(/^@/, '');
-    if (!q || siteConfig?.enableSearch === false) {
-      setSuggestions([]);
+    if (q.length < 2 || siteConfig?.enableSearch === false) {
+      setKickSearchHits([]);
       setSearchingKick(false);
       return;
     }
@@ -231,10 +467,10 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
     const timer = setTimeout(async () => {
       const res = await searchKickChannels(q, controller.signal);
       if (!controller.signal.aborted) {
-        setSuggestions(res.results);
+        setKickSearchHits(res.results);
         setSearchingKick(false);
       }
-    }, 220);
+    }, 240);
     return () => {
       controller.abort();
       clearTimeout(timer);
@@ -246,127 +482,124 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
     [siteConfig?.hiddenCategories]
   );
 
-  const visibleStreams = useMemo(() => {
-    const blockedSet = new Set((siteConfig?.blockedChannels || []).map((c) => c.toLowerCase()));
-    return streams.filter(
-      (s) =>
-        !blockedSet.has(s.slug.toLowerCase()) &&
-        !hiddenCatsSet.has(s.category.toLowerCase())
-    );
-  }, [streams, siteConfig?.blockedChannels, hiddenCatsSet]);
-
-  const categories = useMemo(() => {
-    const counts = new Map<string, number>();
-    visibleStreams.forEach((s) => {
-      counts.set(s.category, (counts.get(s.category) || 0) + 1);
-    });
-    const top = Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .map(([name]) => name);
-    return ['all', ...top];
-  }, [visibleStreams]);
-
-  const pinnedMap = useMemo(() => {
-    const m = new Map<string, number>();
-    featured.filter((f) => f.isPinned).forEach((f) => m.set(f.slug, f.priority));
-    return m;
-  }, [featured]);
-
-  const liveMetrics = useMemo(() => {
-    const totalViewers = visibleStreams.reduce((acc, s) => acc + s.viewersCount, 0);
-    return { totalViewers };
-  }, [visibleStreams]);
-
-  const blockedChannelsSet = useMemo(
+  const blockedSet = useMemo(
     () => new Set((siteConfig?.blockedChannels || []).map((c) => c.toLowerCase())),
     [siteConfig?.blockedChannels]
   );
 
-  const filteredStreams = useMemo(() => {
-    const q = searchQuery.trim().replace(/^@/, '').toLowerCase();
-    let list = [...visibleStreams];
-    if (q) {
-      const localMatches = list.filter(
+  // القائمة الحصرية لستريمرز ريسبكت + القنوات المضافة من المسؤولين فقط
+  const visibleRoster = useMemo(
+    () =>
+      streams.filter(
         (s) =>
+          !blockedSet.has(s.slug.toLowerCase()) &&
+          !hiddenCatsSet.has((s.category || '').toLowerCase())
+      ),
+    [streams, blockedSet, hiddenCatsSet]
+  );
+
+  const rosterSlugSet = useMemo(
+    () => new Set(visibleRoster.map((s) => s.slug.toLowerCase())),
+    [visibleRoster]
+  );
+
+  // نتائج Kick غير الموجودة في قائمة ريسبكت (لا تُدمج مع القائمة العامة تلقائياً)
+  const externalKickHits = useMemo(() => {
+    if (!searchQuery.trim()) return [];
+    return kickSearchHits.filter(
+      (hit) =>
+        !rosterSlugSet.has(hit.slug.toLowerCase()) &&
+        !blockedSet.has(hit.slug.toLowerCase())
+    );
+  }, [searchQuery, kickSearchHits, rosterSlugSet, blockedSet]);
+
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>();
+    visibleRoster.forEach((s) => {
+      const cat = s.category || 'Respect RP';
+      counts.set(cat, (counts.get(cat) || 0) + 1);
+    });
+    return ['all', ...Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).map(([name]) => name)];
+  }, [visibleRoster]);
+
+  const pinnedMap = useMemo(() => {
+    const m = new Map<string, number>();
+    featured.filter((f) => f.isPinned).forEach((f) => m.set(f.slug.toLowerCase(), f.priority));
+    return m;
+  }, [featured]);
+
+  const rosterCounts = useMemo(() => {
+    let live = 0;
+    let offline = 0;
+    let favs = 0;
+    let totalViewers = 0;
+    for (const s of visibleRoster) {
+      if (s.isLive) {
+        live += 1;
+        totalViewers += s.viewersCount;
+      } else {
+        offline += 1;
+      }
+      if (favoriteSlugs.has(s.slug)) {
+        favs += 1;
+      }
+    }
+    return {
+      all: visibleRoster.length,
+      live,
+      offline,
+      favorites: favs,
+      totalViewers,
+    };
+  }, [visibleRoster, favoriteSlugs]);
+
+  const filteredRoster = useMemo(() => {
+    const q = searchQuery.trim().replace(/^@/, '').toLowerCase();
+    let list = visibleRoster.filter((s) => {
+      if (directoryTab === 'live' && !s.isLive) return false;
+      if (directoryTab === 'offline' && s.isLive) return false;
+      if (directoryTab === 'favorites' && !favoriteSlugs.has(s.slug)) return false;
+      if (catFilter !== 'all' && s.category !== catFilter) return false;
+      if (q) {
+        return (
           s.username.toLowerCase().includes(q) ||
+          s.slug.toLowerCase().includes(q) ||
           s.displayName.toLowerCase().includes(q) ||
+          (s.characterName && s.characterName.toLowerCase().includes(q)) ||
           s.title.toLowerCase().includes(q) ||
           s.category.toLowerCase().includes(q)
-      );
-      const mergedMap = new Map<string, KickStreamItem>();
-      // نتائج البحث المباشر من Kick.com أولاً مع الحفاظ على بيانات القنوات المحجوبة
-      for (const s of suggestions) {
-        const key = s.slug.toLowerCase();
-        if (!blockedChannelsSet.has(key) && !hiddenCatsSet.has(s.category.toLowerCase())) {
-          mergedMap.set(key, s);
-        }
+        );
       }
-      for (const s of localMatches) {
-        const key = s.slug.toLowerCase();
-        if (!mergedMap.has(key)) {
-          mergedMap.set(key, s);
-        }
-      }
-      list = Array.from(mergedMap.values());
-    }
-    if (langFilter !== 'all' && !q) {
-      list = list.filter((s) => s.language.toLowerCase() === langFilter);
-    }
-    if (catFilter !== 'all' && !q) {
-      list = list.filter((s) => s.category === catFilter);
-    }
-    if (!q) {
+      return true;
+    });
+
+    list = sortRespectStreams(list);
+    if (sortBy === 'recent') {
       list.sort((a, b) => {
-        const pinA = pinnedMap.has(a.slug) ? 1 : 0;
-        const pinB = pinnedMap.has(b.slug) ? 1 : 0;
-        if (pinA !== pinB) return pinB - pinA;
-        if (sortBy === 'recent') {
-          return new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime();
-        }
+        if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+        const ta = new Date(a.lastBroadcastAt || a.startedAt || 0).getTime() || 0;
+        const tb = new Date(b.lastBroadcastAt || b.startedAt || 0).getTime() || 0;
+        if (tb !== ta) return tb - ta;
         return b.viewersCount - a.viewersCount;
+      });
+    } else if (pinnedMap.size > 0) {
+      list.sort((a, b) => {
+        if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+        if (a.isLive && b.isLive) {
+          const pinA = pinnedMap.has(a.slug.toLowerCase()) ? 1 : 0;
+          const pinB = pinnedMap.has(b.slug.toLowerCase()) ? 1 : 0;
+          if (pinA !== pinB) return pinB - pinA;
+          return b.viewersCount - a.viewersCount;
+        }
+        return 0;
       });
     }
     return list;
-  }, [
-    visibleStreams,
-    suggestions,
-    blockedChannelsSet,
-    hiddenCatsSet,
-    searchQuery,
-    langFilter,
-    catFilter,
-    sortBy,
-    pinnedMap,
-  ]);
+  }, [visibleRoster, directoryTab, favoriteSlugs, catFilter, searchQuery, sortBy, pinnedMap]);
 
-  const showHeroSpotlight = siteConfig?.showHeroSpotlight !== false;
-  const spotlightStream = useMemo(() => {
-    if (!showHeroSpotlight || searchQuery.trim() || catFilter !== 'all' || filteredStreams.length === 0) {
-      return null;
-    }
-    const overrideSlug = siteConfig?.heroChannelSlug?.trim().toLowerCase();
-    if (overrideSlug) {
-      const match = filteredStreams.find((s) => s.slug.toLowerCase() === overrideSlug);
-      if (match) return match;
-    }
-    return filteredStreams[0];
-  }, [showHeroSpotlight, filteredStreams, searchQuery, catFilter, siteConfig?.heroChannelSlug]);
+  const liveFiltered = useMemo(() => filteredRoster.filter((s) => s.isLive), [filteredRoster]);
+  const offlineFiltered = useMemo(() => filteredRoster.filter((s) => !s.isLive), [filteredRoster]);
 
-  const gridStreams = useMemo(() => {
-    if (!spotlightStream) return filteredStreams;
-    return filteredStreams.filter((s) => s.slug !== spotlightStream.slug);
-  }, [filteredStreams, spotlightStream]);
-
-  // القنوات الصاعدة الآن
-  const trendingStrip = useMemo(() => {
-    if (siteConfig?.showTrendingRow === false || visibleStreams.length < 3) return [];
-    return [...visibleStreams]
-      .sort((a, b) => b.viewerDelta1h - a.viewerDelta1h || b.viewersCount - a.viewersCount)
-      .slice(0, 6);
-  }, [siteConfig?.showTrendingRow, visibleStreams]);
-
-  // تابع المشاهدة من سجل المستخدم
   const recentHistoryUnique = useMemo(() => {
     if (siteConfig?.showContinueWatching === false || history.length === 0) return [];
     const seen = new Set<string>();
@@ -385,17 +618,23 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
     setFailedThumbs((prev) => (prev[slug] ? prev : { ...prev, [slug]: true }));
   }, []);
 
+  const cardSpacingClass =
+    siteConfig?.cardDensity === 'compact' ? 'gap-2.5' : 'gap-4';
+
   const gridColsClass =
     siteConfig?.streamsPerRow === 2
-      ? 'grid-cols-1 sm:grid-cols-2 gap-5'
+      ? `grid-cols-1 sm:grid-cols-2 ${cardSpacingClass}`
       : siteConfig?.streamsPerRow === 3
-        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'
+        ? `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${cardSpacingClass}`
         : siteConfig?.streamsPerRow === 5
-          ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4'
-          : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5';
+          ? `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 ${cardSpacingClass}`
+          : `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${cardSpacingClass}`;
 
-  const compactCards = siteConfig?.cardDensity === 'compact';
-  const showViewerCounts = siteConfig?.showViewerCounts !== false;
+  const heroChannelSpotlight = useMemo(() => {
+    const slug = (siteConfig?.heroChannelSlug || '').trim().toLowerCase();
+    if (!slug) return null;
+    return visibleRoster.find((s) => s.slug.toLowerCase() === slug) || null;
+  }, [siteConfig?.heroChannelSlug, visibleRoster]);
 
   const announcementToneClass =
     siteConfig?.announcementType === 'gold'
@@ -404,14 +643,20 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
         ? 'border-rose-400/45 bg-rose-500/12 text-rose-950 dark:text-rose-100'
         : 'border-purple-400/35 bg-purple-600/15 text-purple-950 dark:text-purple-100';
 
-  const heroBadgeText = isAr ? siteConfig?.heroBadgeAr : siteConfig?.heroBadgeEn;
-  const heroTitleText = isAr ? siteConfig?.heroTitleAr : siteConfig?.heroTitleEn;
+  const formattedUpdatedTime = lastUpdatedAt
+    ? lastUpdatedAt.toLocaleTimeString(isAr ? 'ar-SA' : 'en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '';
 
   return (
     <div className="space-y-6 rf-enter">
       {/* إعلان الإدارة العام إن وُجد */}
       {announcement.trim() && (
-        <div className={`rounded-2xl border rf-glass px-4 py-3 flex items-center justify-between gap-3 text-sm font-semibold ${announcementToneClass}`}>
+        <div
+          className={`rounded-2xl border rf-glass px-4 py-3 flex items-center justify-between gap-3 text-sm font-semibold ${announcementToneClass}`}
+        >
           <span className="truncate">{announcement}</span>
           {siteConfig?.announcementLink && siteConfig.announcementLink.startsWith('https://') && (
             <a
@@ -426,38 +671,215 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
         </div>
       )}
 
-      {/* شريط البحث والأدوات والتصفية */}
-      <section className="space-y-3.5">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-          {siteConfig?.enableSearch !== false && (
-            <div className="relative flex-1 min-w-0">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const clean = searchQuery.trim().replace(/^@/, '');
-                  if (!clean) return;
-                  setShowSuggestions(false);
-                  if (suggestions[0]) {
-                    if (onWatchSlug) onWatchSlug(suggestions[0].slug);
-                    else onWatch(suggestions[0]);
-                  } else if (/^[a-zA-Z0-9_-]{1,50}$/.test(clean) && onWatchSlug) {
-                    onWatchSlug(clean);
-                  }
-                }}
-                className="flex items-center rounded-2xl rf-surface rf-glass px-4 focus-within:border-purple-400/75 transition-colors"
+      {/* البانر الترحيبي لمجتمع ريسبكت */}
+      {siteConfig?.showHeroSpotlight !== false && (
+        <section className="relative rounded-3xl rf-surface rf-glass overflow-hidden p-5 sm:p-8 border border-purple-300/25">
+          <div className="absolute -top-24 -end-20 w-72 h-72 rounded-full bg-purple-600/25 blur-3xl pointer-events-none" />
+          <div className="absolute -bottom-24 -start-20 w-72 h-72 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
+
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+            <div className="space-y-3 max-w-2xl">
+              <div className="flex items-center gap-3">
+                <BrandLogoMark className="w-11 h-11 shrink-0" />
+                <div>
+                  <div className="text-[11px] font-extrabold tracking-widest uppercase text-purple-700 dark:text-purple-300">
+                    {(isAr ? siteConfig?.heroBadgeAr : siteConfig?.heroBadgeEn) ||
+                      'RESPECT COMMUNITY · احداث ريسبكت'}
+                  </div>
+                  <h1 className="font-display-rf text-2xl sm:text-4xl font-extrabold tracking-tight">
+                    {(isAr ? siteConfig?.heroTitleAr : siteConfig?.heroTitleEn) ||
+                      (isAr ? 'بثــوث ريسبكــت' : 'RESPECT STREAMS')}
+                  </h1>
+                </div>
+              </div>
+
+              <p className="text-base sm:text-lg font-bold text-purple-950/90 dark:text-purple-100">
+                {(isAr ? siteConfig?.taglineAr : siteConfig?.taglineEn) ||
+                  (isAr ? 'جميع ستريمرز ريسبكت في مكان واحد.' : 'All Respect Community streamers in one unified hub.')}
+              </p>
+              <p className="text-xs sm:text-sm text-purple-900/75 dark:text-purple-200/80 leading-relaxed">
+                {isAr
+                  ? 'حياكم الله في موقعنا صبحكم الله بالخير او مساكم منورين 🙏🏻'
+                  : 'Welcome to the official Respect Community live directory and smart stream room.'}
+              </p>
+
+              {/* الإحصائيات الفورية للمجتمع */}
+              <div className="grid grid-cols-3 gap-2.5 sm:gap-3 pt-1 max-w-lg">
+                <div className="rounded-2xl rf-surface-soft px-3.5 py-2.5 border border-emerald-400/25">
+                  <div className="font-display-rf text-lg sm:text-xl font-extrabold font-tabular text-emerald-600 dark:text-emerald-300 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span>{rosterCounts.live}</span>
+                  </div>
+                  <div className="text-[11px] font-bold opacity-75">
+                    {isAr ? 'بثوث مباشرة' : 'Live Streams'}
+                  </div>
+                </div>
+
+                {siteConfig?.showViewerCounts !== false && (
+                  <div className="rounded-2xl rf-surface-soft px-3.5 py-2.5">
+                    <div className="font-display-rf text-lg sm:text-xl font-extrabold font-tabular text-[#6C2BD9] dark:text-[#E9D5FF]">
+                      {formatCompactCount(rosterCounts.totalViewers)}
+                    </div>
+                    <div className="text-[11px] font-bold opacity-75">
+                      {isAr ? 'المشاهدون' : 'Viewers'}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-2xl rf-surface-soft px-3.5 py-2.5">
+                  <div className="font-display-rf text-lg sm:text-xl font-extrabold font-tabular">
+                    {rosterCounts.all}
+                  </div>
+                  <div className="text-[11px] font-bold opacity-75">
+                    {isAr ? 'صناع المحتوى' : 'Creators'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* أزرار الإجراءات السريعة */}
+            <div className="flex flex-col sm:flex-row lg:flex-col gap-3 shrink-0 lg:w-64">
+              {heroChannelSpotlight && (
+                <button
+                  type="button"
+                  onClick={() => onWatch(heroChannelSpotlight)}
+                  className="p-3.5 rounded-2xl border border-emerald-400/40 bg-emerald-500/12 hover:bg-emerald-500/20 text-start transition-all flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-extrabold text-emerald-500 uppercase">
+                      {isAr ? 'البث المختار الآن' : 'Featured Live'}
+                    </div>
+                    <div className="font-display-rf text-sm font-extrabold truncate">
+                      {heroChannelSpotlight.displayName}
+                    </div>
+                  </div>
+                  <PlayIcon className="w-5 h-5 text-emerald-400 shrink-0" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onOpenChannelRequest}
+                className="p-4 rounded-2xl rf-surface-soft hover:border-purple-400/70 text-start transition-all flex items-center justify-between gap-3 group"
               >
-                <SearchIcon className="w-5 h-5 text-[#6C2BD9] dark:text-[#C084FC] shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-display-rf text-sm font-extrabold">
+                    {isAdmin
+                      ? isAr
+                        ? 'إضافة ستريمر للقائمة'
+                        : 'Add Roster Creator'
+                      : isAr
+                        ? 'طلب إضافة قناة'
+                        : 'Request Channel'}
+                  </div>
+                  <div className="text-[11px] opacity-75 truncate">
+                    {isAdmin
+                      ? isAr
+                        ? 'إضافة مباشرة كمسؤول'
+                        : 'Direct Admin publish'
+                      : isAr
+                        ? 'قدّم طلبك للإدارة'
+                        : 'Submit request to Admins'}
+                  </div>
+                </div>
+                <PlusIcon className="w-5 h-5 text-[#6C2BD9] dark:text-[#C084FC] shrink-0 group-hover:scale-110 transition-transform" />
+              </button>
+
+              {siteConfig?.enableMultiView !== false && onLaunchMultiRoom && (
+                <button
+                  type="button"
+                  onClick={onLaunchMultiRoom}
+                  className="p-4 rounded-2xl rf-btn-primary text-start transition-all flex items-center justify-between gap-3 shadow-lg shadow-purple-700/30 group"
+                >
+                  <div className="min-w-0">
+                    <div className="font-display-rf text-sm font-extrabold">
+                      {isAr ? 'غرفة البثوث' : 'Stream Room'}
+                    </div>
+                    <div className="text-[11px] text-purple-100/85 truncate">
+                      {isAr ? 'تابع حتى أربعة بثوث' : 'Watch up to 4 streams'}
+                    </div>
+                  </div>
+                  <MultiViewIcon className="w-5 h-5 shrink-0 group-hover:scale-110 transition-transform" />
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* شريط التحكم في دليل القنوات */}
+      <section className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <h2 className="font-display-rf text-lg sm:text-xl font-extrabold">
+              {isAr ? 'دليل القنوات' : 'Channel Directory'}
+            </h2>
+            <span className="text-xs font-tabular font-bold text-purple-700/80 dark:text-purple-200/80">
+              {filteredRoster.length} {isAr ? 'قناة' : 'channels'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs text-purple-900/70 dark:text-purple-200/75">
+            {formattedUpdatedTime && (
+              <span className="font-tabular hidden sm:inline">
+                {isAr ? `آخر تحديث · ${formattedUpdatedTime}` : `Updated · ${formattedUpdatedTime}`}
+              </span>
+            )}
+            {hydrating && (
+              <span className="text-[11px] font-bold text-purple-600 dark:text-purple-300">
+                {isAr ? 'جاري فحص القنوات...' : 'Syncing Kick...'}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onRefreshStreams}
+              disabled={loading || hydrating}
+              aria-label={t.refreshStream}
+              className="min-h-[36px] px-3 rounded-xl rf-surface-soft hover:border-purple-400/60 font-bold flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshIcon className={`w-4 h-4 ${loading || hydrating ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{t.refreshStream}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* التبويبات + البحث + التصنيف + الفرز */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+          <div className="flex items-center gap-1 p-1 rounded-2xl rf-surface-soft overflow-x-auto shrink-0">
+            {(
+              [
+                ['all', isAr ? 'الكل' : 'All', rosterCounts.all],
+                ['live', isAr ? 'مباشر' : 'Live', rosterCounts.live],
+                ['offline', isAr ? 'غير متصل' : 'Offline', rosterCounts.offline],
+                ['favorites', isAr ? 'المفضلة' : 'Favorites', rosterCounts.favorites],
+              ] as const
+            ).map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setDirectoryTab(id)}
+                className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-all ${
+                  directoryTab === id
+                    ? 'rf-btn-primary'
+                    : 'text-purple-900/75 dark:text-purple-200/80 hover:bg-purple-500/15'
+                }`}
+              >
+                <span>{label}</span>
+                <span className="font-tabular opacity-80">({count})</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-1 flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+            {siteConfig?.enableSearch !== false && (
+              <div className="flex-1 min-w-[200px] flex items-center rounded-2xl rf-surface rf-glass px-3.5 focus-within:border-purple-400/75 transition-colors">
+                <SearchIcon className="w-4 h-4 text-[#6C2BD9] dark:text-[#C084FC] shrink-0" />
                 <input
                   type="text"
                   value={searchQuery}
-                  onFocus={() => setShowSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setShowSuggestions(true);
-                  }}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t.searchPlaceholder}
-                  className="w-full min-h-[46px] px-3 py-2 bg-transparent text-sm focus:outline-none placeholder:text-purple-900/45 dark:placeholder:text-purple-200/50"
+                  className="w-full min-h-[42px] px-2.5 py-1.5 bg-transparent text-xs sm:text-sm focus:outline-none placeholder:text-purple-900/45 dark:placeholder:text-purple-200/50"
                 />
                 {searchingKick && (
                   <RefreshIcon className="w-4 h-4 text-purple-500 animate-spin shrink-0 me-1" />
@@ -468,487 +890,285 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                     aria-label={t.close}
                     onClick={() => {
                       setSearchQuery('');
-                      setSuggestions([]);
+                      setKickSearchHits([]);
                     }}
-                    className="p-1.5 rounded-xl hover:bg-purple-500/15 text-purple-900/60 dark:text-purple-200/70 shrink-0"
+                    className="p-1 rounded-lg hover:bg-purple-500/15 shrink-0"
                   >
                     <CloseIcon className="w-4 h-4" />
                   </button>
                 )}
-              </form>
+              </div>
+            )}
 
-              {showSuggestions && searchQuery.trim().length > 0 && (
-                <div className="absolute top-14 inset-x-0 z-30 rounded-2xl border border-purple-300/35 bg-white/96 dark:bg-[#150C2B]/96 rf-glass shadow-2xl p-2 space-y-1 max-h-80 overflow-y-auto">
-                  <div className="px-3 py-1 flex items-center justify-between text-[11px] font-bold text-purple-700/75 dark:text-purple-200/75">
-                    <span>{isAr ? 'نتائج البحث المباشر في Kick.com' : 'Live Kick.com Search Results'}</span>
-                    {searchingKick && <span>{isAr ? 'جاري البحث...' : 'Searching...'}</span>}
-                  </div>
-                  {searchingKick && suggestions.length === 0 ? (
-                    <div className="space-y-1.5 p-1.5 animate-pulse">
-                      {Array.from({ length: 2 }).map((_, idx) => (
-                        <div key={idx} className="flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl bg-purple-500/10">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-xl bg-purple-400/25" />
-                            <div className="space-y-1.5">
-                              <div className="h-3.5 w-24 rounded bg-purple-400/25" />
-                              <div className="h-2.5 w-32 rounded bg-purple-400/15" />
-                            </div>
-                          </div>
-                          <div className="h-3 w-12 rounded bg-purple-400/20" />
-                        </div>
-                      ))}
-                    </div>
-                  ) : suggestions.length === 0 ? (
-                    <div className="px-3 py-3 text-xs text-purple-900/70 dark:text-purple-200/75">
-                      {isAr
-                        ? 'لم يتم العثور على قنوات مطابقة على Kick.com.'
-                        : 'No matching channels found on Kick.com.'}
-                    </div>
-                  ) : (
-                    suggestions.map((s) => (
-                      <button
-                        key={s.slug}
-                        type="button"
-                        onMouseDown={() => {
-                          setShowSuggestions(false);
-                          if (onWatchSlug) onWatchSlug(s.slug);
-                          else onWatch(s);
-                        }}
-                        className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl hover:bg-purple-500/20 text-start transition-colors"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <img
-                            src={s.thumbnailUrl || HERO_STAGE_IMAGE}
-                            alt={s.displayName}
-                            referrerPolicy="no-referrer"
-                            className="w-9 h-9 rounded-xl object-cover bg-[#130829] shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="text-sm font-bold truncate">{s.displayName}</div>
-                            <div className="text-xs text-purple-900/65 dark:text-purple-200/75 truncate">
-                              @{s.username} · {s.category}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0 text-xs font-bold">
-                          {s.isLive ? (
-                            <span className="text-emerald-600 dark:text-emerald-300 font-tabular">
-                              {showViewerCounts && s.viewersCount > 0
-                                ? `${s.viewersCount.toLocaleString()} ${t.viewers}`
-                                : t.liveBadge}
-                            </span>
-                          ) : (
-                            <span className="text-purple-900/50 dark:text-purple-200/55">
-                              {t.offlineBadge}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+            {siteConfig?.showCategoriesBar !== false && categories.length > 2 && (
+              <select
+                value={catFilter}
+                onChange={(e) => setCatFilter(e.target.value)}
+                aria-label={t.filterAllCats}
+                className="min-h-[42px] px-3 py-2 rounded-2xl rf-surface-soft text-xs font-bold bg-white dark:bg-[#1C0B38] border border-purple-300/25"
+              >
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === 'all' ? t.filterAllCats : cat}
+                  </option>
+                ))}
+              </select>
+            )}
 
-          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSortBy((s) => (s === 'viewers' ? 'recent' : 'viewers'))}
+              className="min-h-[42px] px-3.5 rounded-2xl rf-surface-soft text-xs font-bold hover:border-purple-400/55 whitespace-nowrap shrink-0"
+            >
+              {sortBy === 'viewers' ? t.sortViewers : t.sortRecent}
+            </button>
+
             {siteConfig?.enableAiMood !== false && (
               <button
                 type="button"
                 onClick={() => setShowAiDrawer((v) => !v)}
-                className={`min-h-[46px] px-4 py-2 rounded-2xl text-xs font-bold flex items-center gap-2 transition-all duration-200 whitespace-nowrap ${
-                  showAiDrawer ? 'rf-btn-primary' : 'rf-surface rf-glass hover:border-purple-400/60'
+                className={`min-h-[42px] px-3.5 rounded-2xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  showAiDrawer ? 'rf-btn-primary' : 'rf-surface-soft hover:border-purple-400/55'
                 }`}
+                title={t.aiMoodTitle}
               >
                 <SparkIcon className="w-4 h-4 text-[#A855F7] dark:text-[#E9D5FF]" />
-                <span>{t.aiMoodTitle}</span>
-              </button>
-            )}
-
-            {siteConfig?.enableManualAdd !== false && (
-              <button
-                type="button"
-                onClick={onOpenManualAdd}
-                className="min-h-[46px] px-4 py-2 rounded-2xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <PlusIcon className="w-4 h-4" />
-                <span>{t.addManually}</span>
+                <span className="hidden md:inline">{isAr ? 'اقتراح ذكي' : 'AI Pick'}</span>
               </button>
             )}
           </div>
         </div>
-
-        {siteConfig?.showCategoriesBar !== false && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
-              <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft shrink-0">
-                {(
-                  [
-                    ['all', isAr ? 'الكل' : 'All'],
-                    ['ar', 'عربي'],
-                    ['en', 'EN'],
-                  ] as const
-                ).map(([code, label]) => (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => setLangFilter(code)}
-                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
-                      langFilter === code
-                        ? 'rf-btn-primary'
-                        : 'text-purple-900/75 dark:text-purple-200/80 hover:bg-purple-500/15'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCatFilter(cat)}
-                  className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 whitespace-nowrap shrink-0 ${
-                    catFilter === cat
-                      ? 'rf-btn-primary'
-                      : 'rf-surface-soft hover:border-purple-400/50'
-                  }`}
-                >
-                  {cat === 'all' ? t.filterAllCats : cat}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {visibleStreams.length > 0 && showViewerCounts && (
-                <span className="hidden xl:inline-flex items-center gap-1.5 text-xs font-tabular text-purple-900/70 dark:text-purple-200/75">
-                  <span>
-                    {visibleStreams.length} {isAr ? 'قناة' : 'live'}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {liveMetrics.totalViewers.toLocaleString()} {t.viewers}
-                  </span>
-                </span>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setSortBy((s) => (s === 'viewers' ? 'recent' : 'viewers'))}
-                className="min-h-[36px] px-3 rounded-xl rf-surface-soft text-xs font-bold hover:border-purple-400/50 transition-colors whitespace-nowrap"
-              >
-                {sortBy === 'viewers' ? t.sortViewers : t.sortRecent}
-              </button>
-
-              <button
-                type="button"
-                onClick={onRefreshStreams}
-                disabled={loading}
-                aria-label={t.refreshStream}
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl rf-surface-soft hover:border-purple-400/50 transition-colors shrink-0 disabled:opacity-50"
-              >
-                <RefreshIcon className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-          </div>
-        )}
       </section>
 
       {showAiDrawer && siteConfig?.enableAiMood !== false && (
         <div className="rf-enter">
-          <AiMoodAssistant streams={visibleStreams} lang={lang} onWatch={onWatch} />
+          <AiMoodAssistant
+            streams={visibleRoster.filter((s) => s.isLive)}
+            lang={lang}
+            onWatch={onWatch}
+          />
         </div>
       )}
 
-      {/* البث المتصدر */}
-      {!loading && spotlightStream && (
-        <section
-          onClick={() => onWatch(spotlightStream)}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onWatch(spotlightStream);
-            }
-          }}
-          className="group cursor-pointer relative rounded-3xl rf-surface rf-glass overflow-hidden hover:border-purple-400/70 transition-all duration-200"
-        >
-          <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-            <div className="lg:col-span-7 relative aspect-video lg:aspect-auto lg:min-h-[270px] bg-[#130829] overflow-hidden">
-              <img
-                src={
-                  spotlightStream.thumbnailUrl && !failedThumbs[spotlightStream.slug]
-                    ? spotlightStream.thumbnailUrl
-                    : HERO_STAGE_IMAGE
-                }
-                alt={spotlightStream.displayName}
-                referrerPolicy="no-referrer"
-                decoding="async"
-                onError={() => handleThumbError(spotlightStream.slug)}
-                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0D071A]/85 via-[#0D071A]/20 to-transparent" />
+      {/* نتائج البحث الحية من Kick.com (تظهر فقط عند البحث بالاسم، والإضافة للقائمة العامة محصورة للمسؤولين فقط) */}
+      {searchQuery.trim().length >= 2 && (externalKickHits.length > 0 || searchingKick) && (
+        <section className="rounded-3xl rf-surface rf-glass p-4 sm:p-5 space-y-3 border border-purple-400/30">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="font-bold text-purple-800 dark:text-purple-200 flex items-center gap-2">
+              <SearchIcon className="w-4 h-4 text-purple-500" />
+              <span>
+                {isAr
+                  ? 'نتائج البحث من Kick.com (قنوات خارج قائمة ريسبكت)'
+                  : 'Kick.com Lookup (External Channels)'}
+              </span>
             </div>
-
-            <div className="lg:col-span-5 p-5 sm:p-7 flex flex-col justify-between gap-5">
-              <div className="space-y-2.5">
-                {heroBadgeText && (
-                  <div className="text-[11px] font-bold text-[#6C2BD9] dark:text-[#C4B5FD]">
-                    {heroBadgeText}
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                  <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-300">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                    {t.liveBadge}
-                  </span>
-                  <span aria-hidden="true" className="opacity-40">·</span>
-                  <span className="text-purple-900/75 dark:text-purple-200/85">
-                    {isAr ? spotlightStream.categoryAr : spotlightStream.category}
-                  </span>
-                  {showViewerCounts && (
-                    <>
-                      <span aria-hidden="true" className="opacity-40">·</span>
-                      <span className="font-tabular text-amber-600 dark:text-amber-300">
-                        {spotlightStream.viewersCount.toLocaleString()} {t.viewers}
-                      </span>
-                    </>
-                  )}
-                </div>
-
-                <h2 className="font-display-rf text-2xl sm:text-3xl font-extrabold truncate">
-                  {heroTitleText || spotlightStream.displayName}
-                </h2>
-                <p className="text-sm text-purple-900/75 dark:text-purple-100/85 line-clamp-2 leading-relaxed">
-                  {spotlightStream.title}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2.5">
-                <span className="min-h-[44px] px-5 py-2.5 rounded-2xl rf-btn-primary text-xs font-bold inline-flex items-center gap-2">
-                  <PlayIcon className="w-4 h-4" />
-                  <span>{t.watchNow}</span>
-                </span>
-                {onAddToMulti && (
-                  <button
-                    type="button"
-                    aria-label={t.addToMultiView}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAddToMulti(spotlightStream);
-                    }}
-                    className="min-w-[44px] min-h-[44px] rounded-2xl rf-surface-soft hover:border-purple-400/60 flex items-center justify-center transition-colors"
-                  >
-                    <MultiViewIcon className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-label={t.addStreamer}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleFavorite(spotlightStream);
-                  }}
-                  className={`min-w-[44px] min-h-[44px] rounded-2xl border flex items-center justify-center transition-colors ${
-                    favoriteSlugs.has(spotlightStream.slug)
-                      ? 'rf-btn-primary border-purple-300/60'
-                      : 'rf-surface-soft hover:border-purple-400/60'
-                  }`}
-                >
-                  {favoriteSlugs.has(spotlightStream.slug) ? (
-                    <CheckIcon className="w-4 h-4" />
-                  ) : (
-                    <HeartIcon className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
+            <span className="text-[11px] opacity-70">
+              {isAdmin
+                ? isAr
+                  ? 'بصفتك مسؤولاً يمكنك إضافتها لقائمة ريسبكت العامة'
+                  : 'Admin: Add directly to Respect Roster'
+                : isAr
+                  ? 'متاحة للمشاهدة أو الحفظ في مفضلتك الشخصية فقط'
+                  : 'Watch or save to personal favorites only'}
+            </span>
           </div>
+
+          {searchingKick && externalKickHits.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 animate-pulse">
+              <div className="h-16 rounded-2xl bg-purple-500/15" />
+              <div className="h-16 rounded-2xl bg-purple-500/15 hidden sm:block" />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {externalKickHits.slice(0, 6).map((hit) => {
+                const isAdding = addingRosterSlug === hit.slug;
+                return (
+                  <div
+                    key={hit.slug}
+                    className="p-3 rounded-2xl rf-surface-soft flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ChannelAvatar
+                        avatarUrl={hit.avatarUrl || hit.thumbnailUrl}
+                        displayName={hit.displayName}
+                        isLive={hit.isLive}
+                        sizeClass="w-10 h-10"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-bold truncate">{hit.displayName}</div>
+                        <div className="text-[11px] opacity-70 truncate">
+                          @{hit.username} ·{' '}
+                          {hit.isLive ? `${hit.viewersCount.toLocaleString()} ${t.viewers}` : t.offlineBadge}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => (onWatchSlug ? onWatchSlug(hit.slug) : onWatch(hit))}
+                        className="px-2.5 py-1.5 rounded-xl rf-btn-primary font-bold"
+                      >
+                        {isAr ? 'شاهد' : 'Watch'}
+                      </button>
+                      {isAdmin && onAdminAddStreamerToRoster && (
+                        <button
+                          type="button"
+                          disabled={isAdding}
+                          onClick={async () => {
+                            setAddingRosterSlug(hit.slug);
+                            await onAdminAddStreamerToRoster(hit);
+                            setAddingRosterSlug(null);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-700 dark:text-amber-300 font-bold"
+                        >
+                          {isAdding ? '...' : isAr ? 'أضف للقائمة' : '+ Roster'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
-      {/* تابع المشاهدة (من سجل المستخدم الحقيقي) */}
-      {recentHistoryUnique.length > 0 && onWatchSlug && (
+      {/* تابع المشاهدة السريعة */}
+      {recentHistoryUnique.length > 0 && onWatchSlug && !searchQuery.trim() && (
         <section className="space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-purple-900/75 dark:text-purple-200/80">
             <ClockIcon className="w-4 h-4 text-[#6C2BD9] dark:text-[#C084FC]" />
             <span>{t.continueWatching}</span>
           </div>
-          <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {recentHistoryUnique.map((h) => (
               <button
                 key={h.id}
                 type="button"
                 onClick={() => onWatchSlug(h.channelSlug)}
-                className="min-h-[40px] px-3.5 py-2 rounded-2xl rf-surface rf-glass hover:border-purple-400/60 text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-2xl rf-surface rf-glass hover:border-purple-400/60 text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
               >
                 <PlayIcon className="w-3.5 h-3.5 text-[#6C2BD9] dark:text-[#C084FC]" />
                 <span>{h.channelName}</span>
-                <span className="opacity-55 font-normal">· {h.category}</span>
               </button>
             ))}
           </div>
         </section>
       )}
 
-      {/* القنوات الصاعدة هذا الساعة */}
-      {!loading && trendingStrip.length > 0 && !searchQuery.trim() && (
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-bold text-purple-900/75 dark:text-purple-200/80">
-            <span>{t.trendingHour}</span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            {trendingStrip.map((ch) => (
-              <button
-                key={ch.slug}
-                type="button"
-                onClick={() => onWatch(ch)}
-                className="rf-surface-soft hover:border-purple-400/55 rounded-2xl p-3 text-start space-y-1 transition-colors"
-              >
-                <div className="text-xs font-bold truncate">{ch.displayName}</div>
-                <div className="text-[11px] font-tabular font-semibold text-emerald-600 dark:text-emerald-300">
-                  {ch.viewerDelta1h > 0
-                    ? `+${ch.viewerDelta1h.toLocaleString()} / 1h`
-                    : `${ch.viewersCount.toLocaleString()} ${t.viewers}`}
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* شبكة الستريمرز الرئيسية مع شاشة تحميل هيكلية أنيقة (Skeleton Loading) */}
-      {loading ? (
-        <div className="space-y-6" aria-busy="true" aria-label={isAr ? 'جاري تحميل القنوات' : 'Loading streams'}>
-          <div className="rounded-3xl rf-surface rf-glass overflow-hidden grid grid-cols-1 lg:grid-cols-12 animate-pulse">
-            <div className="lg:col-span-7 aspect-video lg:min-h-[270px] bg-purple-500/15 dark:bg-purple-400/10" />
-            <div className="lg:col-span-5 p-5 sm:p-7 flex flex-col justify-between gap-5">
-              <div className="space-y-3">
-                <div className="h-3 w-24 rounded-full bg-purple-400/25" />
-                <div className="h-7 w-3/4 rounded-xl bg-purple-400/20" />
-                <div className="h-4 w-full rounded-lg bg-purple-400/15" />
-                <div className="h-4 w-2/3 rounded-lg bg-purple-400/15" />
-              </div>
-              <div className="flex items-center gap-2.5">
-                <div className="h-11 w-32 rounded-2xl bg-purple-500/25" />
-                <div className="h-11 w-11 rounded-2xl bg-purple-400/15" />
-                <div className="h-11 w-11 rounded-2xl bg-purple-400/15" />
-              </div>
+      {/* القسم الأول: المباشرون الآن (مرتب من الأعلى مشاهدة للأقل) */}
+      {directoryTab !== 'offline' && (
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+              <h3 className="font-display-rf text-base sm:text-lg font-extrabold">
+                {isAr ? 'المباشرون الآن' : 'Live Now'}
+              </h3>
+              <span className="text-xs font-tabular font-bold text-emerald-600 dark:text-emerald-300">
+                ({liveFiltered.length})
+              </span>
             </div>
-          </div>
-
-          <div className={gridColsClass + ' grid'}>
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div
-                key={i}
-                className="rounded-3xl rf-surface rf-glass overflow-hidden animate-pulse"
-              >
-                <div className="aspect-video bg-purple-500/15 dark:bg-purple-400/10 relative">
-                  <div className="absolute top-3 start-3 h-6 w-16 rounded-xl bg-purple-400/20" />
-                  <div className="absolute bottom-3 end-3 h-4 w-20 rounded-lg bg-purple-400/20" />
-                </div>
-                <div className="p-4 space-y-2.5">
-                  <div className="h-4 w-2/3 rounded-lg bg-purple-400/20" />
-                  <div className="h-3 w-full rounded-lg bg-purple-400/15" />
-                  <div className="h-3 w-1/2 rounded-lg bg-purple-400/10" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : visibleStreams.length === 0 ? (
-        <div className="rounded-3xl rf-surface rf-glass p-8 text-center space-y-4 max-w-xl mx-auto">
-          <h2 className="font-display-rf text-lg font-extrabold">
-            {streamFeedOk
-              ? isAr
-                ? 'لا توجد قنوات حية معروضة حالياً'
-                : 'No live streams returned right now'
-              : t.realApiUnavailableTitle}
-          </h2>
-          <p className="text-xs sm:text-sm text-purple-900/75 dark:text-purple-200/80 leading-relaxed">
-            {streamFeedMessage || t.realApiUnavailableDesc}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-            <button
-              onClick={onRefreshStreams}
-              className="min-h-[42px] px-4 py-2 rounded-2xl rf-surface-soft text-xs font-bold flex items-center gap-1.5"
-            >
-              <RefreshIcon className="w-4 h-4" />
-              <span>{t.refreshStream}</span>
-            </button>
-            {siteConfig?.enableManualAdd !== false && (
-              <button
-                onClick={onOpenManualAdd}
-                className="min-h-[42px] px-5 py-2 rounded-2xl rf-btn-primary text-xs font-bold flex items-center gap-1.5"
-              >
-                <PlusIcon className="w-4 h-4" />
-                <span>{t.addManually}</span>
-              </button>
+            {!streamFeedOk && hydrating && (
+              <span className="text-xs text-purple-700/75 dark:text-purple-200/75">
+                {isAr ? 'جاري فحص قنوات ريسبكت على Kick...' : 'Checking Respect streamers on Kick...'}
+              </span>
             )}
           </div>
-        </div>
-      ) : filteredStreams.length === 0 ? (
-        <div className="rounded-3xl rf-surface rf-glass p-10 text-center space-y-3">
-          <p className="text-sm text-purple-900/75 dark:text-purple-200/85">
-            {searchingKick
-              ? isAr
-                ? 'جاري البحث عن الستريمر في Kick.com...'
-                : 'Searching Kick.com...'
-              : isAr
-                ? 'لا توجد قنوات مطابقة على Kick.com لبحثك الحالي.'
-                : 'No matching Kick.com channels found.'}
-          </p>
-          {siteConfig?.enableManualAdd !== false && (
-            <button onClick={onOpenManualAdd} className="px-5 py-2.5 rounded-xl rf-btn-primary text-xs font-bold">
-              {t.addManually}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {searchQuery.trim() && (
-            <div className="flex items-center justify-between text-xs font-bold text-purple-900/75 dark:text-purple-200/80">
-              <span>
-                {isAr
-                  ? `نتائج البحث من Kick.com لـ "${searchQuery.trim()}" (${gridStreams.length})`
-                  : `Kick.com Search Results for "${searchQuery.trim()}" (${gridStreams.length})`}
-              </span>
-              {searchingKick && (
-                <span className="text-purple-500">{isAr ? 'جاري التحديث...' : 'Searching...'}</span>
-              )}
+
+          {loading && liveFiltered.length === 0 ? (
+            <div className={`${gridColsClass} grid animate-pulse`}>
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div key={idx} className="rounded-3xl rf-surface rf-glass overflow-hidden">
+                  <div className="aspect-video bg-purple-500/15" />
+                  <div className="p-4 space-y-2.5">
+                    <div className="h-4 w-1/2 rounded-lg bg-purple-400/20" />
+                    <div className="h-3 w-4/5 rounded-lg bg-purple-400/15" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : liveFiltered.length === 0 ? (
+            <div className="rounded-2xl rf-surface-soft p-6 text-center text-xs sm:text-sm text-purple-900/75 dark:text-purple-200/80">
+              {directoryTab === 'favorites'
+                ? isAr
+                  ? 'لا يوجد ستريمرز من مفضلتك يبثون الآن.'
+                  : 'None of your favorite streamers are live right now.'
+                : hydrating
+                  ? isAr
+                    ? 'جاري التحقق من البثوث المباشرة على Kick.com...'
+                    : 'Checking live streams on Kick.com...'
+                  : isAr
+                    ? 'لا يوجد بث مباشر حالياً ضمن التصفية الحالية.'
+                    : 'No Respect streamers are currently live for this filter.'}
+            </div>
+          ) : (
+            <div className={`${gridColsClass} grid`}>
+              {liveFiltered.map((stream) => (
+                <LiveChannelCard
+                  key={stream.slug}
+                  stream={stream}
+                  isFav={favoriteSlugs.has(stream.slug)}
+                  isPinned={pinnedMap.has(stream.slug.toLowerCase())}
+                  showViewerCounts={siteConfig?.showViewerCounts !== false}
+                  lang={lang}
+                  liveLabel={t.liveBadge}
+                  viewersLabel={t.viewers}
+                  thumbFailed={Boolean(failedThumbs[stream.slug])}
+                  onThumbError={handleThumbError}
+                  onWatch={onWatch}
+                  onOpenProfile={onOpenProfile}
+                  onAddToMulti={onAddToMulti}
+                  onToggleFavorite={onToggleFavorite}
+                />
+              ))}
             </div>
           )}
-          <div className={`${gridColsClass} grid`}>
-            {gridStreams.map((stream) => (
-              <StreamerCard
-                key={stream.slug}
-                stream={stream}
-                isFav={favoriteSlugs.has(stream.slug)}
-                isPinned={pinnedMap.has(stream.slug)}
-                showViewerCounts={showViewerCounts}
-                compact={compactCards}
-                lang={lang}
-                liveLabel={t.liveBadge}
-                offlineLabel={t.offlineBadge}
-                viewersLabel={t.viewers}
-                favAriaLabel={t.addStreamer}
-                thumbFailed={Boolean(failedThumbs[stream.slug])}
-                onThumbError={handleThumbError}
-                onWatch={(ch) => {
-                  if (searchQuery.trim() && onWatchSlug) {
-                    onWatchSlug(ch.slug);
-                  } else {
-                    onWatch(ch);
-                  }
-                }}
-                onAddToMulti={onAddToMulti}
-                onToggleFavorite={onToggleFavorite}
-              />
-            ))}
+        </section>
+      )}
+
+      {/* القسم الثاني: غير متصل / آخر بث (جميع ستريمرز ريسبكت) */}
+      {directoryTab !== 'live' && (
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-purple-400/50" />
+              <h3 className="font-display-rf text-base sm:text-lg font-extrabold">
+                {isAr ? 'غير متصل · آخر بث' : 'Offline · Last Broadcast'}
+              </h3>
+              <span className="text-xs font-tabular font-bold opacity-75">
+                ({offlineFiltered.length})
+              </span>
+            </div>
           </div>
-        </div>
+
+          {offlineFiltered.length === 0 ? (
+            <div className="rounded-2xl rf-surface-soft p-6 text-center text-xs sm:text-sm text-purple-900/75 dark:text-purple-200/80">
+              {directoryTab === 'favorites'
+                ? isAr
+                  ? 'لا توجد قنوات في المفضلة تطابق بحثك.'
+                  : 'No favorite channels match your search.'
+                : isAr
+                  ? 'لا توجد قنوات غير متصلة مطابقة لبحثك.'
+                  : 'No offline channels match your search.'}
+            </div>
+          ) : (
+            <div className={`${gridColsClass} grid`}>
+              {offlineFiltered.map((stream) => (
+                <OfflineDirectoryCard
+                  key={stream.slug}
+                  stream={stream}
+                  isFav={favoriteSlugs.has(stream.slug)}
+                  lang={lang}
+                  onOpenProfile={onOpenProfile}
+                  onWatch={onWatch}
+                  onToggleFavorite={onToggleFavorite}
+                />
+              ))}
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

@@ -114,15 +114,15 @@
       "type": "object",
       "properties": {
         "siteName": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "taglineAr": { "type": "string", "maxLength": 120 },
-        "taglineEn": { "type": "string", "maxLength": 120 },
-        "heroBadgeAr": { "type": "string", "maxLength": 60 },
-        "heroBadgeEn": { "type": "string", "maxLength": 60 },
-        "heroTitleAr": { "type": "string", "maxLength": 120 },
-        "heroTitleEn": { "type": "string", "maxLength": 120 },
+        "taglineAr": { "type": "string", "maxLength": 140 },
+        "taglineEn": { "type": "string", "maxLength": 140 },
+        "heroBadgeAr": { "type": "string", "maxLength": 80 },
+        "heroBadgeEn": { "type": "string", "maxLength": 80 },
+        "heroTitleAr": { "type": "string", "maxLength": 140 },
+        "heroTitleEn": { "type": "string", "maxLength": 140 },
         "heroChannelSlug": { "type": "string", "maxLength": 64 },
-        "footerTextAr": { "type": "string", "maxLength": 200 },
-        "footerTextEn": { "type": "string", "maxLength": 200 },
+        "footerTextAr": { "type": "string", "maxLength": 180 },
+        "footerTextEn": { "type": "string", "maxLength": 180 },
         "announcementAr": { "type": "string", "maxLength": 240 },
         "announcementEn": { "type": "string", "maxLength": 240 },
         "announcementType": { "type": "string", "enum": ["royal", "warning", "gold"] },
@@ -300,6 +300,42 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "actorUid", "actorName", "action", "target", "details", "createdAt"]
+    },
+    "RespectStreamer": {
+      "title": "RespectStreamer",
+      "description": "Admin-managed Respect Community Kick streamer entry.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "characterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "priority": { "type": "number" },
+        "addedByAdmin": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "displayName", "characterName", "category", "priority", "addedByAdmin", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ChannelRequest": {
+      "title": "ChannelRequest",
+      "description": "User request to add a streamer to the Respect Community roster.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "characterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "requesterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "channelSlug", "displayName", "characterName", "requesterUid", "requesterName", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -366,6 +402,14 @@
     "/admin_audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AdminAuditLog" },
       "description": "Founder and admin action audit logs."
+    },
+    "/respect_streamers/{slug}": {
+      "schema": { "$ref": "#/entities/RespectStreamer" },
+      "description": "Admin-managed Respect Community Kick streamer directory entries."
+    },
+    "/channel_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ChannelRequest" },
+      "description": "User requests to add channels to Respect Community."
     }
   }
 }

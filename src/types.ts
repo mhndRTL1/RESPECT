@@ -18,6 +18,7 @@ export interface KickStreamItem {
   slug: string;
   username: string;
   displayName: string;
+  characterName?: string;
   title: string;
   category: string;
   categoryAr: string;
@@ -25,12 +26,40 @@ export interface KickStreamItem {
   isLive: boolean;
   viewersCount: number;
   viewerDelta1h: number;
+  followersCount?: number;
   thumbnailUrl: string;
+  avatarUrl?: string;
   playbackUrl: string | null;
   chatroomId: number | null;
   startedAt: string;
+  lastBroadcastAt?: string | null;
+  lastSeenHint?: string;
+  isRespectMember?: boolean;
   qualities: string[];
   accentTheme: string;
+}
+
+export interface RespectStreamerEntry {
+  slug: string;
+  displayName: string;
+  characterName: string;
+  category?: string;
+  avatarUrl?: string;
+  lastSeenHint?: string;
+  addedByAdmin?: boolean;
+  priority?: number;
+}
+
+export interface ChannelRequest {
+  id: string;
+  channelSlug: string;
+  displayName: string;
+  characterName: string;
+  notes?: string;
+  requesterUid: string;
+  requesterName: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
 }
 
 export interface UserProfile {

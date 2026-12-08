@@ -1,4 +1,15 @@
-import { KickReplayItem, KickStreamItem, Language } from '../types';
+import {
+  RESPECT_ROSTER,
+  RESPECT_ROSTER_MAP,
+  rosterEntryToStreamItem,
+  sortRespectStreams,
+} from '../data/respectRoster';
+import {
+  KickReplayItem,
+  KickStreamItem,
+  Language,
+  RespectStreamerEntry,
+} from '../types';
 
 export const PROXY_URL = 'https://kick-proxy.mhnd-respect.workers.dev';
 
@@ -35,27 +46,54 @@ export interface AiMoodRecommendation {
 }
 
 const SLUG_REGEX = /^[a-zA-Z0-9_-]{1,50}$/;
+const HYDRATED_CACHE_KEY = 'rf_respect_hydrated_v1';
 
-const CURATED_KICK_USERNAMES = [
-  'drb7h',
-  'shong',
-  'sxrob',
-  'abuzaid',
-  's7s',
-  'xqc',
-  'adinross',
-  'westcol',
-  'trainwreckstv',
-  'nickmercs',
-  'maherco',
-  'banderitax',
-  'aboflah',
-  'm7mdxd',
-  'badr',
-  'omar',
-];
+interface CachedChannelMeta {
+  avatarUrl?: string;
+  displayName?: string;
+  followersCount?: number;
+  lastBroadcastAt?: string | null;
+  thumbnailUrl?: string;
+  category?: string;
+  updatedAt: number;
+}
 
-function sanitizeSlug(raw: string): string | null {
+function readHydratedCache(): Record<string, CachedChannelMeta> {
+  try {
+    const raw = localStorage.getItem(HYDRATED_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, CachedChannelMeta>;
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // تجاهل
+  }
+  return {};
+}
+
+function writeHydratedCache(items: KickStreamItem[]) {
+  try {
+    const prev = readHydratedCache();
+    const now = Date.now();
+    for (const s of items) {
+      const key = s.slug.toLowerCase();
+      prev[key] = {
+        avatarUrl: s.avatarUrl || prev[key]?.avatarUrl || '',
+        displayName: s.displayName || prev[key]?.displayName,
+        followersCount: s.followersCount ?? prev[key]?.followersCount ?? 0,
+        lastBroadcastAt: s.lastBroadcastAt || prev[key]?.lastBroadcastAt || null,
+        thumbnailUrl: (!s.isLive ? s.thumbnailUrl : prev[key]?.thumbnailUrl) || s.avatarUrl || '',
+        category: s.category || prev[key]?.category || 'Respect RP',
+        updatedAt: now,
+      };
+    }
+    localStorage.setItem(HYDRATED_CACHE_KEY, JSON.stringify(prev));
+  } catch {
+    // تجاهل
+  }
+}
+
+export function sanitizeSlug(raw: string): string | null {
   const cleaned = raw.trim().replace(/^@/, '').toLowerCase();
   return SLUG_REGEX.test(cleaned) ? cleaned : null;
 }
@@ -110,7 +148,11 @@ async function fetchViaProxy(
 }
 
 function mapChannelV2Data(data: Record<string, unknown>, fallbackSlug: string): KickStreamItem {
-  const slug = typeof data.slug === 'string' && data.slug ? data.slug : fallbackSlug;
+  const actualSlug =
+    typeof data.slug === 'string' && data.slug ? data.slug.toLowerCase() : fallbackSlug.toLowerCase();
+  const slug = fallbackSlug ? fallbackSlug.toLowerCase() : actualSlug;
+  const rosterEntry = RESPECT_ROSTER_MAP.get(slug);
+
   const userObj = (data.user && typeof data.user === 'object' ? data.user : {}) as Record<
     string,
     unknown
@@ -119,12 +161,19 @@ function mapChannelV2Data(data: Record<string, unknown>, fallbackSlug: string): 
     string,
     unknown
   > | null;
+  const prevStreams = Array.isArray(data.previous_livestreams)
+    ? (data.previous_livestreams as Array<Record<string, unknown>>)
+    : [];
   const chatroom = (data.chatroom && typeof data.chatroom === 'object' ? data.chatroom : null) as Record<
     string,
     unknown
   > | null;
-  const cats = Array.isArray(ls?.categories) ? (ls.categories as Array<Record<string, unknown>>) : [];
-  const categoryName = typeof cats[0]?.name === 'string' ? cats[0].name : 'Just Chatting';
+  const cats = Array.isArray(ls?.categories)
+    ? (ls.categories as Array<Record<string, unknown>>)
+    : Array.isArray(data.recent_categories)
+      ? (data.recent_categories as Array<Record<string, unknown>>)
+      : [];
+  const categoryName = typeof cats[0]?.name === 'string' ? cats[0].name : rosterEntry?.category || 'Respect RP';
   const thumbObj = (ls?.thumbnail && typeof ls.thumbnail === 'object' ? ls.thumbnail : null) as Record<
     string,
     unknown
@@ -132,11 +181,12 @@ function mapChannelV2Data(data: Record<string, unknown>, fallbackSlug: string): 
   const bannerObj = (data.offline_banner_image && typeof data.offline_banner_image === 'object'
     ? data.offline_banner_image
     : null) as Record<string, unknown> | null;
+  const avatarUrl = typeof userObj.profile_pic === 'string' ? userObj.profile_pic : '';
   const thumbUrl =
     (typeof thumbObj?.url === 'string' ? thumbObj.url : null) ||
     (typeof thumbObj?.src === 'string' ? thumbObj.src : null) ||
     (typeof bannerObj?.src === 'string' ? bannerObj.src : null) ||
-    (typeof userObj.profile_pic === 'string' ? userObj.profile_pic : null) ||
+    avatarUrl ||
     '';
 
   const playbackUrl =
@@ -145,25 +195,39 @@ function mapChannelV2Data(data: Record<string, unknown>, fallbackSlug: string): 
       : null;
 
   const isLive = Boolean(ls?.is_live) && Boolean(playbackUrl);
+  const lastBroadcastAt =
+    (typeof ls?.created_at === 'string' ? ls.created_at : null) ||
+    (typeof prevStreams[0]?.created_at === 'string' ? prevStreams[0].created_at : null) ||
+    null;
 
   return {
     slug,
-    username: slug,
-    displayName: typeof userObj.username === 'string' ? userObj.username : slug,
+    username: actualSlug || slug,
+    displayName:
+      rosterEntry?.displayName ||
+      (typeof userObj.username === 'string' ? userObj.username : slug),
+    characterName: rosterEntry?.characterName,
     title:
       typeof ls?.session_title === 'string' && ls.session_title.trim()
         ? ls.session_title
-        : slug,
+        : typeof prevStreams[0]?.session_title === 'string' && prevStreams[0].session_title.trim()
+          ? prevStreams[0].session_title
+          : rosterEntry?.characterName || slug,
     category: categoryName,
     categoryAr: categoryName,
-    language: typeof ls?.language === 'string' ? ls.language.slice(0, 2).toLowerCase() : 'en',
+    language: typeof ls?.language === 'string' ? ls.language.slice(0, 2).toLowerCase() : 'ar',
     isLive,
     viewersCount: isLive && typeof ls?.viewer_count === 'number' ? ls.viewer_count : 0,
     viewerDelta1h: 0,
+    followersCount: typeof data.followers_count === 'number' ? data.followers_count : 0,
     thumbnailUrl: thumbUrl,
+    avatarUrl,
     playbackUrl: isLive ? playbackUrl : null,
     chatroomId: typeof chatroom?.id === 'number' ? chatroom.id : null,
-    startedAt: typeof ls?.created_at === 'string' ? ls.created_at : new Date().toISOString(),
+    startedAt: typeof ls?.created_at === 'string' ? ls.created_at : '',
+    lastBroadcastAt,
+    lastSeenHint: rosterEntry?.lastSeenHint,
+    isRespectMember: Boolean(rosterEntry),
     qualities: ['1080p60', '720p60', '480p', '360p'],
     accentTheme: '#6C2BD9',
   };
@@ -226,6 +290,136 @@ function extractPlaybackUrlFromLivestream(raw: Record<string, unknown>): {
   };
 }
 
+// دمج قائمة مجتمع ريسبكت الافتراضية + القنوات المضافة من الإدارة (Firestore) مع كاش الشعارات الفوري
+export function buildMergedRespectEntries(
+  adminEntries: RespectStreamerEntry[],
+  blockedSlugs: string[] = []
+): RespectStreamerEntry[] {
+  const blocked = new Set(blockedSlugs.map((s) => s.toLowerCase()));
+  const map = new Map<string, RespectStreamerEntry>();
+
+  for (const r of RESPECT_ROSTER) {
+    const key = r.slug.toLowerCase();
+    if (!blocked.has(key)) {
+      map.set(key, r);
+    }
+  }
+
+  for (const adm of adminEntries) {
+    const key = adm.slug.toLowerCase();
+    if (blocked.has(key)) continue;
+    const base = map.get(key);
+    map.set(key, {
+      ...base,
+      ...adm,
+      slug: key,
+      addedByAdmin: true,
+    });
+  }
+
+  return Array.from(map.values());
+}
+
+export function buildInitialRespectDirectory(
+  adminEntries: RespectStreamerEntry[],
+  blockedSlugs: string[] = []
+): KickStreamItem[] {
+  const entries = buildMergedRespectEntries(adminEntries, blockedSlugs);
+  const cached = readHydratedCache();
+  const items = entries.map((entry) => {
+    const c = cached[entry.slug.toLowerCase()];
+    const item = rosterEntryToStreamItem(entry, c?.avatarUrl);
+    return {
+      ...item,
+      followersCount: c?.followersCount ?? item.followersCount ?? 0,
+      lastBroadcastAt: c?.lastBroadcastAt ?? item.lastBroadcastAt ?? null,
+      thumbnailUrl: c?.thumbnailUrl || item.thumbnailUrl,
+      avatarUrl: c?.avatarUrl || item.avatarUrl,
+      category: c?.category || item.category,
+      categoryAr: c?.category || item.categoryAr,
+    };
+  });
+  return sortRespectStreams(items);
+}
+
+// تحديث جميع ستريمرز ريسبكت على دفعات منظمة لتجنب حظر Kick 429 ومهل Vercel
+export async function fetchRespectDirectoryBatches(params: {
+  entries: RespectStreamerEntry[];
+  existingItems: KickStreamItem[];
+  onBatchUpdate: (sortedItems: KickStreamItem[], ok: boolean, isComplete: boolean) => void;
+  signal?: AbortSignal;
+}): Promise<{ ok: boolean; items: KickStreamItem[] }> {
+  const cached = readHydratedCache();
+  const entryMap = new Map<string, RespectStreamerEntry>(
+    params.entries.map((e) => [e.slug.toLowerCase(), e])
+  );
+  const currentMap = new Map<string, KickStreamItem>();
+
+  for (const item of params.existingItems) {
+    const key = item.slug.toLowerCase();
+    if (entryMap.has(key)) {
+      currentMap.set(key, item);
+    }
+  }
+  for (const entry of params.entries) {
+    const key = entry.slug.toLowerCase();
+    if (!currentMap.has(key)) {
+      const c = cached[key];
+      currentMap.set(key, rosterEntryToStreamItem(entry, c?.avatarUrl));
+    }
+  }
+
+  const allSlugs = params.entries.map((e) => e.slug.toLowerCase());
+  const BATCH_SIZE = 31;
+  let anySuccess = false;
+
+  for (let i = 0; i < allSlugs.length; i += BATCH_SIZE) {
+    if (params.signal?.aborted) break;
+    const chunk = allSlugs.slice(i, i + BATCH_SIZE);
+    const serverRes = await fetchJsonSafe(
+      `/api/kick/streams?slugs=${encodeURIComponent(chunk.join(','))}`,
+      params.signal
+    );
+
+    const fetched =
+      serverRes.data && Array.isArray(serverRes.data.streams)
+        ? (serverRes.data.streams as KickStreamItem[])
+        : [];
+
+    if (fetched.length > 0) {
+      anySuccess = true;
+      for (const s of fetched) {
+        const key = s.slug.toLowerCase();
+        const entry = entryMap.get(key);
+        const prev = currentMap.get(key);
+        currentMap.set(key, {
+          ...prev,
+          ...s,
+          slug: key,
+          displayName: entry?.displayName || s.displayName,
+          characterName: entry?.characterName || s.characterName,
+          lastSeenHint: entry?.lastSeenHint || prev?.lastSeenHint,
+          avatarUrl: s.avatarUrl || entry?.avatarUrl || prev?.avatarUrl || '',
+          thumbnailUrl: s.thumbnailUrl || s.avatarUrl || entry?.avatarUrl || prev?.thumbnailUrl || '',
+          isRespectMember: true,
+        });
+      }
+      writeHydratedCache(fetched);
+    }
+
+    const isLast = i + BATCH_SIZE >= allSlugs.length;
+    const sorted = sortRespectStreams(Array.from(currentMap.values()));
+    params.onBatchUpdate(sorted, anySuccess || sorted.some((s) => s.isLive), isLast);
+
+    if (!isLast && !params.signal?.aborted) {
+      await new Promise((r) => setTimeout(r, 320));
+    }
+  }
+
+  const finalList = sortRespectStreams(Array.from(currentMap.values()));
+  return { ok: anySuccess, items: finalList };
+}
+
 // جلب بيانات القناة عبر /api/v2/channels/{username} واستخراج data.playback_url عبر /livestream
 export async function fetchKickChannel(username: string): Promise<KickChannelResponse> {
   const clean = sanitizeSlug(username);
@@ -233,10 +427,10 @@ export async function fetchKickChannel(username: string): Promise<KickChannelRes
     throw new Error('اسم المستخدم غير صالح');
   }
 
+  const rosterEntry = RESPECT_ROSTER_MAP.get(clean);
   const channelTarget = `https://kick.com/api/v2/channels/${encodeURIComponent(clean)}`;
   const livestreamTarget = `https://kick.com/api/v2/channels/${encodeURIComponent(clean)}/livestream`;
 
-  // 1. الجلب المباشر عبر البروكسي الموحد لبيانات القناة + رابط البث المباشر
   const [proxyCh, proxyLs] = await Promise.all([
     fetchViaProxy(channelTarget),
     fetchViaProxy(livestreamTarget),
@@ -245,24 +439,27 @@ export async function fetchKickChannel(username: string): Promise<KickChannelRes
   if (proxyCh.data || proxyLs.data) {
     const baseChannel = proxyCh.data
       ? mapChannelV2Data(proxyCh.data, clean)
-      : {
-          slug: clean,
-          username: clean,
-          displayName: clean,
-          title: clean,
-          category: 'Just Chatting',
-          categoryAr: 'Just Chatting',
-          language: 'en',
-          isLive: false,
-          viewersCount: 0,
-          viewerDelta1h: 0,
-          thumbnailUrl: '',
-          playbackUrl: null,
-          chatroomId: null,
-          startedAt: new Date().toISOString(),
-          qualities: ['1080p60', '720p60', '480p', '360p'],
-          accentTheme: '#6C2BD9',
-        };
+      : rosterEntry
+        ? rosterEntryToStreamItem(rosterEntry)
+        : {
+            slug: clean,
+            username: clean,
+            displayName: clean,
+            title: clean,
+            category: 'Just Chatting',
+            categoryAr: 'Just Chatting',
+            language: 'ar',
+            isLive: false,
+            viewersCount: 0,
+            viewerDelta1h: 0,
+            thumbnailUrl: '',
+            avatarUrl: '',
+            playbackUrl: null,
+            chatroomId: null,
+            startedAt: '',
+            qualities: ['1080p60', '720p60', '480p', '360p'],
+            accentTheme: '#6C2BD9',
+          };
 
     const lsInfo = proxyLs.data ? extractPlaybackUrlFromLivestream(proxyLs.data) : null;
     const playbackUrl = lsInfo?.playbackUrl || baseChannel.playbackUrl;
@@ -287,19 +484,28 @@ export async function fetchKickChannel(username: string): Promise<KickChannelRes
     }
   }
 
-  // 2. المسار الخادمي لنفس النطاق (Vercel Serverless / Express)
   const serverRes = await fetchJsonSafe(`/api/kick/channel/${encodeURIComponent(clean)}`);
   if (serverRes.status === 404) {
     throw new Error(`القناة "${clean}" غير موجودة على Kick.com`);
   }
   if (serverRes.data && 'channel' in serverRes.data && serverRes.data.channel) {
-    return serverRes.data as unknown as KickChannelResponse;
+    const payload = serverRes.data as unknown as KickChannelResponse;
+    if (rosterEntry) {
+      payload.channel = {
+        ...payload.channel,
+        displayName: rosterEntry.displayName || payload.channel.displayName,
+        characterName: rosterEntry.characterName,
+        lastSeenHint: rosterEntry.lastSeenHint,
+        isRespectMember: true,
+      };
+    }
+    return payload;
   }
 
   throw new Error('تعذر جلب بيانات القناة من Kick.com حالياً — يرجى المحاولة مرة أخرى.');
 }
 
-// جلب قائمة القنوات الحية حصراً عبر مسار https://kick.com/api/v2/channels/{username}
+// جلب دفعة سريعة عبر API
 export async function fetchKickData(params?: {
   lang?: string;
   category?: string;
@@ -310,64 +516,50 @@ export async function fetchKickData(params?: {
   if (params?.category) query.set('category', params.category);
   if (params?.sort) query.set('sort', params.sort);
 
-  // 1. الجلب عبر خادم التطبيق / Vercel API (أو البروكسي الموحد عند الحاجة)
   const serverRes = await fetchJsonSafe(`/api/kick/streams?${query.toString()}`);
-  if (
-    serverRes.data &&
-    Array.isArray(serverRes.data.streams) &&
-    serverRes.data.streams.length > 0
-  ) {
+  if (serverRes.data && Array.isArray(serverRes.data.streams)) {
     return serverRes.data as unknown as KickStreamsResponse;
   }
 
-  // 2. جلب مباشر متوازٍ عبر PROXY_URL لمسار /api/v2/channels/{username}
-  const settled = await Promise.all(
-    CURATED_KICK_USERNAMES.map(async (slug) => {
-      const res = await fetchViaProxy(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`);
-      return res.data ? mapChannelV2Data(res.data, slug) : null;
-    })
-  );
-
-  let streams = settled.filter((s): s is KickStreamItem => Boolean(s && s.isLive && s.playbackUrl));
-  if (params?.lang && params.lang !== 'all') {
-    streams = streams.filter((s) => s.language.toLowerCase() === params.lang!.toLowerCase());
-  }
-  if (params?.category && params.category !== 'all') {
-    streams = streams.filter((s) => s.category.toLowerCase() === params.category!.toLowerCase());
-  }
-  if (params?.sort === 'recent') {
-    streams.sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
-  } else {
-    streams.sort((a, b) => b.viewersCount - a.viewersCount);
-  }
-
-  if (streams.length === 0) {
-    throw new Error('تعذر جلب القنوات المباشرة من Kick.com حالياً');
-  }
-
   return {
-    ok: true,
-    source: 'cloudflare-worker',
-    streams,
+    ok: false,
+    source: 'unavailable',
+    streams: [],
   };
 }
 
-// البحث عن قناة حصراً عبر مسار https://kick.com/api/v2/channels/{username}
+// البحث المرتبط بـ Kick.com (مع مطابقة قائمة ريسبكت + جلب أي قناة حقيقية على Kick)
 export async function searchKickChannels(
   q: string,
   signal?: AbortSignal
 ): Promise<KickSearchResponse> {
-  const clean = sanitizeSlug(q);
-  if (!clean) return { ok: true, source: 'unavailable', results: [] };
+  const trimmed = q.trim().replace(/^@/, '');
+  if (!trimmed) return { ok: true, source: 'unavailable', results: [] };
 
-  const targetUrl = `https://kick.com/api/v2/channels/${encodeURIComponent(clean)}`;
-  const [proxyRes, serverRes] = await Promise.all([
-    fetchViaProxy(targetUrl, signal),
-    fetchJsonSafe(`/api/kick/search?q=${encodeURIComponent(clean)}`, signal),
-  ]);
-
+  const clean = sanitizeSlug(trimmed);
+  const lowerQ = trimmed.toLowerCase();
   const merged = new Map<string, KickStreamItem>();
-  if (proxyRes.data) {
+
+  // 1. مطابقة فورية لستريمرز ريسبكت (الاسم، اليوزر، أو الشخصية العربية)
+  for (const r of RESPECT_ROSTER) {
+    if (
+      r.slug.toLowerCase().includes(lowerQ) ||
+      r.displayName.toLowerCase().includes(lowerQ) ||
+      r.characterName.toLowerCase().includes(lowerQ)
+    ) {
+      merged.set(r.slug.toLowerCase(), rosterEntryToStreamItem(r));
+      if (merged.size >= 8) break;
+    }
+  }
+
+  const serverPromise = fetchJsonSafe(`/api/kick/search?q=${encodeURIComponent(trimmed)}`, signal);
+  const proxyPromise = clean
+    ? fetchViaProxy(`https://kick.com/api/v2/channels/${encodeURIComponent(clean)}`, signal)
+    : Promise.resolve({ status: 400, data: null });
+
+  const [proxyRes, serverRes] = await Promise.all([proxyPromise, serverPromise]);
+
+  if (proxyRes.data && clean) {
     const ch = mapChannelV2Data(proxyRes.data, clean);
     merged.set(ch.slug.toLowerCase(), ch);
   }
@@ -375,13 +567,17 @@ export async function searchKickChannels(
   if (serverRes.data && Array.isArray(serverRes.data.results)) {
     for (const item of serverRes.data.results as KickStreamItem[]) {
       const key = item.slug.toLowerCase();
-      if (!merged.has(key)) {
-        merged.set(key, item);
-      }
+      const existing = merged.get(key);
+      merged.set(key, {
+        ...existing,
+        ...item,
+        characterName: existing?.characterName || item.characterName,
+        isRespectMember: existing?.isRespectMember || item.isRespectMember,
+      });
     }
   }
 
-  const results = Array.from(merged.values());
+  const results = sortRespectStreams(Array.from(merged.values()));
   return {
     ok: results.length > 0,
     source: proxyRes.data ? 'cloudflare-worker' : results.length > 0 ? 'kick-web' : 'unavailable',
@@ -401,14 +597,17 @@ export async function requestAiMoodSuggestion(params: {
     body: JSON.stringify({
       mood: params.mood,
       lang: params.lang,
-      streams: params.streams.slice(0, 25).map((s) => ({
-        slug: s.slug,
-        displayName: s.displayName,
-        title: s.title,
-        category: s.category,
-        viewersCount: s.viewersCount,
-        language: s.language,
-      })),
+      streams: params.streams
+        .filter((s) => s.isLive)
+        .slice(0, 25)
+        .map((s) => ({
+          slug: s.slug,
+          displayName: s.displayName,
+          title: s.title,
+          category: s.category,
+          viewersCount: s.viewersCount,
+          language: s.language,
+        })),
     }),
   });
   const text = await res.text();

@@ -25,13 +25,19 @@ import {
   OperationType,
 } from './lib/firebase';
 import { playUISound } from './lib/audio';
-import { fetchKickChannel, fetchKickData } from './lib/kickApi';
+import {
+  buildInitialRespectDirectory,
+  buildMergedRespectEntries,
+  fetchKickChannel,
+  fetchRespectDirectoryBatches,
+} from './lib/kickApi';
 import {
   AppView,
   AvatarPreset,
   FavoriteStreamer,
   FeaturedStreamer,
   KickStreamItem,
+  RespectStreamerEntry,
   SiteConfig,
   StatsSnapshot,
   ThemeMode,
@@ -73,6 +79,8 @@ import { SettingsView } from './components/SettingsView';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AboutView } from './components/AboutView';
 import { CommandPalette } from './components/CommandPalette';
+import { StreamerProfileModal } from './components/StreamerProfileModal';
+import { ChannelRequestModal } from './components/ChannelRequestModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 const DEFAULT_SETTINGS: UserSettings = {
@@ -87,16 +95,16 @@ const DEFAULT_SETTINGS: UserSettings = {
 };
 
 const DEFAULT_SITE_CONFIG: SiteConfig = {
-  siteName: 'RESPECT FANS',
-  taglineAr: 'منصة البث المباشر العربية · بثوث حقيقية لحظة بلحظة',
-  taglineEn: 'Real-Time Kick Streaming Studio',
-  heroBadgeAr: 'بث مباشر الآن',
-  heroBadgeEn: 'LIVE SPOTLIGHT',
+  siteName: 'احداث ريسبكت',
+  taglineAr: 'RESPECT COMMUNITY · جميع ستريمرز ريسبكت في مكان واحد',
+  taglineEn: 'RESPECT COMMUNITY · All Respect Streamers Hub',
+  heroBadgeAr: 'RESPECT COMMUNITY',
+  heroBadgeEn: 'RESPECT COMMUNITY',
   heroTitleAr: '',
   heroTitleEn: '',
   heroChannelSlug: '',
-  footerTextAr: 'RESPECT FANS · استوديو البث المباشر',
-  footerTextEn: 'RESPECT FANS · Live Streaming Studio',
+  footerTextAr: 'احداث ريسبكت · جميع ستريمرز ريسبكت في مكان واحد · 2026',
+  footerTextEn: 'RESPECT COMMUNITY · All Respect Streamers in One Place · 2026',
   accentColor: '#6C2BD9',
   secondaryColor: '#A855F7',
   defaultTheme: 'dark',
@@ -202,10 +210,16 @@ function RespectFansApp() {
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  const [streams, setStreams] = useState<KickStreamItem[]>([]);
+  const [adminRosterEntries, setAdminRosterEntries] = useState<RespectStreamerEntry[]>([]);
+  const [streams, setStreams] = useState<KickStreamItem[]>(() =>
+    buildInitialRespectDirectory([], [])
+  );
+  const streamsRef = useRef<KickStreamItem[]>(streams);
   const [streamFeedOk, setStreamFeedOk] = useState(true);
   const [streamFeedMessage, setStreamFeedMessage] = useState<string | undefined>(undefined);
   const [loadingStreams, setLoadingStreams] = useState(true);
+  const [hydratingBatches, setHydratingBatches] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [activeChannel, setActiveChannel] = useState<KickStreamItem | null>(null);
   const [multiChannels, setMultiChannels] = useState<KickStreamItem[]>([]);
   const [miniPlayerDismissed, setMiniPlayerDismissed] = useState(false);
@@ -219,9 +233,15 @@ function RespectFansApp() {
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [channelRequestModalOpen, setChannelRequestModalOpen] = useState(false);
+  const [profileModalChannel, setProfileModalChannel] = useState<KickStreamItem | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const knownLiveRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    streamsRef.current = streams;
+  }, [streams]);
 
   const lang = settings.language;
   const t = TRANSLATIONS[lang];
@@ -294,32 +314,71 @@ function RespectFansApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [siteConfig.enableSearch]);
 
-  // جلب القنوات الحية من البروكسي الحقيقي (/api/kick/streams)
-  const loadStreams = useCallback(async () => {
-    setLoadingStreams(true);
-    try {
-      const res = await fetchKickData();
-      setStreams(res.streams);
-      setStreamFeedOk(res.ok);
-      setStreamFeedMessage(res.message);
-      setActiveChannel((prev) => prev || res.streams[0] || null);
-      setMultiChannels((prev) => (prev.length > 0 ? prev : res.streams.slice(0, 1)));
-    } catch {
-      setStreamFeedOk(false);
-    } finally {
-      setLoadingStreams(false);
-    }
-  }, []);
+  const mergedRosterEntries = useMemo(
+    () => buildMergedRespectEntries(adminRosterEntries, siteConfig.blockedChannels),
+    [adminRosterEntries, siteConfig.blockedChannels]
+  );
+
+  // تحديث قائمة ستريمرز ريسبكت فوراً عند أي إضافة/تعديل من المسؤولين
+  useEffect(() => {
+    setStreams(buildInitialRespectDirectory(adminRosterEntries, siteConfig.blockedChannels));
+  }, [adminRosterEntries, siteConfig.blockedChannels]);
+
+  // جلب حالة وشعارات جميع ستريمرز ريسبكت على دفعات منظمة من Kick.com
+  const loadStreams = useCallback(
+    async (signal?: AbortSignal) => {
+      setHydratingBatches(true);
+      try {
+        await fetchRespectDirectoryBatches({
+          entries: mergedRosterEntries,
+          existingItems: streamsRef.current,
+          signal,
+          onBatchUpdate: (sortedItems, ok, isComplete) => {
+            if (signal?.aborted) return;
+            setStreams(sortedItems);
+            setStreamFeedOk(ok);
+            setStreamFeedMessage(undefined);
+            setLoadingStreams(false);
+            if (isComplete) {
+              setHydratingBatches(false);
+              setLastUpdatedAt(new Date());
+            }
+            const firstLive = sortedItems.find((s) => s.isLive) || sortedItems[0] || null;
+            setActiveChannel((prev) => {
+              if (!prev) return firstLive;
+              const refreshed = sortedItems.find((s) => s.slug === prev.slug);
+              return refreshed ? { ...prev, ...refreshed } : prev;
+            });
+            setMultiChannels((prev) =>
+              prev.length > 0 ? prev : sortedItems.filter((s) => s.isLive).slice(0, 1)
+            );
+          },
+        });
+      } catch {
+        setStreamFeedOk(false);
+      } finally {
+        if (!signal?.aborted) {
+          setLoadingStreams(false);
+          setHydratingBatches(false);
+        }
+      }
+    },
+    [mergedRosterEntries]
+  );
 
   useEffect(() => {
-    loadStreams();
-    const timer = setInterval(loadStreams, 60_000);
-    return () => clearInterval(timer);
+    const controller = new AbortController();
+    loadStreams(controller.signal);
+    const timer = setInterval(() => loadStreams(controller.signal), 90_000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
   }, [loadStreams]);
 
   const ensureUserDoc = useCallback(async (currentUser: User): Promise<boolean> => {
     const verifiedAdminEmail =
-      currentUser.email === ADMIN_EMAIL && currentUser.emailVerified;
+      currentUser.email?.toLowerCase() === ADMIN_EMAIL && currentUser.emailVerified;
     const userRef = doc(db, 'users', currentUser.uid);
     const existingSnap = await getDoc(userRef);
     const cleanName = (
@@ -398,7 +457,7 @@ function RespectFansApp() {
       }
 
       const verifiedAdminEmail =
-        currentUser.email === ADMIN_EMAIL && currentUser.emailVerified;
+        currentUser.email?.toLowerCase() === ADMIN_EMAIL && currentUser.emailVerified;
 
       try {
         const adminFlag = await ensureUserDoc(currentUser);
@@ -413,11 +472,15 @@ function RespectFansApp() {
 
         if (verifiedAdminEmail) {
           setIsAdmin(true);
-          await setDoc(doc(db, 'admins', currentUser.uid), {
-            uid: currentUser.uid,
-            grantedBy: currentUser.uid,
-            createdAt: serverTimestamp(),
-          }).catch(() => {});
+          const adminRef = doc(db, 'admins', currentUser.uid);
+          const adminSnap = await getDoc(adminRef).catch(() => null);
+          if (!adminSnap?.exists()) {
+            await setDoc(adminRef, {
+              uid: currentUser.uid,
+              grantedBy: currentUser.uid,
+              createdAt: serverTimestamp(),
+            }).catch(() => {});
+          }
         } else {
           setIsAdmin(adminFlag);
         }
@@ -440,7 +503,10 @@ function RespectFansApp() {
           const d = snap.data();
           const merged: SiteConfig = {
             ...DEFAULT_SITE_CONFIG,
-            siteName: String(d.siteName || 'RESPECT FANS'),
+            siteName:
+              typeof d.siteName === 'string' && d.siteName.trim().length > 0
+                ? d.siteName
+                : DEFAULT_SITE_CONFIG.siteName,
             taglineAr: typeof d.taglineAr === 'string' ? d.taglineAr : DEFAULT_SITE_CONFIG.taglineAr,
             taglineEn: typeof d.taglineEn === 'string' ? d.taglineEn : DEFAULT_SITE_CONFIG.taglineEn,
             heroBadgeAr: typeof d.heroBadgeAr === 'string' ? d.heroBadgeAr : DEFAULT_SITE_CONFIG.heroBadgeAr,
@@ -448,8 +514,14 @@ function RespectFansApp() {
             heroTitleAr: typeof d.heroTitleAr === 'string' ? d.heroTitleAr : '',
             heroTitleEn: typeof d.heroTitleEn === 'string' ? d.heroTitleEn : '',
             heroChannelSlug: typeof d.heroChannelSlug === 'string' ? d.heroChannelSlug : '',
-            footerTextAr: typeof d.footerTextAr === 'string' ? d.footerTextAr : DEFAULT_SITE_CONFIG.footerTextAr,
-            footerTextEn: typeof d.footerTextEn === 'string' ? d.footerTextEn : DEFAULT_SITE_CONFIG.footerTextEn,
+            footerTextAr:
+              typeof d.footerTextAr === 'string'
+                ? d.footerTextAr
+                : DEFAULT_SITE_CONFIG.footerTextAr,
+            footerTextEn:
+              typeof d.footerTextEn === 'string'
+                ? d.footerTextEn
+                : DEFAULT_SITE_CONFIG.footerTextEn,
             accentColor: String(d.accentColor || '#6C2BD9'),
             secondaryColor: typeof d.secondaryColor === 'string' ? d.secondaryColor : '#A855F7',
             defaultTheme: d.defaultTheme === 'light' || d.defaultTheme === 'auto' ? d.defaultTheme : 'dark',
@@ -577,9 +649,37 @@ function RespectFansApp() {
       })
       .catch(() => {});
 
+    const unsubRoster = onSnapshot(
+      query(
+        collection(db, 'respect_streamers'),
+        where('priority', '>=', 0),
+        orderBy('priority', 'asc'),
+        limit(200)
+      ),
+      (snap) => {
+        setAdminRosterEntries(
+          snap.docs.map((d) => {
+            const x = d.data();
+            return {
+              slug: String(x.slug || d.id).toLowerCase(),
+              displayName: String(x.displayName || d.id),
+              characterName: String(x.characterName || 'Respect RP'),
+              category: typeof x.category === 'string' ? x.category : 'Respect RP',
+              avatarUrl: typeof x.avatarUrl === 'string' ? x.avatarUrl : undefined,
+              lastSeenHint: typeof x.lastSeenHint === 'string' ? x.lastSeenHint : undefined,
+              addedByAdmin: Boolean(x.addedByAdmin),
+              priority: Number(x.priority || 100),
+            };
+          })
+        );
+      },
+      () => {}
+    );
+
     return () => {
       unsubCfg();
       unsubFeat();
+      unsubRoster();
     };
   }, []);
 
@@ -816,13 +916,15 @@ function RespectFansApp() {
     }
   }, [user]);
 
+  const liveStreams = useMemo(() => streams.filter((s) => s.isLive), [streams]);
+
   const handleCaptureSnapshot = useCallback(async () => {
-    if (!user || !user.emailVerified || streams.length === 0) return;
+    if (!user || !user.emailVerified || liveStreams.length === 0) return;
     const now = new Date();
     const hourKey = `${now.toISOString().slice(0, 13)}`;
     const snapId = `snap_${hourKey.replace(/[^a-zA-Z0-9]/g, '_')}`;
-    const total = streams.reduce((acc, s) => acc + s.viewersCount, 0);
-    const top = [...streams].sort((a, b) => b.viewersCount - a.viewersCount)[0];
+    const total = liveStreams.reduce((acc, s) => acc + s.viewersCount, 0);
+    const top = [...liveStreams].sort((a, b) => b.viewersCount - a.viewersCount)[0];
     if (!top) return;
 
     try {
@@ -830,7 +932,7 @@ function RespectFansApp() {
         id: snapId,
         hourKey,
         totalViewers: total,
-        activeChannels: streams.length,
+        activeChannels: liveStreams.length,
         topChannelSlug: top.slug,
         topChannelViewers: top.viewersCount,
         recordedByUid: user.uid,
@@ -844,29 +946,29 @@ function RespectFansApp() {
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `stats_snapshots/${snapId}`);
     }
-  }, [user, streams, isAr, t.viewers, showToast]);
+  }, [user, liveStreams, isAr, t.viewers, showToast]);
 
   useEffect(() => {
-    if (!user || !user.emailVerified || streams.length === 0) return;
+    if (!user || !user.emailVerified || liveStreams.length === 0) return;
     const hourKey = new Date().toISOString().slice(0, 13);
     if (localStorage.getItem('rf_last_snap_hour') !== hourKey) {
-      const top = [...streams].sort((a, b) => b.viewersCount - a.viewersCount)[0];
+      const top = [...liveStreams].sort((a, b) => b.viewersCount - a.viewersCount)[0];
       if (!top) return;
       localStorage.setItem('rf_last_snap_hour', hourKey);
       const snapId = `snap_${hourKey.replace(/[^a-zA-Z0-9]/g, '_')}`;
-      const total = streams.reduce((acc, s) => acc + s.viewersCount, 0);
+      const total = liveStreams.reduce((acc, s) => acc + s.viewersCount, 0);
       setDoc(doc(db, 'stats_snapshots', snapId), {
         id: snapId,
         hourKey,
         totalViewers: total,
-        activeChannels: streams.length,
+        activeChannels: liveStreams.length,
         topChannelSlug: top.slug,
         topChannelViewers: top.viewersCount,
         recordedByUid: user.uid,
         createdAt: serverTimestamp(),
       }).catch(() => {});
     }
-  }, [user, streams]);
+  }, [user, liveStreams]);
 
   const recordWatchHistory = useCallback(
     async (ch: KickStreamItem) => {
@@ -1170,6 +1272,50 @@ function RespectFansApp() {
     setMultiChannels((prev) => prev.filter((p) => p.slug !== slug));
   }, []);
 
+  const handleAdminAddStreamerToRoster = useCallback(
+    async (ch: KickStreamItem) => {
+      if (!user || !isAdmin) return;
+      const cleanSlug =
+        ch.slug
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]/g, '')
+          .slice(0, 64) || 'channel';
+      try {
+        await setDoc(doc(db, 'respect_streamers', cleanSlug), {
+          slug: cleanSlug,
+          displayName: (ch.displayName || cleanSlug).slice(0, 80),
+          characterName: (ch.characterName || 'Respect RP').slice(0, 120),
+          category: (ch.category || 'Respect RP').slice(0, 80),
+          ...(ch.avatarUrl || ch.thumbnailUrl
+            ? { avatarUrl: (ch.avatarUrl || ch.thumbnailUrl).slice(0, 500) }
+            : {}),
+          priority: 100 + adminRosterEntries.length,
+          addedByAdmin: true,
+          createdByUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        showToast(
+          isAr ? 'تمت الإضافة لقائمة ريسبكت' : 'Added to Respect Roster',
+          ch.displayName
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `respect_streamers/${cleanSlug}`);
+      }
+    },
+    [user, isAdmin, adminRosterEntries.length, isAr, showToast]
+  );
+
+  const handleLaunchMultiRoom = useCallback(() => {
+    const candidates = liveStreams.length > 0 ? liveStreams : streams;
+    if (candidates.length > 0) {
+      handleLaunchMultiChannels(candidates.slice(0, maxSlots));
+    } else {
+      setView('player');
+    }
+  }, [liveStreams, streams, maxSlots, handleLaunchMultiChannels]);
+
   const favoriteSlugs = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.isRead).length,
@@ -1177,8 +1323,8 @@ function RespectFansApp() {
   );
 
   const totalLiveViewers = useMemo(
-    () => streams.reduce((acc, s) => acc + s.viewersCount, 0),
-    [streams]
+    () => liveStreams.reduce((acc, s) => acc + s.viewersCount, 0),
+    [liveStreams]
   );
 
   const railNavItems: { id: AppView; label: string; icon: React.ReactNode; badge?: number }[] = [
@@ -1321,7 +1467,7 @@ function RespectFansApp() {
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span>{isAr ? 'القنوات الحية' : 'Live Now'}</span>
             </span>
-            <span className="font-tabular font-extrabold">{streams.length}</span>
+            <span className="font-tabular font-extrabold">{liveStreams.length}</span>
           </div>
           {siteConfig.showViewerCounts !== false && (
             <div className="flex items-center justify-between text-[11px] opacity-80">
@@ -1345,14 +1491,14 @@ function RespectFansApp() {
               >
                 <BrandLogoMark className="w-8 h-8" />
                 <span className="font-display-rf text-base font-extrabold tracking-tight rf-logo-text">
-                  {siteConfig.siteName || 'RESPECT FANS'}
+                  {siteConfig.siteName || 'احداث ريسبكت'}
                 </span>
               </button>
 
               <div className="hidden lg:flex items-center gap-2 text-xs font-bold text-purple-800/80 dark:text-purple-200/85">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                 <span className="font-tabular">
-                  {streams.length} {t.liveBadge}
+                  {liveStreams.length} {t.liveBadge}
                 </span>
                 {siteConfig.showViewerCounts !== false && (
                   <span className="opacity-70 font-tabular">
@@ -1531,12 +1677,19 @@ function RespectFansApp() {
                   history={history}
                   siteConfig={siteConfig}
                   loading={loadingStreams}
+                  hydrating={hydratingBatches}
+                  lastUpdatedAt={lastUpdatedAt}
+                  isAdmin={isAdmin}
                   lang={lang}
                   announcement={isAr ? siteConfig.announcementAr : siteConfig.announcementEn}
-                  onRefreshStreams={loadStreams}
+                  onRefreshStreams={() => loadStreams()}
                   onWatch={handleWatchChannel}
                   onWatchSlug={handleWatchBySlug}
+                  onOpenProfile={(ch) => setProfileModalChannel(ch)}
                   onAddToMulti={handleAddToMulti}
+                  onLaunchMultiRoom={handleLaunchMultiRoom}
+                  onOpenChannelRequest={() => setChannelRequestModalOpen(true)}
+                  onAdminAddStreamerToRoster={handleAdminAddStreamerToRoster}
                   onToggleFavorite={handleToggleFavorite}
                   onOpenManualAdd={handleOpenManualAdd}
                 />
@@ -1669,6 +1822,7 @@ function RespectFansApp() {
                   snapshots={snapshots}
                   onCaptureSnapshot={handleCaptureSnapshot}
                   onWatchChannel={handleWatchChannel}
+                  onApplyDefaultsToSession={(patch) => handleUpdateSettings(patch)}
                   onToast={showToast}
                 />
               )}
@@ -1678,11 +1832,46 @@ function RespectFansApp() {
           )}
         </main>
 
-        {/* فوتر الاستوديو لسطح المكتب */}
-        <footer className="hidden lg:block border-t border-purple-200/50 dark:border-purple-300/10 py-4 px-6 text-xs text-purple-800/65 dark:text-purple-200/65">
-          <div className="max-w-7xl mx-auto flex items-center justify-between">
-            <span>{(isAr ? siteConfig.footerTextAr : siteConfig.footerTextEn) || siteConfig.siteName}</span>
-            <span className="font-tabular">RESPECT FANS Studio Engine</span>
+        {/* فوتر مجتمع ريسبكت بروابط عاملة */}
+        <footer className="border-t border-purple-200/50 dark:border-purple-300/10 py-5 px-4 sm:px-6 pb-20 lg:pb-6 text-xs text-purple-800/70 dark:text-purple-200/70">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <BrandLogoMark className="w-6 h-6 shrink-0" />
+              <span className="font-bold">
+                {(isAr ? siteConfig.footerTextAr : siteConfig.footerTextEn) ||
+                  'احداث ريسبكت · جميع ستريمرز ريسبكت في مكان واحد · 2026'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 font-bold">
+              <button
+                type="button"
+                onClick={() => openView('about')}
+                className="hover:text-[#6C2BD9] dark:hover:text-white transition-colors"
+              >
+                {isAr ? 'عن ريسبكت' : 'About Respect'}
+              </button>
+              <button
+                type="button"
+                onClick={() => openView('about')}
+                className="hover:text-[#6C2BD9] dark:hover:text-white transition-colors"
+              >
+                {isAr ? 'الخصوصية' : 'Privacy'}
+              </button>
+              <button
+                type="button"
+                onClick={() => openView('settings')}
+                className="hover:text-[#6C2BD9] dark:hover:text-white transition-colors"
+              >
+                {isAr ? 'التطبيق والإشعارات' : 'App & Alerts'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setChannelRequestModalOpen(true)}
+                className="text-[#6C2BD9] dark:text-[#C084FC] hover:underline"
+              >
+                {isAr ? 'طلب إضافة قناة' : 'Request Channel'}
+              </button>
+            </div>
           </div>
         </footer>
       </div>
@@ -1801,6 +1990,27 @@ function RespectFansApp() {
         lang={lang}
         onClose={() => setAddModalOpen(false)}
         onAdd={handleAddStreamer}
+      />
+
+      <StreamerProfileModal
+        channel={profileModalChannel}
+        allStreams={streams}
+        isFav={Boolean(profileModalChannel && favoriteSlugs.has(profileModalChannel.slug))}
+        lang={lang}
+        onClose={() => setProfileModalChannel(null)}
+        onWatch={handleWatchChannel}
+        onToggleFavorite={handleToggleFavorite}
+      />
+
+      <ChannelRequestModal
+        open={channelRequestModalOpen}
+        lang={lang}
+        user={user}
+        userDisplayName={userProfile?.displayName || user?.displayName || ''}
+        isAdmin={isAdmin}
+        onClose={() => setChannelRequestModalOpen(false)}
+        onRequireSignIn={() => setAuthModalOpen(true)}
+        onSuccess={(title, body) => showToast(title, body)}
       />
     </div>
   );

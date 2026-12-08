@@ -92,28 +92,30 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const [boardSort, setBoardSort] = useState<LeaderboardSort>('viewers');
   const [boardSearch, setBoardSearch] = useState('');
 
+  const liveStreams = useMemo(() => streams.filter((s) => s.isLive), [streams]);
+
   const totalViewers = useMemo(
-    () => streams.reduce((acc, s) => acc + s.viewersCount, 0),
-    [streams]
+    () => liveStreams.reduce((acc, s) => acc + s.viewersCount, 0),
+    [liveStreams]
   );
 
   const avgViewers = useMemo(
-    () => (streams.length > 0 ? Math.round(totalViewers / streams.length) : 0),
-    [totalViewers, streams.length]
+    () => (liveStreams.length > 0 ? Math.round(totalViewers / liveStreams.length) : 0),
+    [totalViewers, liveStreams.length]
   );
 
   const topChannel = useMemo(
-    () => [...streams].sort((a, b) => b.viewersCount - a.viewersCount)[0],
-    [streams]
+    () => [...liveStreams].sort((a, b) => b.viewersCount - a.viewersCount)[0],
+    [liveStreams]
   );
 
   const arabicCount = useMemo(
-    () => streams.filter((s) => s.language.toLowerCase() === 'ar').length,
-    [streams]
+    () => liveStreams.filter((s) => s.language.toLowerCase() === 'ar').length,
+    [liveStreams]
   );
 
   const topChannelsBarData = useMemo(() => {
-    const sorted = [...streams].sort((a, b) => b.viewersCount - a.viewersCount).slice(0, 8);
+    const sorted = [...liveStreams].sort((a, b) => b.viewersCount - a.viewersCount).slice(0, 8);
     const maxV = Math.max(1, sorted[0]?.viewersCount || 1);
     return sorted.map((ch, idx) => ({
       ...ch,
@@ -121,22 +123,22 @@ export const StatsView: React.FC<StatsViewProps> = ({
       barPct: Math.max(6, Math.round((ch.viewersCount / maxV) * 100)),
       sharePct: totalViewers > 0 ? ((ch.viewersCount / totalViewers) * 100).toFixed(1) : '0.0',
     }));
-  }, [streams, totalViewers]);
+  }, [liveStreams, totalViewers]);
 
   const trendingChannels = useMemo(
     () =>
-      [...streams]
+      [...liveStreams]
         .sort((a, b) => {
           if (b.viewerDelta1h !== a.viewerDelta1h) return b.viewerDelta1h - a.viewerDelta1h;
           return b.viewersCount - a.viewersCount;
         })
         .slice(0, 6),
-    [streams]
+    [liveStreams]
   );
 
   const categoryBreakdown = useMemo(() => {
     const map = new Map<string, { category: string; label: string; viewers: number; count: number }>();
-    streams.forEach((s) => {
+    liveStreams.forEach((s) => {
       const existing = map.get(s.category) || {
         category: s.category,
         label: isAr ? s.categoryAr || s.category : s.category,
@@ -150,7 +152,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
     return Array.from(map.values())
       .sort((a, b) => b.viewers - a.viewers)
       .slice(0, 5);
-  }, [streams, isAr]);
+  }, [liveStreams, isAr]);
 
   const topCategory = categoryBreakdown[0];
   const topCategoryShare =
@@ -160,7 +162,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
   const languageBreakdown = useMemo(() => {
     const map = new Map<string, { lang: string; viewers: number; count: number }>();
-    streams.forEach((s) => {
+    liveStreams.forEach((s) => {
       const code = (s.language || 'en').toUpperCase();
       const prev = map.get(code) || { lang: code, viewers: 0, count: 0 };
       prev.viewers += s.viewersCount;
@@ -170,10 +172,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
     return Array.from(map.values())
       .sort((a, b) => b.viewers - a.viewers)
       .slice(0, 5);
-  }, [streams]);
+  }, [liveStreams]);
 
   const filteredLeaderboard = useMemo(() => {
-    let list = [...streams];
+    let list = [...liveStreams];
     if (boardFilter === 'ar') {
       list = list.filter((s) => s.language.toLowerCase() === 'ar');
     }
@@ -183,6 +185,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
         (s) =>
           s.displayName.toLowerCase().includes(q) ||
           s.username.toLowerCase().includes(q) ||
+          (s.characterName && s.characterName.toLowerCase().includes(q)) ||
           s.category.toLowerCase().includes(q)
       );
     }
@@ -195,10 +198,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
       list.sort((a, b) => b.viewersCount - a.viewersCount);
     }
     return list;
-  }, [streams, boardFilter, boardSearch, boardSort]);
+  }, [liveStreams, boardFilter, boardSearch, boardSort]);
 
   const personalStats = useMemo(() => {
-    const liveSlugs = new Set(streams.filter((s) => s.isLive).map((s) => s.slug));
+    const liveSlugs = new Set(liveStreams.map((s) => s.slug));
     const liveFavs = favorites.filter((f) => liveSlugs.has(f.id));
     const channelCounts = new Map<
       string,
@@ -344,7 +347,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
     ctx.fillStyle = '#E9D5FF';
     ctx.font = '600 20px Cairo, sans-serif';
     ctx.fillText(
-      `Viewers: ${totalViewers.toLocaleString()}   |   Channels: ${streams.length}   |   Top: ${topChannel?.displayName || '-'}`,
+      `Viewers: ${totalViewers.toLocaleString()}   |   Channels: ${liveStreams.length}   |   Top: ${topChannel?.displayName || '-'}`,
       72,
       142
     );
@@ -463,7 +466,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 await onCaptureSnapshot();
                 setCapturing(false);
               }}
-              disabled={capturing || streams.length === 0}
+              disabled={capturing || liveStreams.length === 0}
               className="min-h-[40px] px-4 py-2 rounded-xl border border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-bold disabled:opacity-50 transition-colors"
             >
               {capturing ? '...' : t.captureSnapshot}
@@ -512,11 +515,11 @@ export const StatsView: React.FC<StatsViewProps> = ({
               <div className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
                 {t.activeStreamersKpi}
               </div>
-              <div className="font-tabular text-3xl font-extrabold">{streams.length}</div>
+              <div className="font-tabular text-3xl font-extrabold">{liveStreams.length}</div>
               <div className="text-xs text-purple-900/65 dark:text-purple-200/70">
                 {isAr
-                  ? `${arabicCount} بث عربي · ${Math.max(0, streams.length - arabicCount)} بث عالمي`
-                  : `${arabicCount} Arabic · ${Math.max(0, streams.length - arabicCount)} Global`}
+                  ? `${arabicCount} بث عربي · ${Math.max(0, liveStreams.length - arabicCount)} بث عالمي`
+                  : `${arabicCount} Arabic · ${Math.max(0, liveStreams.length - arabicCount)} Global`}
               </div>
             </div>
 
@@ -856,7 +859,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                   <div className="flex items-center justify-between text-xs font-bold">
                     <span>{isAr ? 'توزيع المشاهدات حسب لغة البث' : 'Audience Share by Stream Language'}</span>
                     <span className="font-tabular text-purple-900/70 dark:text-purple-200/75">
-                      {streams.length} {isAr ? 'قناة حية' : 'live channels'}
+                      {liveStreams.length} {isAr ? 'قناة حية' : 'live channels'}
                     </span>
                   </div>
                   <div className="h-3 rounded-full overflow-hidden flex bg-purple-950/15 dark:bg-purple-950/60">

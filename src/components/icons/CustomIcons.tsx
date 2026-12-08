@@ -5,33 +5,42 @@ interface IconProps {
   className?: string;
 }
 
-// أيقونة الشعار المتداخلة R+F مرسومة يدوياً من الصفر بتفاصيل منحنية
+// شعار مجتمع ريسبكت السداسي الأنيق بحرف R متدرج الأبعاد
 export const BrandLogoMark: React.FC<IconProps> = ({ className = 'w-9 h-9' }) => (
   <svg viewBox="0 0 64 64" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
     <defs>
-      <linearGradient id="rfMarkBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#6C2BD9" />
-        <stop offset="100%" stopColor="#2D1B4E" />
+      <linearGradient id="rfMarkBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#7C3AED" />
+        <stop offset="55%" stopColor="#5B21B6" />
+        <stop offset="100%" stopColor="#260E4D" />
       </linearGradient>
-      <linearGradient id="rfMarkF" x1="28" y1="16" x2="50" y2="48" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#F59E0B" />
-        <stop offset="100%" stopColor="#38BDF8" />
+      <linearGradient id="rfMarkRim" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#E9D5FF" stopOpacity="0.85" />
+        <stop offset="100%" stopColor="#A855F7" stopOpacity="0.35" />
+      </linearGradient>
+      <linearGradient id="rfMarkAccent" x1="20" y1="16" x2="44" y2="48" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#FFFFFF" />
+        <stop offset="100%" stopColor="#DDD6FE" />
       </linearGradient>
     </defs>
-    <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#rfMarkBg)" stroke="rgba(255,255,255,0.28)" strokeWidth="2" />
     <path
-      d="M16 19C16 18.4 16.4 18 17 18H29C34.5 18 38.5 21.5 38.5 26.5C38.5 30.3 36.1 33.2 32.5 34.4L39.5 46H32.2L26.2 35.4H22.2V46H16V19ZM22.2 23.3V30.3H28.5C30.8 30.3 32.4 28.8 32.4 26.8C32.4 24.8 30.8 23.3 28.5 23.3H22.2Z"
-      fill="#FFFFFF"
-      fillOpacity="0.95"
+      d="M32 3L57 17.5V46.5L32 61L7 46.5V17.5L32 3Z"
+      fill="url(#rfMarkBg)"
+      stroke="url(#rfMarkRim)"
+      strokeWidth="2.4"
+      strokeLinejoin="round"
     />
     <path
-      d="M31 19C31 18.4 31.4 18 32 18H48V23.6H37.2V29.3H45.8V34.6H37.2V46H31V19Z"
-      fill="url(#rfMarkF)"
-      fillOpacity="0.88"
-      stroke="rgba(255,255,255,0.45)"
+      d="M32 8.5L52 20V44L32 55.5L12 44V20L32 8.5Z"
+      stroke="rgba(255,255,255,0.16)"
       strokeWidth="1.2"
       strokeLinejoin="round"
     />
+    <path
+      d="M21 18.5C21 17.9 21.4 17.5 22 17.5H34.5C40.5 17.5 44.5 21.1 44.5 26.3C44.5 30.3 42.1 33.4 38.2 34.6L45.4 46.5H37.8L31.4 35.6H27.4V46.5H21V18.5ZM27.4 23.1V30.3H33.9C36.4 30.3 38.1 28.8 38.1 26.7C38.1 24.6 36.4 23.1 33.9 23.1H27.4Z"
+      fill="url(#rfMarkAccent)"
+    />
+    <circle cx="46.5" cy="17.5" r="2.6" fill="#34D399" />
   </svg>
 );
 

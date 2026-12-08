@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   deleteDoc,
@@ -14,19 +14,22 @@ import {
   where,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
-import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { clearServerCache, KickProbeResult, probeKickChannel } from '../lib/kickApi';
+import { ADMIN_EMAIL, auth, db, logFirestoreError, OperationType } from '../lib/firebase';
+import { clearServerCache, fetchKickChannel, KickProbeResult, probeKickChannel, sanitizeSlug } from '../lib/kickApi';
 import {
   AdminAuditLog,
+  ChannelRequest,
   ChatMessage,
   FeaturedStreamer,
   KickStreamItem,
   Language,
   LivePoll,
+  RespectStreamerEntry,
   SiteConfig,
   StatsSnapshot,
   ThemeMode,
   UserProfile,
+  UserSettings,
 } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
@@ -63,6 +66,7 @@ interface AdminPanelViewProps {
   snapshots: StatsSnapshot[];
   onCaptureSnapshot: () => Promise<void> | void;
   onWatchChannel: (ch: KickStreamItem) => void;
+  onApplyDefaultsToSession?: (patch: Partial<UserSettings>) => void;
   onToast: (title: string, body: string) => void;
 }
 
@@ -87,9 +91,10 @@ interface BroadcastRecord {
 interface HealthReport {
   ok: boolean;
   service: string;
-  workerConfigured: boolean;
-  proxyChain: string[];
-  kickTokenConfigured: boolean;
+  proxyUrl?: string;
+  rosterSize?: number;
+  workerConfigured?: boolean;
+  proxyChain?: string[];
   aiConfigured: boolean;
   timestamp: string;
 }
@@ -154,35 +159,58 @@ function sanitizeTagList(items: string[] | undefined, maxItems: number, maxLen: 
   return out;
 }
 
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function normalizeColor(val: unknown, fallback: string): string {
+  const clean = typeof val === 'string' ? val.trim().slice(0, 20) : '';
+  return clean.length >= 4 && clean.length <= 20 ? clean : fallback;
+}
+
 function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
+  const defaultTheme: ThemeMode =
+    cfg.defaultTheme === 'light' || cfg.defaultTheme === 'auto' ? cfg.defaultTheme : 'dark';
+  const defaultLanguage: Language = cfg.defaultLanguage === 'en' ? 'en' : 'ar';
+  const cardDensity: 'comfortable' | 'compact' =
+    cfg.cardDensity === 'compact' ? 'compact' : 'comfortable';
+  const defaultHomeSort: 'viewers' | 'recent' =
+    cfg.defaultHomeSort === 'recent' ? 'recent' : 'viewers';
+  const announcementType: 'royal' | 'warning' | 'gold' =
+    cfg.announcementType === 'warning' || cfg.announcementType === 'gold'
+      ? cfg.announcementType
+      : 'royal';
+
   return {
-    siteName: (cfg.siteName || 'RESPECT FANS').slice(0, 60),
-    taglineAr: (cfg.taglineAr || '').slice(0, 140),
-    taglineEn: (cfg.taglineEn || '').slice(0, 140),
-    heroBadgeAr: (cfg.heroBadgeAr || '').slice(0, 80),
-    heroBadgeEn: (cfg.heroBadgeEn || '').slice(0, 80),
-    heroTitleAr: (cfg.heroTitleAr || '').slice(0, 140),
-    heroTitleEn: (cfg.heroTitleEn || '').slice(0, 140),
-    heroChannelSlug: (cfg.heroChannelSlug || '').slice(0, 64),
-    footerTextAr: (cfg.footerTextAr || '').slice(0, 180),
-    footerTextEn: (cfg.footerTextEn || '').slice(0, 180),
-    accentColor: cfg.accentColor || '#6C2BD9',
-    secondaryColor: cfg.secondaryColor || '#A855F7',
-    defaultTheme: cfg.defaultTheme || 'dark',
-    defaultLanguage: cfg.defaultLanguage || 'ar',
-    cardDensity: cfg.cardDensity || 'comfortable',
-    streamsPerRow: Math.min(5, Math.max(2, Number(cfg.streamsPerRow || 4))),
-    defaultHomeSort: cfg.defaultHomeSort || 'viewers',
+    siteName: String(cfg.siteName || '').trim().slice(0, 60) || 'احداث ريسبكت',
+    taglineAr: String(cfg.taglineAr || '').slice(0, 140),
+    taglineEn: String(cfg.taglineEn || '').slice(0, 140),
+    heroBadgeAr: String(cfg.heroBadgeAr || '').slice(0, 80),
+    heroBadgeEn: String(cfg.heroBadgeEn || '').slice(0, 80),
+    heroTitleAr: String(cfg.heroTitleAr || '').slice(0, 140),
+    heroTitleEn: String(cfg.heroTitleEn || '').slice(0, 140),
+    heroChannelSlug: String(cfg.heroChannelSlug || '').slice(0, 64),
+    footerTextAr: String(cfg.footerTextAr || '').slice(0, 180),
+    footerTextEn: String(cfg.footerTextEn || '').slice(0, 180),
+    accentColor: normalizeColor(cfg.accentColor, '#6C2BD9'),
+    secondaryColor: normalizeColor(cfg.secondaryColor, '#A855F7'),
+    defaultTheme,
+    defaultLanguage,
+    cardDensity,
+    streamsPerRow: clampInt(cfg.streamsPerRow, 2, 5, 4),
+    defaultHomeSort,
     enableGlass: cfg.enableGlass !== false,
     enableAnimations: cfg.enableAnimations !== false,
-    announcementAr: (cfg.announcementAr || '').slice(0, 240),
-    announcementEn: (cfg.announcementEn || '').slice(0, 240),
-    announcementType: cfg.announcementType || 'royal',
-    announcementLink: (cfg.announcementLink || '').slice(0, 300),
+    announcementAr: String(cfg.announcementAr || '').slice(0, 240),
+    announcementEn: String(cfg.announcementEn || '').slice(0, 240),
+    announcementType,
+    announcementLink: String(cfg.announcementLink || '').slice(0, 300),
     enableChat: cfg.enableChat !== false,
     enableKickWsChat: cfg.enableKickWsChat !== false,
     enableMultiView: cfg.enableMultiView !== false,
-    maxMultiViewSlots: Math.min(4, Math.max(2, Number(cfg.maxMultiViewSlots || 4))),
+    maxMultiViewSlots: clampInt(cfg.maxMultiViewSlots, 2, 4, 4),
     enableStats: cfg.enableStats !== false,
     enableReplays: cfg.enableReplays !== false,
     enablePolls: cfg.enablePolls !== false,
@@ -200,7 +228,7 @@ function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
     showViewerCounts: cfg.showViewerCounts !== false,
     allowRegistration: cfg.allowRegistration !== false,
     guestCanWatch: cfg.guestCanWatch !== false,
-    playerDefaultQuality: (cfg.playerDefaultQuality || 'Auto').slice(0, 20),
+    playerDefaultQuality: String(cfg.playerDefaultQuality || '').trim().slice(0, 20) || 'Auto',
     playerDefaultAspect: cfg.playerDefaultAspect === 'cover' ? 'cover' : 'contain',
     enableDvrSeek: cfg.enableDvrSeek !== false,
     enablePlaybackSpeed: cfg.enablePlaybackSpeed !== false,
@@ -209,16 +237,16 @@ function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
     enableSleepTimer: cfg.enableSleepTimer !== false,
     enableMiniPlayer: cfg.enableMiniPlayer !== false,
     showStreamTelemetry: cfg.showStreamTelemetry !== false,
-    autoReconnectLimit: Math.min(20, Math.max(0, Number(cfg.autoReconnectLimit ?? 8))),
-    chatSlowModeSec: Math.min(120, Math.max(0, Number(cfg.chatSlowModeSec || 0))),
-    chatMaxLength: Math.min(300, Math.max(40, Number(cfg.chatMaxLength || 260))),
+    autoReconnectLimit: clampInt(cfg.autoReconnectLimit, 0, 20, 8),
+    chatSlowModeSec: clampInt(cfg.chatSlowModeSec, 0, 120, 0),
+    chatMaxLength: clampInt(cfg.chatMaxLength, 40, 300, 260),
     linksAllowedInChat: cfg.linksAllowedInChat !== false,
     blockedWords: sanitizeTagList(cfg.blockedWords, 60, 40),
     hiddenCategories: sanitizeTagList(cfg.hiddenCategories, 40, 60),
     blockedChannels: sanitizeTagList(cfg.blockedChannels, 80, 64),
     maintenanceMode: Boolean(cfg.maintenanceMode),
-    maintenanceMessageAr: (cfg.maintenanceMessageAr || '').slice(0, 300),
-    maintenanceMessageEn: (cfg.maintenanceMessageEn || '').slice(0, 300),
+    maintenanceMessageAr: String(cfg.maintenanceMessageAr || '').slice(0, 300),
+    maintenanceMessageEn: String(cfg.maintenanceMessageEn || '').slice(0, 300),
   };
 }
 
@@ -232,18 +260,24 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   snapshots,
   onCaptureSnapshot,
   onWatchChannel,
+  onApplyDefaultsToSession,
   onToast,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
-  const isFounder = user.email === ADMIN_EMAIL;
+  const isFounder = user.email?.toLowerCase() === ADMIN_EMAIL;
   const actorName = (userProfile?.displayName || user.displayName || user.email?.split('@')[0] || 'Founder').slice(0, 80);
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [savingConfig, setSavingConfig] = useState(false);
+  const [configSaveError, setConfigSaveError] = useState<string | null>(null);
+  const [configSavedNotice, setConfigSavedNotice] = useState<string | null>(null);
 
-  // نموذج التحكم الكامل بالموقع
+  // نموذج التحكم الكامل بالموقع مع حماية التعديلات غير المحفوظة من الاستبدال
   const [cfgForm, setCfgForm] = useState<SiteConfig>(() => normalizeSiteConfigForm(siteConfig));
+  const lastServerSerializedRef = useRef<string>(JSON.stringify(normalizeSiteConfigForm(siteConfig)));
+  const cfgFormRef = useRef<SiteConfig>(cfgForm);
+  cfgFormRef.current = cfgForm;
   const [newBlockedWord, setNewBlockedWord] = useState('');
   const [newHiddenCat, setNewHiddenCat] = useState('');
   const [newBlockedChannel, setNewBlockedChannel] = useState('');
@@ -272,6 +306,17 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [featName, setFeatName] = useState('');
   const [featCategory, setFeatCategory] = useState('Just Chatting');
 
+  // قائمة ستريمرز ريسبكت (حصرية للمسؤولين) + طلبات الإضافة
+  const [adminRoster, setAdminRoster] = useState<RespectStreamerEntry[]>([]);
+  const [loadingRoster, setLoadingRoster] = useState(false);
+  const [rosterSlug, setRosterSlug] = useState('');
+  const [rosterName, setRosterName] = useState('');
+  const [rosterCharName, setRosterCharName] = useState('');
+  const [rosterCategory, setRosterCategory] = useState('GTA V');
+  const [addingRoster, setAddingRoster] = useState(false);
+  const [channelRequests, setChannelRequests] = useState<ChannelRequest[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(false);
+
   // الإشعارات الجماعية
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
@@ -292,9 +337,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   // سجل التدقيق
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
 
+  const normalizedServerConfig = useMemo(() => normalizeSiteConfigForm(siteConfig), [siteConfig]);
+  const serverSerialized = useMemo(() => JSON.stringify(normalizedServerConfig), [normalizedServerConfig]);
+  const formSerialized = useMemo(() => JSON.stringify(normalizeSiteConfigForm(cfgForm)), [cfgForm]);
+  const hasUnsavedChanges = formSerialized !== serverSerialized;
+
   useEffect(() => {
-    setCfgForm(normalizeSiteConfigForm(siteConfig));
-  }, [siteConfig]);
+    const currentFormSerialized = JSON.stringify(normalizeSiteConfigForm(cfgFormRef.current));
+    const hadLocalEdits = currentFormSerialized !== lastServerSerializedRef.current;
+    lastServerSerializedRef.current = serverSerialized;
+    if (!hadLocalEdits) {
+      setCfgForm(normalizedServerConfig);
+    }
+  }, [normalizedServerConfig, serverSerialized]);
 
   useEffect(() => {
     if (!modSlug && streams[0]?.slug) {
@@ -379,11 +434,15 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         })
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'users');
+      console.error('Failed loading users:', err);
+      onToast(
+        isAr ? 'تعذر تحميل الأعضاء' : 'Failed loading users',
+        err instanceof Error ? err.message : String(err)
+      );
     } finally {
       setLoadingUsers(false);
     }
-  }, []);
+  }, [isAr, onToast]);
 
   const loadBroadcasts = useCallback(async () => {
     try {
@@ -506,13 +565,77 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     }
   }, []);
 
+  const loadRosterAndRequests = useCallback(async () => {
+    setLoadingRoster(true);
+    setLoadingRequests(true);
+    try {
+      const [rosterSnap, reqSnap] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'respect_streamers'),
+            where('priority', '>=', 0),
+            orderBy('priority', 'asc'),
+            limit(200)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'channel_requests'),
+            orderBy('createdAt', 'desc'),
+            limit(60)
+          )
+        ),
+      ]);
+      setAdminRoster(
+        rosterSnap.docs.map((d) => {
+          const x = d.data();
+          return {
+            slug: String(x.slug || d.id),
+            displayName: String(x.displayName || d.id),
+            characterName: String(x.characterName || x.displayName || d.id),
+            category: typeof x.category === 'string' ? x.category : 'GTA V',
+            avatarUrl: typeof x.avatarUrl === 'string' ? x.avatarUrl : '',
+            addedByAdmin: Boolean(x.addedByAdmin),
+            priority: typeof x.priority === 'number' ? x.priority : 999,
+            lastSeenHint: typeof x.lastSeenHint === 'string' ? x.lastSeenHint : undefined,
+          };
+        })
+      );
+      setChannelRequests(
+        reqSnap.docs.map((d) => {
+          const x = d.data();
+          return {
+            id: d.id,
+            channelSlug: String(x.channelSlug || ''),
+            displayName: String(x.displayName || ''),
+            characterName: String(x.characterName || ''),
+            notes: typeof x.notes === 'string' ? x.notes : typeof x.reason === 'string' ? x.reason : '',
+            requesterUid: String(x.requesterUid || ''),
+            requesterName: String(x.requesterName || ''),
+            status: (x.status as ChannelRequest['status']) || 'pending',
+            createdAt:
+              x.createdAt && typeof x.createdAt.toDate === 'function'
+                ? x.createdAt.toDate().toISOString()
+                : new Date().toISOString(),
+          };
+        })
+      );
+    } catch {
+      // تجاهل أخطاء الصلاحيات أو الاتصال المؤقت
+    } finally {
+      setLoadingRoster(false);
+      setLoadingRequests(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadUsers();
     checkHealth();
     loadBroadcasts();
     loadPolls();
     loadAuditLogs();
-  }, [loadUsers, checkHealth, loadBroadcasts, loadPolls, loadAuditLogs]);
+    loadRosterAndRequests();
+  }, [loadUsers, checkHealth, loadBroadcasts, loadPolls, loadAuditLogs, loadRosterAndRequests]);
 
   useEffect(() => {
     if (tab === 'community' && modSlug) {
@@ -520,89 +643,128 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     }
   }, [tab, modSlug, loadModerationChannel]);
 
+  const reportAdminWriteError = useCallback(
+    (err: unknown, path: string) => {
+      const errInfo = logFirestoreError(err, OperationType.WRITE, path);
+      const raw = errInfo.error;
+      const isPerm = raw.toLowerCase().includes('permission') || raw.includes('insufficient');
+      const hint = isPerm
+        ? isAr
+          ? 'تم رفض الصلاحية من قواعد قاعدة البيانات — تأكد من تسجيل الدخول بحساب المسؤول المؤكد عبر Google.'
+          : 'Permission denied by Firestore security rules — ensure verified Google admin sign-in.'
+        : raw.slice(0, 140);
+      setConfigSaveError(`${path}: ${hint}`);
+      onToast(isAr ? 'تعذر حفظ التغييرات' : 'Save Failed', hint);
+    },
+    [isAr, onToast]
+  );
+
   const persistSiteConfig = useCallback(
     async (nextCfg: SiteConfig, actionSummary = 'site_config/global updated') => {
       setSavingConfig(true);
+      setConfigSaveError(null);
+      setConfigSavedNotice(null);
       const clean = normalizeSiteConfigForm(nextCfg);
+      const buildPayload = () => ({
+        siteName: clean.siteName,
+        taglineAr: clean.taglineAr || '',
+        taglineEn: clean.taglineEn || '',
+        heroBadgeAr: clean.heroBadgeAr || '',
+        heroBadgeEn: clean.heroBadgeEn || '',
+        heroTitleAr: clean.heroTitleAr || '',
+        heroTitleEn: clean.heroTitleEn || '',
+        heroChannelSlug: clean.heroChannelSlug || '',
+        footerTextAr: clean.footerTextAr || '',
+        footerTextEn: clean.footerTextEn || '',
+        accentColor: clean.accentColor,
+        secondaryColor: clean.secondaryColor || '#A855F7',
+        defaultTheme: clean.defaultTheme || 'dark',
+        defaultLanguage: clean.defaultLanguage || 'ar',
+        cardDensity: clean.cardDensity || 'comfortable',
+        streamsPerRow: clean.streamsPerRow || 4,
+        defaultHomeSort: clean.defaultHomeSort || 'viewers',
+        enableGlass: clean.enableGlass !== false,
+        enableAnimations: clean.enableAnimations !== false,
+        announcementAr: clean.announcementAr || '',
+        announcementEn: clean.announcementEn || '',
+        announcementType: clean.announcementType || 'royal',
+        announcementLink: clean.announcementLink || '',
+        enableChat: clean.enableChat !== false,
+        enableKickWsChat: clean.enableKickWsChat !== false,
+        enableMultiView: clean.enableMultiView !== false,
+        maxMultiViewSlots: clean.maxMultiViewSlots || 4,
+        enableStats: clean.enableStats !== false,
+        enableReplays: clean.enableReplays !== false,
+        enablePolls: clean.enablePolls !== false,
+        enableAiMood: clean.enableAiMood !== false,
+        enableSearch: clean.enableSearch !== false,
+        enableManualAdd: clean.enableManualAdd !== false,
+        enableNotifications: clean.enableNotifications !== false,
+        enableFavorites: clean.enableFavorites !== false,
+        enableAboutPage: clean.enableAboutPage !== false,
+        showHeroSpotlight: clean.showHeroSpotlight !== false,
+        showTrendingRow: clean.showTrendingRow !== false,
+        showCategoriesBar: clean.showCategoriesBar !== false,
+        showFeaturedRow: clean.showFeaturedRow !== false,
+        showContinueWatching: clean.showContinueWatching !== false,
+        showViewerCounts: clean.showViewerCounts !== false,
+        allowRegistration: clean.allowRegistration !== false,
+        guestCanWatch: clean.guestCanWatch !== false,
+        playerDefaultQuality: clean.playerDefaultQuality || 'Auto',
+        playerDefaultAspect: clean.playerDefaultAspect || 'contain',
+        enableDvrSeek: clean.enableDvrSeek !== false,
+        enablePlaybackSpeed: clean.enablePlaybackSpeed !== false,
+        enableAudioBoost: clean.enableAudioBoost !== false,
+        enableFrameSnapshot: clean.enableFrameSnapshot !== false,
+        enableSleepTimer: clean.enableSleepTimer !== false,
+        enableMiniPlayer: clean.enableMiniPlayer !== false,
+        showStreamTelemetry: clean.showStreamTelemetry !== false,
+        autoReconnectLimit: clean.autoReconnectLimit ?? 8,
+        chatSlowModeSec: clean.chatSlowModeSec ?? 0,
+        chatMaxLength: clean.chatMaxLength ?? 260,
+        linksAllowedInChat: clean.linksAllowedInChat !== false,
+        blockedWords: clean.blockedWords || [],
+        hiddenCategories: clean.hiddenCategories || [],
+        blockedChannels: clean.blockedChannels || [],
+        maintenanceMode: Boolean(clean.maintenanceMode),
+        maintenanceMessageAr: clean.maintenanceMessageAr || '',
+        maintenanceMessageEn: clean.maintenanceMessageEn || '',
+        updatedAt: serverTimestamp(),
+      });
+
+      const cfgRef = doc(db, 'site_config', 'global');
       try {
-        await setDoc(doc(db, 'site_config', 'global'), {
-          siteName: clean.siteName.trim() || 'RESPECT FANS',
-          taglineAr: clean.taglineAr || '',
-          taglineEn: clean.taglineEn || '',
-          heroBadgeAr: clean.heroBadgeAr || '',
-          heroBadgeEn: clean.heroBadgeEn || '',
-          heroTitleAr: clean.heroTitleAr || '',
-          heroTitleEn: clean.heroTitleEn || '',
-          heroChannelSlug: clean.heroChannelSlug || '',
-          footerTextAr: clean.footerTextAr || '',
-          footerTextEn: clean.footerTextEn || '',
-          accentColor: clean.accentColor || '#6C2BD9',
-          secondaryColor: clean.secondaryColor || '#A855F7',
-          defaultTheme: clean.defaultTheme || 'dark',
-          defaultLanguage: clean.defaultLanguage || 'ar',
-          cardDensity: clean.cardDensity || 'comfortable',
-          streamsPerRow: clean.streamsPerRow || 4,
-          defaultHomeSort: clean.defaultHomeSort || 'viewers',
-          enableGlass: clean.enableGlass !== false,
-          enableAnimations: clean.enableAnimations !== false,
-          announcementAr: clean.announcementAr || '',
-          announcementEn: clean.announcementEn || '',
-          announcementType: clean.announcementType || 'royal',
-          announcementLink: clean.announcementLink || '',
-          enableChat: clean.enableChat,
-          enableKickWsChat: clean.enableKickWsChat !== false,
-          enableMultiView: clean.enableMultiView,
-          maxMultiViewSlots: clean.maxMultiViewSlots || 4,
-          enableStats: clean.enableStats,
-          enableReplays: clean.enableReplays !== false,
-          enablePolls: clean.enablePolls !== false,
-          enableAiMood: clean.enableAiMood !== false,
-          enableSearch: clean.enableSearch !== false,
-          enableManualAdd: clean.enableManualAdd !== false,
-          enableNotifications: clean.enableNotifications !== false,
-          enableFavorites: clean.enableFavorites !== false,
-          enableAboutPage: clean.enableAboutPage !== false,
-          showHeroSpotlight: clean.showHeroSpotlight !== false,
-          showTrendingRow: clean.showTrendingRow !== false,
-          showCategoriesBar: clean.showCategoriesBar !== false,
-          showFeaturedRow: clean.showFeaturedRow !== false,
-          showContinueWatching: clean.showContinueWatching !== false,
-          showViewerCounts: clean.showViewerCounts !== false,
-          allowRegistration: clean.allowRegistration !== false,
-          guestCanWatch: clean.guestCanWatch !== false,
-          playerDefaultQuality: clean.playerDefaultQuality || 'Auto',
-          playerDefaultAspect: clean.playerDefaultAspect || 'contain',
-          enableDvrSeek: clean.enableDvrSeek !== false,
-          enablePlaybackSpeed: clean.enablePlaybackSpeed !== false,
-          enableAudioBoost: clean.enableAudioBoost !== false,
-          enableFrameSnapshot: clean.enableFrameSnapshot !== false,
-          enableSleepTimer: clean.enableSleepTimer !== false,
-          enableMiniPlayer: clean.enableMiniPlayer !== false,
-          showStreamTelemetry: clean.showStreamTelemetry !== false,
-          autoReconnectLimit: clean.autoReconnectLimit ?? 8,
-          chatSlowModeSec: clean.chatSlowModeSec || 0,
-          chatMaxLength: clean.chatMaxLength || 260,
-          linksAllowedInChat: clean.linksAllowedInChat !== false,
-          blockedWords: clean.blockedWords || [],
-          hiddenCategories: clean.hiddenCategories || [],
-          blockedChannels: clean.blockedChannels || [],
-          maintenanceMode: Boolean(clean.maintenanceMode),
-          maintenanceMessageAr: clean.maintenanceMessageAr || '',
-          maintenanceMessageEn: clean.maintenanceMessageEn || '',
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await setDoc(cfgRef, buildPayload());
+        } catch (firstErr) {
+          const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+          const isPerm = msg.toLowerCase().includes('permission') || msg.includes('insufficient');
+          if (isPerm && auth.currentUser) {
+            await auth.currentUser.getIdToken(true).catch(() => {});
+            await setDoc(cfgRef, buildPayload());
+          } else {
+            throw firstErr;
+          }
+        }
+        const cleanSerialized = JSON.stringify(clean);
+        lastServerSerializedRef.current = cleanSerialized;
+        setCfgForm(clean);
+        setConfigSavedNotice(
+          isAr ? 'تم حفظ وتطبيق الإعدادات في قاعدة البيانات بنجاح' : 'Settings saved and applied live'
+        );
+        window.setTimeout(() => setConfigSavedNotice(null), 4000);
         await logAdminAction('UPDATE_SITE_CONFIG', 'site_config/global', actionSummary);
         onToast(
           isAr ? 'تم تطبيق وحفظ التحكم الكامل' : 'Full Site Config Applied',
           isAr ? 'تم تحديث جميع الزوار لحظياً.' : 'Updated across all visitors live.'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'site_config/global');
+        reportAdminWriteError(err, 'site_config/global');
       } finally {
         setSavingConfig(false);
       }
     },
-    [isAr, logAdminAction, onToast]
+    [isAr, logAdminAction, onToast, reportAdminWriteError]
   );
 
   const handleRunProbe = async (e?: React.FormEvent) => {
@@ -654,7 +816,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         `${target.displayName}: ${nextBanned ? (isAr ? 'محظور' : 'Banned') : isAr ? 'نشط' : 'Active'}`
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
+      reportAdminWriteError(err, path);
     }
   };
 
@@ -680,7 +842,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       await logAdminAction('CHANGE_ROLE', target.username, `${target.role} -> ${nextRole}`);
       onToast(isAr ? 'تمت الترقية' : 'Role Updated', `${target.displayName} → ${nextRole}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
+      reportAdminWriteError(err, path);
     }
   };
 
@@ -701,7 +863,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         `${target.displayName}: ${(nextMinutes / 60).toFixed(1)}h`
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
+      reportAdminWriteError(err, path);
     }
   };
 
@@ -723,7 +885,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       await logAdminAction('RESET_USERNAME_QUOTA', target.username, `Reset 24h cooldown`);
       onToast(isAr ? 'تم تصفير عداد اليوزر' : 'Username Cooldown Reset', `@${target.username}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
+      reportAdminWriteError(err, path);
     }
   };
 
@@ -748,7 +910,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       setDirectMsgTitle('');
       setDirectMsgBody('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, path);
+      reportAdminWriteError(err, path);
     }
   };
 
@@ -757,43 +919,69 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     const slug = featSlug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
     if (!slug || !featName.trim()) return;
     try {
-      await setDoc(doc(db, 'featured_streamers', slug), {
-        slug,
-        username: slug,
-        displayName: featName.trim().slice(0, 80),
-        category: featCategory.trim().slice(0, 80) || 'Just Chatting',
-        language: 'ar',
-        priority: featured.length + 1,
-        isPinned: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const ref = doc(db, 'featured_streamers', slug);
+      const existingFeat = await getDoc(ref);
+      if (existingFeat.exists()) {
+        await updateDoc(ref, {
+          username: slug,
+          displayName: featName.trim().slice(0, 80),
+          category: featCategory.trim().slice(0, 80) || 'Just Chatting',
+          language: 'ar',
+          isPinned: true,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          slug,
+          username: slug,
+          displayName: featName.trim().slice(0, 80),
+          category: featCategory.trim().slice(0, 80) || 'Just Chatting',
+          language: 'ar',
+          priority: featured.length + 1,
+          isPinned: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
       await logAdminAction('PIN_FEATURED', slug, featName.trim());
       setFeatSlug('');
       setFeatName('');
       onToast(isAr ? 'تم التثبيت بالرئيسية' : 'Pinned', slug);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `featured_streamers/${slug}`);
+      reportAdminWriteError(err, `featured_streamers/${slug}`);
     }
   };
 
   const handleQuickPinLive = async (ch: KickStreamItem) => {
     try {
-      await setDoc(doc(db, 'featured_streamers', ch.slug), {
-        slug: ch.slug,
-        username: ch.username,
-        displayName: ch.displayName.slice(0, 80),
-        category: ch.category.slice(0, 80) || 'Just Chatting',
-        language: ch.language.slice(0, 16) || 'ar',
-        priority: featured.length + 1,
-        isPinned: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const ref = doc(db, 'featured_streamers', ch.slug);
+      const existingFeat = await getDoc(ref);
+      if (existingFeat.exists()) {
+        await updateDoc(ref, {
+          username: ch.username,
+          displayName: ch.displayName.slice(0, 80),
+          category: ch.category.slice(0, 80) || 'Just Chatting',
+          language: ch.language.slice(0, 16) || 'ar',
+          isPinned: true,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          slug: ch.slug,
+          username: ch.username,
+          displayName: ch.displayName.slice(0, 80),
+          category: ch.category.slice(0, 80) || 'Just Chatting',
+          language: ch.language.slice(0, 16) || 'ar',
+          priority: featured.length + 1,
+          isPinned: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
       await logAdminAction('QUICK_PIN_FEATURED', ch.slug, ch.displayName);
       onToast(isAr ? 'تم التثبيت بالرئيسية' : 'Pinned to Home', ch.displayName);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `featured_streamers/${ch.slug}`);
+      reportAdminWriteError(err, `featured_streamers/${ch.slug}`);
     }
   };
 
@@ -815,7 +1003,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       ]);
       await logAdminAction('REORDER_FEATURED', a.slug, `priority -> ${swapIdx + 1}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `featured_streamers/${a.slug}`);
+      reportAdminWriteError(err, `featured_streamers/${a.slug}`);
     }
   };
 
@@ -825,7 +1013,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       await logAdminAction('UNPIN_FEATURED', slug, 'Removed from featured list');
       onToast(isAr ? 'تمت الإزالة' : 'Removed', slug);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `featured_streamers/${slug}`);
+      reportAdminWriteError(err, `featured_streamers/${slug}`);
     }
   };
 
@@ -847,7 +1035,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       setBroadcastBody('');
       loadBroadcasts();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `broadcasts/${id}`);
+      reportAdminWriteError(err, `broadcasts/${id}`);
     }
   };
 
@@ -857,7 +1045,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       setBroadcastHistory((prev) => prev.filter((b) => b.id !== id));
       await logAdminAction('DELETE_BROADCAST', id, 'Deleted global broadcast');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `broadcasts/${id}`);
+      reportAdminWriteError(err, `broadcasts/${id}`);
     }
   };
 
@@ -894,7 +1082,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       loadPolls();
       onToast(isAr ? 'تم نشر التصويت المباشر' : 'Live Poll Launched', pollQuestion);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `polls/${pollId}`);
+      reportAdminWriteError(err, `polls/${pollId}`);
     }
   };
 
@@ -909,7 +1097,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       );
       await logAdminAction('TOGGLE_POLL', poll.id, `isActive -> ${!poll.isActive}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `polls/${poll.id}`);
+      reportAdminWriteError(err, `polls/${poll.id}`);
     }
   };
 
@@ -919,7 +1107,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       setPollsList((prev) => prev.filter((p) => p.id !== pollId));
       await logAdminAction('DELETE_POLL', pollId, 'Deleted poll');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `polls/${pollId}`);
+      reportAdminWriteError(err, `polls/${pollId}`);
     }
   };
 
@@ -944,7 +1132,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         onToast(isAr ? 'تم تثبيت التنبيه في الشات' : 'Notice Pinned in Chat', clean);
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `channel_pins/${clean}`);
+      reportAdminWriteError(err, `channel_pins/${clean}`);
     }
   };
 
@@ -967,7 +1155,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       await logAdminAction('OFFICIAL_CHAT_MSG', clean, officialChatMsg.trim());
       loadModerationChannel(clean);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `channels/${clean}/messages/${msgId}`);
+      reportAdminWriteError(err, `channels/${clean}/messages/${msgId}`);
     }
   };
 
@@ -977,11 +1165,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       setModMessages((prev) => prev.filter((m) => m.id !== msg.id));
       await logAdminAction('DELETE_CHAT_MSG', msg.channelSlug, `${msg.authorName}: ${msg.text}`);
     } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.DELETE,
-        `channels/${msg.channelSlug}/messages/${msg.id}`
-      );
+      reportAdminWriteError(err, `channels/${msg.channelSlug}/messages/${msg.id}`);
     }
   };
 
@@ -991,9 +1175,147 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       await logAdminAction('DELETE_SNAPSHOT', snapId, 'Deleted historical snapshot');
       onToast(isAr ? 'تم حذف اللقطة' : 'Snapshot Deleted', snapId);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `stats_snapshots/${snapId}`);
+      reportAdminWriteError(err, `stats_snapshots/${snapId}`);
     }
   };
+
+  const handleAddRosterStreamer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = sanitizeSlug(rosterSlug);
+    if (!clean || addingRoster) return;
+    setAddingRoster(true);
+    try {
+      const ref = doc(db, 'respect_streamers', clean);
+      const [info, existingSnap] = await Promise.all([
+        fetchKickChannel(clean).catch(() => null),
+        getDoc(ref),
+      ]);
+      const displayName = (rosterName.trim() || info?.channel.displayName || clean).slice(0, 80);
+      const characterName = (rosterCharName.trim() || displayName).slice(0, 120);
+      const category = (rosterCategory.trim() || info?.channel.category || 'GTA V').slice(0, 80);
+      const priority = existingSnap.exists()
+        ? Number(existingSnap.data().priority ?? adminRoster.length)
+        : adminRoster.length;
+      const entry: RespectStreamerEntry = {
+        slug: clean,
+        displayName,
+        characterName,
+        category,
+        avatarUrl: (info?.channel.avatarUrl || '').slice(0, 500),
+        addedByAdmin: true,
+        priority,
+      };
+      await setDoc(ref, {
+        ...entry,
+        createdByUid: existingSnap.exists() ? String(existingSnap.data().createdByUid || user.uid) : user.uid,
+        createdAt: existingSnap.exists() ? (existingSnap.data().createdAt || serverTimestamp()) : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setAdminRoster((prev) => {
+        const filtered = prev.filter((item) => item.slug !== clean);
+        return [...filtered, entry];
+      });
+      setRosterSlug('');
+      setRosterName('');
+      setRosterCharName('');
+      await logAdminAction('ADD_RESPECT_ROSTER', clean, `${displayName} (${characterName})`);
+      onToast(
+        isAr ? 'تمت إضافة الستريمر لقائمة ريسبكت' : 'Added to Respect Roster',
+        `${displayName} (@${clean})`
+      );
+    } catch (err) {
+      reportAdminWriteError(err, `respect_streamers/${clean}`);
+    } finally {
+      setAddingRoster(false);
+    }
+  };
+
+  const handleDeleteRosterStreamer = async (slug: string) => {
+    try {
+      await deleteDoc(doc(db, 'respect_streamers', slug));
+      setAdminRoster((prev) => prev.filter((r) => r.slug !== slug));
+      await logAdminAction('REMOVE_RESPECT_ROSTER', slug, 'Removed streamer from Respect roster');
+      onToast(isAr ? 'تمت إزالة القناة من القائمة' : 'Removed from Roster', `@${slug}`);
+    } catch (err) {
+      reportAdminWriteError(err, `respect_streamers/${slug}`);
+    }
+  };
+
+  const handleApproveRequest = async (req: ChannelRequest) => {
+    const clean = sanitizeSlug(req.channelSlug);
+    if (!clean) return;
+    try {
+      const ref = doc(db, 'respect_streamers', clean);
+      const [info, existingSnap] = await Promise.all([
+        fetchKickChannel(clean).catch(() => null),
+        getDoc(ref),
+      ]);
+      const displayName = (req.displayName || info?.channel.displayName || clean).slice(0, 80);
+      const characterName = (req.characterName || displayName).slice(0, 120);
+      const category = (info?.channel.category || 'Respect RP').slice(0, 80);
+      const priority = existingSnap.exists()
+        ? Number(existingSnap.data().priority ?? adminRoster.length)
+        : adminRoster.length;
+      const entry: RespectStreamerEntry = {
+        slug: clean,
+        displayName,
+        characterName,
+        category,
+        avatarUrl: (info?.channel.avatarUrl || '').slice(0, 500),
+        addedByAdmin: true,
+        priority,
+      };
+      await setDoc(ref, {
+        ...entry,
+        createdByUid: existingSnap.exists() ? String(existingSnap.data().createdByUid || user.uid) : user.uid,
+        createdAt: existingSnap.exists() ? (existingSnap.data().createdAt || serverTimestamp()) : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'channel_requests', req.id), {
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+      setAdminRoster((prev) => [...prev.filter((r) => r.slug !== clean), entry]);
+      setChannelRequests((prev) =>
+        prev.map((item) => (item.id === req.id ? { ...item, status: 'approved' } : item))
+      );
+      await logAdminAction('APPROVE_CHANNEL_REQUEST', clean, `Approved request from ${req.requesterName}`);
+      onToast(
+        isAr ? 'تمت الموافقة ونشر القناة' : 'Request Approved & Published',
+        `${displayName} (@${clean})`
+      );
+    } catch (err) {
+      reportAdminWriteError(err, `channel_requests/${req.id}`);
+    }
+  };
+
+  const handleRejectRequest = async (req: ChannelRequest) => {
+    try {
+      await updateDoc(doc(db, 'channel_requests', req.id), {
+        status: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+      setChannelRequests((prev) =>
+        prev.map((item) => (item.id === req.id ? { ...item, status: 'rejected' } : item))
+      );
+      await logAdminAction('REJECT_CHANNEL_REQUEST', req.channelSlug, `Rejected request ${req.id}`);
+      onToast(isAr ? 'تم رفض الطلب' : 'Request Rejected', `@${req.channelSlug}`);
+    } catch (err) {
+      reportAdminWriteError(err, `channel_requests/${req.id}`);
+    }
+  };
+
+  const handleDeleteRequest = async (reqId: string) => {
+    try {
+      await deleteDoc(doc(db, 'channel_requests', reqId));
+      setChannelRequests((prev) => prev.filter((item) => item.id !== reqId));
+      await logAdminAction('DELETE_CHANNEL_REQUEST', reqId, 'Deleted channel request');
+    } catch (err) {
+      reportAdminWriteError(err, `channel_requests/${reqId}`);
+    }
+  };
+
+  const liveOnly = useMemo(() => streams.filter((s) => s.isLive), [streams]);
 
   const handleExportReport = (type: 'users' | 'users-csv' | 'platform') => {
     if (type === 'users-csv') {
@@ -1031,8 +1353,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             totalPlatformWatchHours: Number(
               (usersList.reduce((acc, u) => acc + u.watchMinutes, 0) / 60).toFixed(1)
             ),
-            liveStreamsCount: streams.length,
-            totalLiveViewers: streams.reduce((acc, s) => acc + s.viewersCount, 0),
+            liveStreamsCount: liveOnly.length,
+            totalLiveViewers: liveOnly.reduce((acc, s) => acc + s.viewersCount, 0),
             featured,
             snapshots,
           };
@@ -1046,8 +1368,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   };
 
   const totalLiveViewers = useMemo(
-    () => streams.reduce((acc, s) => acc + s.viewersCount, 0),
-    [streams]
+    () => liveOnly.reduce((acc, s) => acc + s.viewersCount, 0),
+    [liveOnly]
   );
   const totalWatchHours = useMemo(
     () => Number((usersList.reduce((acc, u) => acc + u.watchMinutes, 0) / 60).toFixed(1)),
@@ -1057,6 +1379,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const staffCount = useMemo(
     () => usersList.filter((u) => u.role === 'admin' || u.role === 'moderator').length,
     [usersList]
+  );
+  const pendingRequestsCount = useMemo(
+    () => channelRequests.filter((r) => r.status === 'pending').length,
+    [channelRequests]
   );
 
   const filteredUsers = useMemo(() => {
@@ -1086,7 +1412,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     { id: 'theme', label: isAr ? 'الألوان والتخطيط' : 'Theme', icon: <PaletteIcon className="w-4 h-4" /> },
     { id: 'modules', label: isAr ? 'أقسام الموقع' : 'Modules', icon: <SlidersIcon className="w-4 h-4" /> },
     { id: 'player', label: isAr ? 'سياسة المشغّل' : 'Player', icon: <PlayIcon className="w-4 h-4" /> },
-    { id: 'catalog', label: isAr ? 'التصفية والمميزون' : 'Catalog', icon: <EyeIcon className="w-4 h-4" /> },
+    {
+      id: 'catalog',
+      label: `${isAr ? 'ستريمرز ريسبكت والطلبات' : 'Roster & Catalog'}${pendingRequestsCount > 0 ? ` (${pendingRequestsCount})` : ''}`,
+      icon: <EyeIcon className="w-4 h-4" />,
+    },
     { id: 'users', label: `${isAr ? 'الأعضاء' : 'Users'} (${usersList.length})`, icon: <ShieldIcon className="w-4 h-4" /> },
     { id: 'community', label: isAr ? 'الدردشة والتدقيق' : 'Shield & Audit', icon: <ChatIcon className="w-4 h-4" /> },
   ];
@@ -1200,6 +1530,57 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         ))}
       </div>
 
+      {/* تنبيهات الحفظ الواضحة وشريط التعديلات غير المحفوظة */}
+      {configSaveError && (
+        <div className="rounded-2xl border border-rose-400/50 bg-rose-500/15 px-4 py-3 flex items-center justify-between gap-3 text-xs text-rose-200">
+          <span>{configSaveError}</span>
+          <button
+            type="button"
+            onClick={() => setConfigSaveError(null)}
+            className="p-1 rounded-lg hover:bg-rose-500/25 shrink-0"
+            aria-label={t.close}
+          >
+            <CloseIcon className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {configSavedNotice && !hasUnsavedChanges && (
+        <div className="rounded-2xl border border-emerald-400/45 bg-emerald-500/15 px-4 py-2.5 flex items-center gap-2 text-xs font-bold text-emerald-300">
+          <CheckIcon className="w-4 h-4 shrink-0" />
+          <span>{configSavedNotice}</span>
+        </div>
+      )}
+
+      {hasUnsavedChanges && (
+        <div className="sticky top-18 z-20 rounded-2xl border border-amber-400/55 bg-[#1B0D34]/95 rf-glass px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl text-xs text-white">
+          <div className="font-bold text-amber-300">
+            {isAr
+              ? 'لديك تعديلات غير محفوظة — اضغط حفظ لتطبيقها على الموقع بالكامل'
+              : 'You have unsaved changes — click Save to apply live across the site'}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={savingConfig}
+              onClick={() => setCfgForm(normalizedServerConfig)}
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 font-semibold"
+            >
+              {isAr ? 'تراجع' : 'Discard'}
+            </button>
+            <button
+              type="button"
+              disabled={savingConfig}
+              onClick={() => persistSiteConfig(cfgForm, 'Saved pending site config edits')}
+              className="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <CheckIcon className="w-4 h-4" />
+              <span>{savingConfig ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ وتطبيق الآن' : 'Save & Apply'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 1. مركز القيادة والفحص المباشر */}
       {tab === 'overview' && (
         <div className="space-y-5">
@@ -1255,14 +1636,14 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 <div className="space-y-2.5 text-xs">
                   <div className="flex items-center justify-between py-2 border-b border-purple-200/70 dark:border-purple-300/15">
                     <span>Cloudflare Worker Proxy</span>
-                    <span className={health.workerConfigured ? 'text-emerald-500 font-bold' : 'text-amber-500 font-bold'}>
-                      {health.workerConfigured ? (isAr ? 'مفعل' : 'Active') : isAr ? 'سلسلة البروكسي' : 'Fallback Chain'}
+                    <span className={health.proxyUrl || health.workerConfigured ? 'text-emerald-500 font-bold' : 'text-amber-500 font-bold'}>
+                      {health.proxyUrl || health.workerConfigured ? (isAr ? 'متصل ومفعل' : 'Active') : isAr ? 'سلسلة البروكسي' : 'Fallback Chain'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between py-2 border-b border-purple-200/70 dark:border-purple-300/15">
-                    <span>Kick Official API Token</span>
-                    <span className={health.kickTokenConfigured ? 'text-emerald-500 font-bold' : 'text-purple-400 font-semibold'}>
-                      {health.kickTokenConfigured ? (isAr ? 'متصل' : 'Configured') : isAr ? 'اختياري' : 'Optional'}
+                    <span>{isAr ? 'قائمة ستريمرز ريسبكت' : 'Respect Community Roster'}</span>
+                    <span className="text-emerald-500 font-bold font-tabular">
+                      {(health.rosterSize ?? 124).toLocaleString()} {isAr ? 'قناة' : 'channels'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between py-2 border-b border-purple-200/70 dark:border-purple-300/15">
@@ -1271,10 +1652,12 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                       {health.aiConfigured ? (isAr ? 'جاهز' : 'Ready') : isAr ? 'معطل' : 'Disabled'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between py-1">
-                    <span>{isAr ? 'مسار البث المعتمد' : 'Proxy Chain'}</span>
-                    <span className="font-tabular text-purple-800/80 dark:text-purple-200/80" dir="ltr">
-                      {health.proxyChain.join(' -> ')}
+                  <div className="flex items-center justify-between gap-2 py-1">
+                    <span className="shrink-0">{isAr ? 'مسار البث المعتمد' : 'Proxy Route'}</span>
+                    <span className="font-tabular text-purple-800/80 dark:text-purple-200/80 truncate" dir="ltr">
+                      {Array.isArray(health.proxyChain) && health.proxyChain.length > 0
+                        ? health.proxyChain.join(' -> ')
+                        : health.proxyUrl || 'kick-proxy.mhnd-respect.workers.dev'}
                     </span>
                   </div>
                 </div>
@@ -1491,6 +1874,31 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             </label>
 
             <label className="space-y-1.5 block">
+              <span className="font-bold">{isAr ? 'الوصف التعريفي أسفل العنوان (عربي)' : 'Tagline / Subtitle (Arabic)'}</span>
+              <input
+                type="text"
+                maxLength={140}
+                value={cfgForm.taglineAr || ''}
+                onChange={(e) => setCfgForm((p) => ({ ...p, taglineAr: e.target.value }))}
+                placeholder="جميع ستريمرز ريسبكت في مكان واحد."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20"
+              />
+            </label>
+
+            <label className="space-y-1.5 block">
+              <span className="font-bold">{isAr ? 'الوصف التعريفي أسفل العنوان (إنجليزي)' : 'Tagline / Subtitle (English)'}</span>
+              <input
+                type="text"
+                maxLength={140}
+                dir="ltr"
+                value={cfgForm.taglineEn || ''}
+                onChange={(e) => setCfgForm((p) => ({ ...p, taglineEn: e.target.value }))}
+                placeholder="All Respect Community streamers in one unified hub."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20"
+              />
+            </label>
+
+            <label className="space-y-1.5 block">
               <span className="font-bold">{isAr ? 'الشعار الوصفي في الفوتر (عربي)' : 'Footer Text (Arabic)'}</span>
               <input
                 type="text"
@@ -1640,9 +2048,30 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   : 'Pick a curated theme palette or custom colors to transform buttons and glows site-wide.'}
               </p>
             </div>
-            <button type="submit" disabled={savingConfig} className="min-h-[40px] px-5 py-2 rounded-xl rf-btn-primary text-xs font-bold">
-              {t.save}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {onApplyDefaultsToSession && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyDefaultsToSession({
+                      theme: cfgForm.defaultTheme || 'dark',
+                      language: cfgForm.defaultLanguage || 'ar',
+                      defaultQuality: cfgForm.playerDefaultQuality || 'Auto',
+                    });
+                    onToast(
+                      isAr ? 'تم التطبيق على جلستك' : 'Applied to your session',
+                      isAr ? 'تم تحديث مظهر ولغة متصفحك فوراً.' : 'Updated your current browser theme & language.'
+                    );
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-xl rf-surface-soft hover:border-purple-400/60 text-xs font-bold"
+                >
+                  {isAr ? 'تطبيق على متصفحي الآن' : 'Apply to My Browser'}
+                </button>
+              )}
+              <button type="submit" disabled={savingConfig} className="min-h-[40px] px-5 py-2 rounded-xl rf-btn-primary text-xs font-bold">
+                {savingConfig ? (isAr ? 'جاري الحفظ...' : 'Saving...') : t.save}
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1689,6 +2118,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 />
                 <input
                   type="text"
+                  maxLength={20}
                   value={cfgForm.accentColor}
                   onChange={(e) => setCfgForm((p) => ({ ...p, accentColor: e.target.value }))}
                   dir="ltr"
@@ -1708,6 +2138,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 />
                 <input
                   type="text"
+                  maxLength={20}
                   value={cfgForm.secondaryColor || '#A855F7'}
                   onChange={(e) => setCfgForm((p) => ({ ...p, secondaryColor: e.target.value }))}
                   dir="ltr"
@@ -1992,9 +2423,229 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         </form>
       )}
 
-      {/* 6. التصفية العامة والقنوات المميزة */}
+      {/* 6. إدارة قائمة ستريمرز ريسبكت والطلبات والتصفية */}
       {tab === 'catalog' && (
         <div className="space-y-5">
+          {/* 1) إدارة قائمة ستريمرز ريسبكت (حصرية للمسؤولين) + 2) طلبات إضافة القنوات */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <section className="rf-surface rf-glass rounded-3xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display-rf text-base font-bold">
+                    {isAr ? 'إدارة قائمة ستريمرز ريسبكت (حصرية للمسؤولين)' : 'Respect Roster Management (Admin Only)'}
+                  </h2>
+                  <p className="text-[11px] text-purple-700/75 dark:text-purple-200/75 mt-0.5">
+                    {isAr
+                      ? 'القنوات المضافة هنا تظهر للجميع داخل دليل ستريمرز ريسبكت وتُرتّب حسب الأعلى مشاهدة.'
+                      : 'Channels added here appear publicly in the Respect directory, sorted by live viewers.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadRosterAndRequests}
+                  disabled={loadingRoster}
+                  className="px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <RefreshIcon className={`w-3.5 h-3.5 ${loadingRoster ? 'animate-spin' : ''}`} />
+                  <span>{isAr ? 'تحديث' : 'Refresh'}</span>
+                </button>
+              </div>
+
+              <form onSubmit={handleAddRosterStreamer} className="space-y-2.5 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={rosterSlug}
+                    onChange={(e) => setRosterSlug(e.target.value)}
+                    placeholder="Kick username (e.g. drb7h)"
+                    dir="ltr"
+                    required
+                    className="px-3.5 py-2.5 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20"
+                  />
+                  <input
+                    type="text"
+                    value={rosterName}
+                    onChange={(e) => setRosterName(e.target.value)}
+                    placeholder={isAr ? 'اسم القناة الظاهر (اختياري)' : 'Display Name (optional)'}
+                    className="px-3.5 py-2.5 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={rosterCharName}
+                    onChange={(e) => setRosterCharName(e.target.value)}
+                    placeholder={isAr ? 'اسم الشخصية في RP' : 'RP Character Name'}
+                    className="px-3.5 py-2.5 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20"
+                  />
+                  <input
+                    type="text"
+                    value={rosterCategory}
+                    onChange={(e) => setRosterCategory(e.target.value)}
+                    placeholder="Category (e.g. GTA V)"
+                    className="px-3.5 py-2.5 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={addingRoster}
+                  className="min-h-[40px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <PlusIcon className="w-4 h-4" />
+                  <span>{addingRoster ? '...' : isAr ? 'إضافة لقائمة ريسبكت' : 'Add to Respect Roster'}</span>
+                </button>
+              </form>
+
+              <div className="space-y-2 max-h-64 overflow-y-auto pt-1">
+                {adminRoster.length === 0 ? (
+                  <p className="text-xs opacity-70">
+                    {isAr
+                      ? 'لا توجد قنوات إضافية من الإدارة بعد (القائمة الأساسية 130 ستريمر فعالة).'
+                      : 'No extra admin-added channels yet (base 130 Respect roster active).'}
+                  </p>
+                ) : (
+                  adminRoster.map((item) => {
+                    const live = liveMap.get(item.slug);
+                    return (
+                      <div key={item.slug} className="p-2.5 rounded-2xl rf-surface-soft flex items-center justify-between gap-2.5 text-xs">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <UserAvatar
+                            alt={item.displayName}
+                            photoURL={live?.avatarUrl || item.avatarUrl}
+                            className="w-8 h-8"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold truncate">{item.displayName}</span>
+                              {live?.isLive && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">
+                                  LIVE
+                                </span>
+                              )}
+                            </div>
+                            <div className="opacity-75 truncate">
+                              {item.characterName} · <span dir="ltr">@{item.slug}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRosterStreamer(item.slug)}
+                          className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-500 shrink-0"
+                          aria-label="Delete"
+                        >
+                          <TrashIcon className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            <section className="rf-surface rf-glass rounded-3xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display-rf text-base font-bold">
+                    {isAr ? `طلبات إضافة القنوات (${channelRequests.length})` : `Channel Requests (${channelRequests.length})`}
+                  </h2>
+                  <p className="text-[11px] text-purple-700/75 dark:text-purple-200/75 mt-0.5">
+                    {isAr
+                      ? 'طلبات الأعضاء لإضافة ستريمرز جدد — الموافقة تنشر القناة مباشرة في قائمة ريسبكت.'
+                      : 'Community submissions — approving publishes the channel straight into the Respect directory.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadRosterAndRequests}
+                  disabled={loadingRequests}
+                  className="px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <RefreshIcon className={`w-3.5 h-3.5 ${loadingRequests ? 'animate-spin' : ''}`} />
+                  <span>{isAr ? 'تحديث' : 'Refresh'}</span>
+                </button>
+              </div>
+
+              <div className="space-y-2.5 max-h-96 overflow-y-auto">
+                {channelRequests.length === 0 ? (
+                  <p className="text-xs opacity-70">{isAr ? 'لا توجد طلبات حالياً.' : 'No channel requests yet.'}</p>
+                ) : (
+                  channelRequests.map((req) => (
+                    <div key={req.id} className="p-3 rounded-2xl rf-surface-soft space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold">{req.displayName || req.channelSlug}</span>
+                            <span className="opacity-75 font-tabular" dir="ltr">@{req.channelSlug}</span>
+                            <span
+                              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
+                                req.status === 'approved'
+                                  ? 'bg-emerald-500/20 text-emerald-400'
+                                  : req.status === 'rejected'
+                                  ? 'bg-rose-500/20 text-rose-400'
+                                  : 'bg-amber-500/20 text-amber-400'
+                              }`}
+                            >
+                              {req.status === 'approved'
+                                ? isAr ? 'تمت الموافقة' : 'Approved'
+                                : req.status === 'rejected'
+                                ? isAr ? 'مرفوض' : 'Rejected'
+                                : isAr ? 'قيد المراجعة' : 'Pending'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] opacity-80 mt-0.5">
+                            {req.characterName && <span>{req.characterName}</span>}
+                            {req.requesterName && (
+                              <span>
+                                {req.characterName ? ' · ' : ''}
+                                {isAr ? 'مقدم الطلب:' : 'By:'} {req.requesterName}
+                              </span>
+                            )}
+                          </div>
+                          {req.notes && (
+                            <p className="text-[11px] text-purple-700/80 dark:text-purple-200/80 mt-1 line-clamp-2">
+                              {req.notes}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {req.status !== 'approved' && (
+                          <button
+                            type="button"
+                            onClick={() => handleApproveRequest(req)}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1"
+                          >
+                            <CheckIcon className="w-3.5 h-3.5" />
+                            <span>{isAr ? 'موافقة ونشر' : 'Approve & Publish'}</span>
+                          </button>
+                        )}
+                        {req.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => handleRejectRequest(req)}
+                            className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold"
+                          >
+                            {isAr ? 'رفض' : 'Reject'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRequest(req.id)}
+                          className="p-1.5 rounded-xl hover:bg-rose-500/20 text-rose-500 ms-auto"
+                          aria-label="Delete"
+                        >
+                          <TrashIcon className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+
           {/* فلاتر إخفاء الفئات والقنوات المحظورة */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <section className="rf-surface rf-glass rounded-3xl p-5 space-y-4">
@@ -2170,7 +2821,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               </form>
 
               <div className="space-y-2 max-h-60 overflow-y-auto pt-2">
-                {streams.slice(0, 12).map((ch) => {
+                {(liveOnly.length > 0 ? liveOnly : streams).slice(0, 12).map((ch) => {
                   const alreadyPinned = featured.some((f) => f.slug === ch.slug);
                   return (
                     <div key={ch.slug} className="p-2.5 rounded-xl rf-surface-soft flex items-center justify-between gap-2 text-xs">
