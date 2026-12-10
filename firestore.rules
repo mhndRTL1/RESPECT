@@ -17,7 +17,9 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true;
     }
 
     function isValidId(id) {
@@ -151,7 +153,7 @@ service cloud.firestore {
 
     function isValidUserSettings(data, userId) {
       return data.keys().hasAll(['ownerId', 'language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume', 'defaultQuality', 'smartContinuity', 'pushNotifications', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume', 'defaultQuality', 'smartContinuity', 'pushNotifications', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume', 'defaultQuality', 'smartContinuity', 'pushNotifications', 'translationEnabled', 'captionsEnabled', 'updatedAt']) &&
         data.ownerId is string && data.ownerId == userId &&
         data.language in ['ar', 'en'] &&
         data.theme in ['dark', 'light', 'auto'] &&
@@ -161,6 +163,8 @@ service cloud.firestore {
         data.defaultQuality is string && data.defaultQuality.size() >= 1 && data.defaultQuality.size() <= 20 &&
         data.smartContinuity is bool &&
         data.pushNotifications is bool &&
+        (!('translationEnabled' in data) || data.translationEnabled is bool) &&
+        (!('captionsEnabled' in data) || data.captionsEnabled is bool) &&
         data.updatedAt == request.time;
     }
 
@@ -183,108 +187,411 @@ service cloud.firestore {
         (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= maxItemLen));
     }
 
-    function isValidSiteBranding(data) {
-      return data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60 &&
-        (!('taglineAr' in data) || (data.taglineAr is string && data.taglineAr.size() <= 140)) &&
-        (!('taglineEn' in data) || (data.taglineEn is string && data.taglineEn.size() <= 140)) &&
-        (!('heroBadgeAr' in data) || (data.heroBadgeAr is string && data.heroBadgeAr.size() <= 80)) &&
-        (!('heroBadgeEn' in data) || (data.heroBadgeEn is string && data.heroBadgeEn.size() <= 80)) &&
-        (!('heroTitleAr' in data) || (data.heroTitleAr is string && data.heroTitleAr.size() <= 140)) &&
-        (!('heroTitleEn' in data) || (data.heroTitleEn is string && data.heroTitleEn.size() <= 140)) &&
-        (!('heroChannelSlug' in data) || (data.heroChannelSlug is string && data.heroChannelSlug.size() <= 64)) &&
-        (!('footerTextAr' in data) || (data.footerTextAr is string && data.footerTextAr.size() <= 180)) &&
-        (!('footerTextEn' in data) || (data.footerTextEn is string && data.footerTextEn.size() <= 180)) &&
+    function isValidSiteGlobal(data) {
+      return data.keys().hasAll([
+          'siteName', 'announcementAr', 'announcementEn', 'accentColor',
+          'enableChat', 'enableMultiView', 'enableStats', 'enableReplays',
+          'enablePolls', 'maintenanceMode', 'maintenanceMessageAr',
+          'maintenanceMessageEn', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'siteName', 'announcementAr', 'announcementEn', 'accentColor',
+          'enableChat', 'enableMultiView', 'enableStats', 'enableReplays',
+          'enablePolls', 'maintenanceMode', 'maintenanceMessageAr',
+          'maintenanceMessageEn', 'updatedAt'
+        ]) &&
+        data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 60 &&
         data.announcementAr is string && data.announcementAr.size() <= 240 &&
         data.announcementEn is string && data.announcementEn.size() <= 240 &&
-        (!('announcementType' in data) || data.announcementType in ['royal', 'warning', 'gold']) &&
-        (!('announcementLink' in data) || (data.announcementLink is string && data.announcementLink.size() <= 300));
-    }
-
-    function isValidSiteAppearance(data) {
-      return data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 20 &&
-        (!('secondaryColor' in data) || (data.secondaryColor is string && data.secondaryColor.size() >= 4 && data.secondaryColor.size() <= 20)) &&
-        (!('defaultTheme' in data) || data.defaultTheme in ['dark', 'light', 'auto']) &&
-        (!('defaultLanguage' in data) || data.defaultLanguage in ['ar', 'en']) &&
-        (!('cardDensity' in data) || data.cardDensity in ['comfortable', 'compact']) &&
-        (!('streamsPerRow' in data) || (data.streamsPerRow is number && data.streamsPerRow >= 2 && data.streamsPerRow <= 5)) &&
-        (!('defaultHomeSort' in data) || data.defaultHomeSort in ['viewers', 'recent']) &&
-        (!('enableGlass' in data) || data.enableGlass is bool) &&
-        (!('enableAnimations' in data) || data.enableAnimations is bool);
-    }
-
-    function isValidSiteModules(data) {
-      return data.enableChat is bool &&
-        (!('enableKickWsChat' in data) || data.enableKickWsChat is bool) &&
+        data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 20 &&
+        data.enableChat is bool &&
         data.enableMultiView is bool &&
-        (!('maxMultiViewSlots' in data) || (data.maxMultiViewSlots is number && data.maxMultiViewSlots >= 2 && data.maxMultiViewSlots <= 4)) &&
         data.enableStats is bool &&
-        (!('enableReplays' in data) || data.enableReplays is bool) &&
-        (!('enablePolls' in data) || data.enablePolls is bool) &&
-        (!('enableAiMood' in data) || data.enableAiMood is bool) &&
-        (!('enableSearch' in data) || data.enableSearch is bool) &&
-        (!('enableManualAdd' in data) || data.enableManualAdd is bool) &&
-        (!('enableNotifications' in data) || data.enableNotifications is bool) &&
-        (!('enableFavorites' in data) || data.enableFavorites is bool) &&
-        (!('enableAboutPage' in data) || data.enableAboutPage is bool) &&
-        (!('showHeroSpotlight' in data) || data.showHeroSpotlight is bool) &&
-        (!('showTrendingRow' in data) || data.showTrendingRow is bool) &&
-        (!('showCategoriesBar' in data) || data.showCategoriesBar is bool) &&
-        (!('showFeaturedRow' in data) || data.showFeaturedRow is bool) &&
-        (!('showContinueWatching' in data) || data.showContinueWatching is bool) &&
-        (!('showViewerCounts' in data) || data.showViewerCounts is bool) &&
-        (!('allowRegistration' in data) || data.allowRegistration is bool) &&
-        (!('guestCanWatch' in data) || data.guestCanWatch is bool);
+        data.enableReplays is bool &&
+        data.enablePolls is bool &&
+        data.maintenanceMode is bool &&
+        data.maintenanceMessageAr is string && data.maintenanceMessageAr.size() <= 300 &&
+        data.maintenanceMessageEn is string && data.maintenanceMessageEn.size() <= 300 &&
+        data.updatedAt == request.time;
     }
 
-    function isValidSitePlayerAndShield(data) {
-      return (!('playerDefaultQuality' in data) || (data.playerDefaultQuality is string && data.playerDefaultQuality.size() >= 1 && data.playerDefaultQuality.size() <= 20)) &&
-        (!('playerDefaultAspect' in data) || data.playerDefaultAspect in ['contain', 'cover']) &&
-        (!('enableDvrSeek' in data) || data.enableDvrSeek is bool) &&
-        (!('enablePlaybackSpeed' in data) || data.enablePlaybackSpeed is bool) &&
-        (!('enableAudioBoost' in data) || data.enableAudioBoost is bool) &&
-        (!('enableFrameSnapshot' in data) || data.enableFrameSnapshot is bool) &&
-        (!('enableSleepTimer' in data) || data.enableSleepTimer is bool) &&
-        (!('enableMiniPlayer' in data) || data.enableMiniPlayer is bool) &&
-        (!('showStreamTelemetry' in data) || data.showStreamTelemetry is bool) &&
-        (!('autoReconnectLimit' in data) || (data.autoReconnectLimit is number && data.autoReconnectLimit >= 0 && data.autoReconnectLimit <= 20)) &&
-        (!('chatSlowModeSec' in data) || (data.chatSlowModeSec is number && data.chatSlowModeSec >= 0 && data.chatSlowModeSec <= 120)) &&
-        (!('chatMaxLength' in data) || (data.chatMaxLength is number && data.chatMaxLength >= 40 && data.chatMaxLength <= 300)) &&
-        (!('linksAllowedInChat' in data) || data.linksAllowedInChat is bool) &&
-        (!('blockedWords' in data) || isValidStringList(data.blockedWords, 60, 40)) &&
-        (!('hiddenCategories' in data) || isValidStringList(data.hiddenCategories, 40, 60)) &&
-        (!('blockedChannels' in data) || isValidStringList(data.blockedChannels, 80, 64)) &&
-        (!('maintenanceMode' in data) || data.maintenanceMode is bool) &&
-        (!('maintenanceMessageAr' in data) || (data.maintenanceMessageAr is string && data.maintenanceMessageAr.size() <= 300)) &&
-        (!('maintenanceMessageEn' in data) || (data.maintenanceMessageEn is string && data.maintenanceMessageEn.size() <= 300));
-    }
-
-    function isValidSiteConfig(data) {
-      return data.keys().hasAll(['siteName', 'announcementAr', 'announcementEn', 'accentColor', 'enableChat', 'enableMultiView', 'enableStats', 'updatedAt']) &&
+    function isValidSiteBrandingDoc(data) {
+      return data.keys().hasAll([
+          'taglineAr', 'taglineEn', 'heroBadgeAr', 'heroBadgeEn',
+          'heroTitleAr', 'heroTitleEn', 'heroChannelSlug', 'footerTextAr',
+          'footerTextEn', 'announcementType', 'announcementLink', 'updatedAt'
+        ]) &&
         data.keys().hasOnly([
-          'siteName', 'taglineAr', 'taglineEn', 'heroBadgeAr', 'heroBadgeEn',
-          'heroTitleAr', 'heroTitleEn', 'heroChannelSlug', 'footerTextAr', 'footerTextEn',
-          'accentColor', 'secondaryColor', 'defaultTheme', 'defaultLanguage',
-          'cardDensity', 'streamsPerRow', 'defaultHomeSort', 'enableGlass', 'enableAnimations',
-          'announcementAr', 'announcementEn', 'announcementType', 'announcementLink',
-          'enableChat', 'enableKickWsChat', 'enableMultiView', 'maxMultiViewSlots',
-          'enableStats', 'enableReplays', 'enablePolls', 'enableAiMood',
-          'enableSearch', 'enableManualAdd', 'enableNotifications', 'enableFavorites',
-          'enableAboutPage', 'showHeroSpotlight', 'showTrendingRow', 'showCategoriesBar',
-          'showFeaturedRow', 'showContinueWatching', 'showViewerCounts',
-          'allowRegistration', 'guestCanWatch',
-          'playerDefaultQuality', 'playerDefaultAspect', 'enableDvrSeek',
-          'enablePlaybackSpeed', 'enableAudioBoost', 'enableFrameSnapshot',
-          'enableSleepTimer', 'enableMiniPlayer', 'showStreamTelemetry', 'autoReconnectLimit',
-          'chatSlowModeSec', 'chatMaxLength', 'linksAllowedInChat',
-          'blockedWords', 'hiddenCategories', 'blockedChannels',
-          'maintenanceMode', 'maintenanceMessageAr', 'maintenanceMessageEn',
+          'taglineAr', 'taglineEn', 'heroBadgeAr', 'heroBadgeEn',
+          'heroTitleAr', 'heroTitleEn', 'heroChannelSlug', 'footerTextAr',
+          'footerTextEn', 'announcementType', 'announcementLink', 'updatedAt'
+        ]) &&
+        data.taglineAr is string && data.taglineAr.size() <= 140 &&
+        data.taglineEn is string && data.taglineEn.size() <= 140 &&
+        data.heroBadgeAr is string && data.heroBadgeAr.size() <= 80 &&
+        data.heroBadgeEn is string && data.heroBadgeEn.size() <= 80 &&
+        data.heroTitleAr is string && data.heroTitleAr.size() <= 140 &&
+        data.heroTitleEn is string && data.heroTitleEn.size() <= 140 &&
+        data.heroChannelSlug is string && data.heroChannelSlug.size() <= 64 &&
+        data.footerTextAr is string && data.footerTextAr.size() <= 180 &&
+        data.footerTextEn is string && data.footerTextEn.size() <= 180 &&
+        data.announcementType in ['royal', 'warning', 'gold'] &&
+        data.announcementLink is string && data.announcementLink.size() <= 300 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteAppearanceDoc(data) {
+      return data.keys().hasAll([
+          'secondaryColor', 'defaultTheme', 'defaultLanguage', 'cardDensity',
+          'streamsPerRow', 'defaultHomeSort', 'enableGlass', 'enableAnimations',
           'updatedAt'
         ]) &&
-        isValidSiteBranding(data) &&
-        isValidSiteAppearance(data) &&
-        isValidSiteModules(data) &&
-        isValidSitePlayerAndShield(data) &&
+        data.keys().hasOnly([
+          'secondaryColor', 'defaultTheme', 'defaultLanguage', 'cardDensity',
+          'streamsPerRow', 'defaultHomeSort', 'enableGlass', 'enableAnimations',
+          'updatedAt'
+        ]) &&
+        data.secondaryColor is string && data.secondaryColor.size() >= 4 && data.secondaryColor.size() <= 20 &&
+        data.defaultTheme in ['dark', 'light', 'auto'] &&
+        data.defaultLanguage in ['ar', 'en'] &&
+        data.cardDensity in ['comfortable', 'compact'] &&
+        data.streamsPerRow is number && data.streamsPerRow >= 2 && data.streamsPerRow <= 5 &&
+        data.defaultHomeSort in ['viewers', 'recent'] &&
+        data.enableGlass is bool &&
+        data.enableAnimations is bool &&
         data.updatedAt == request.time;
+    }
+
+    function isValidModulesCore(data) {
+      return data.enableKickWsChat is bool &&
+        data.maxMultiViewSlots is number && data.maxMultiViewSlots >= 2 && data.maxMultiViewSlots <= 4 &&
+        data.enableAiMood is bool &&
+        data.enableSearch is bool &&
+        data.enableManualAdd is bool &&
+        data.enableNotifications is bool &&
+        data.enableFavorites is bool &&
+        data.enableAboutPage is bool &&
+        data.enableTranslation is bool;
+    }
+
+    function isValidModulesVisibility(data) {
+      return data.showHeroSpotlight is bool &&
+        data.showTrendingRow is bool &&
+        data.showCategoriesBar is bool &&
+        data.showFeaturedRow is bool &&
+        data.showContinueWatching is bool &&
+        data.showViewerCounts is bool &&
+        data.allowRegistration is bool &&
+        data.guestCanWatch is bool &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteModulesDoc(data) {
+      return data.keys().hasAll([
+          'enableKickWsChat', 'maxMultiViewSlots', 'enableAiMood', 'enableSearch',
+          'enableManualAdd', 'enableNotifications', 'enableFavorites', 'enableAboutPage',
+          'enableTranslation', 'showHeroSpotlight', 'showTrendingRow', 'showCategoriesBar',
+          'showFeaturedRow', 'showContinueWatching', 'showViewerCounts',
+          'allowRegistration', 'guestCanWatch', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'enableKickWsChat', 'maxMultiViewSlots', 'enableAiMood', 'enableSearch',
+          'enableManualAdd', 'enableNotifications', 'enableFavorites', 'enableAboutPage',
+          'enableTranslation', 'showHeroSpotlight', 'showTrendingRow', 'showCategoriesBar',
+          'showFeaturedRow', 'showContinueWatching', 'showViewerCounts',
+          'allowRegistration', 'guestCanWatch', 'updatedAt'
+        ]) &&
+        isValidModulesCore(data) &&
+        isValidModulesVisibility(data);
+    }
+
+    function isValidPlayerControls(data) {
+      return data.playerDefaultQuality is string && data.playerDefaultQuality.size() >= 1 && data.playerDefaultQuality.size() <= 20 &&
+        data.playerDefaultAspect in ['contain', 'cover'] &&
+        data.enableDvrSeek is bool &&
+        data.enablePlaybackSpeed is bool &&
+        data.enableAudioBoost is bool &&
+        data.enableFrameSnapshot is bool &&
+        data.enableSleepTimer is bool &&
+        data.enableMiniPlayer is bool &&
+        data.enableCaptions is bool;
+    }
+
+    function isValidPlayerModeration(data) {
+      return data.showStreamTelemetry is bool &&
+        data.autoReconnectLimit is number && data.autoReconnectLimit >= 0 && data.autoReconnectLimit <= 20 &&
+        data.chatSlowModeSec is number && data.chatSlowModeSec >= 0 && data.chatSlowModeSec <= 120 &&
+        data.chatMaxLength is number && data.chatMaxLength >= 40 && data.chatMaxLength <= 300 &&
+        data.linksAllowedInChat is bool &&
+        isValidStringList(data.blockedWords, 60, 40) &&
+        isValidStringList(data.hiddenCategories, 40, 60) &&
+        isValidStringList(data.blockedChannels, 80, 64) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSitePlayerDoc(data) {
+      return data.keys().hasAll([
+          'playerDefaultQuality', 'playerDefaultAspect', 'enableDvrSeek',
+          'enablePlaybackSpeed', 'enableAudioBoost', 'enableFrameSnapshot',
+          'enableSleepTimer', 'enableMiniPlayer', 'enableCaptions',
+          'showStreamTelemetry', 'autoReconnectLimit', 'chatSlowModeSec',
+          'chatMaxLength', 'linksAllowedInChat', 'blockedWords',
+          'hiddenCategories', 'blockedChannels', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'playerDefaultQuality', 'playerDefaultAspect', 'enableDvrSeek',
+          'enablePlaybackSpeed', 'enableAudioBoost', 'enableFrameSnapshot',
+          'enableSleepTimer', 'enableMiniPlayer', 'enableCaptions',
+          'showStreamTelemetry', 'autoReconnectLimit', 'chatSlowModeSec',
+          'chatMaxLength', 'linksAllowedInChat', 'blockedWords',
+          'hiddenCategories', 'blockedChannels', 'updatedAt'
+        ]) &&
+        isValidPlayerControls(data) &&
+        isValidPlayerModeration(data);
+    }
+
+    function isValidMediaBrandPartA(data) {
+      return data.logoImageUrl is string && data.logoImageUrl.size() <= 55000 &&
+        data.logoFit in ['contain', 'cover'] &&
+        data.logoScale is number && data.logoScale >= 50 && data.logoScale <= 200 &&
+        data.logoRadius is number && data.logoRadius >= 0 && data.logoRadius <= 50 &&
+        data.heroBgUrl is string && data.heroBgUrl.size() <= 55000 &&
+        data.heroBgMode in ['fallback', 'override'] &&
+        data.heroBgFit in ['cover', 'contain'];
+    }
+
+    function isValidMediaBrandPartB(data) {
+      return data.heroBgPosX is number && data.heroBgPosX >= 0 && data.heroBgPosX <= 100 &&
+        data.heroBgPosY is number && data.heroBgPosY >= 0 && data.heroBgPosY <= 100 &&
+        data.heroBgScale is number && data.heroBgScale >= 100 && data.heroBgScale <= 200 &&
+        data.heroBgOpacity is number && data.heroBgOpacity >= 10 && data.heroBgOpacity <= 100 &&
+        data.heroBgBlur is number && data.heroBgBlur >= 0 && data.heroBgBlur <= 24 &&
+        data.heroBgBrightness is number && data.heroBgBrightness >= 40 && data.heroBgBrightness <= 160 &&
+        data.heroKenBurns is bool &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteMediaBrandDoc(data) {
+      return data.keys().hasAll([
+          'logoImageUrl', 'logoFit', 'logoScale', 'logoRadius',
+          'heroBgUrl', 'heroBgMode', 'heroBgFit', 'heroBgPosX', 'heroBgPosY',
+          'heroBgScale', 'heroBgOpacity', 'heroBgBlur', 'heroBgBrightness',
+          'heroKenBurns', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'logoImageUrl', 'logoFit', 'logoScale', 'logoRadius',
+          'heroBgUrl', 'heroBgMode', 'heroBgFit', 'heroBgPosX', 'heroBgPosY',
+          'heroBgScale', 'heroBgOpacity', 'heroBgBlur', 'heroBgBrightness',
+          'heroKenBurns', 'updatedAt'
+        ]) &&
+        isValidMediaBrandPartA(data) &&
+        isValidMediaBrandPartB(data);
+    }
+
+    function isValidMediaStagePartA(data) {
+      return data.pageBgUrl is string && data.pageBgUrl.size() <= 55000 &&
+        data.pageBgPosX is number && data.pageBgPosX >= 0 && data.pageBgPosX <= 100 &&
+        data.pageBgPosY is number && data.pageBgPosY >= 0 && data.pageBgPosY <= 100 &&
+        data.pageBgOpacity is number && data.pageBgOpacity >= 0 && data.pageBgOpacity <= 80 &&
+        data.pageBgBlur is number && data.pageBgBlur >= 0 && data.pageBgBlur <= 32 &&
+        data.pageBgFixed is bool &&
+        data.playerStageBgUrl is string && data.playerStageBgUrl.size() <= 55000 &&
+        data.playerStagePosX is number && data.playerStagePosX >= 0 && data.playerStagePosX <= 100 &&
+        data.playerStagePosY is number && data.playerStagePosY >= 0 && data.playerStagePosY <= 100;
+    }
+
+    function isValidMediaStagePartB(data) {
+      return data.playerStageOpacity is number && data.playerStageOpacity >= 10 && data.playerStageOpacity <= 100 &&
+        data.cardThumbAspect in ['16/9', '4/3', '21/9'] &&
+        data.cardThumbFit in ['cover', 'contain'] &&
+        data.cardThumbPosX is number && data.cardThumbPosX >= 0 && data.cardThumbPosX <= 100 &&
+        data.cardThumbPosY is number && data.cardThumbPosY >= 0 && data.cardThumbPosY <= 100 &&
+        data.cardThumbBrightness is number && data.cardThumbBrightness >= 60 && data.cardThumbBrightness <= 140 &&
+        data.cardWatermarkUrl is string && data.cardWatermarkUrl.size() <= 55000 &&
+        data.cardWatermarkCorner in ['top-start', 'top-end', 'bottom-start', 'bottom-end'] &&
+        data.cardWatermarkSize is number && data.cardWatermarkSize >= 16 && data.cardWatermarkSize <= 72 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteMediaStageDoc(data) {
+      return data.keys().hasAll([
+          'pageBgUrl', 'pageBgPosX', 'pageBgPosY', 'pageBgOpacity', 'pageBgBlur', 'pageBgFixed',
+          'playerStageBgUrl', 'playerStagePosX', 'playerStagePosY', 'playerStageOpacity',
+          'cardThumbAspect', 'cardThumbFit', 'cardThumbPosX', 'cardThumbPosY', 'cardThumbBrightness',
+          'cardWatermarkUrl', 'cardWatermarkCorner', 'cardWatermarkSize', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'pageBgUrl', 'pageBgPosX', 'pageBgPosY', 'pageBgOpacity', 'pageBgBlur', 'pageBgFixed',
+          'playerStageBgUrl', 'playerStagePosX', 'playerStagePosY', 'playerStageOpacity',
+          'cardThumbAspect', 'cardThumbFit', 'cardThumbPosX', 'cardThumbPosY', 'cardThumbBrightness',
+          'cardWatermarkUrl', 'cardWatermarkCorner', 'cardWatermarkSize', 'updatedAt'
+        ]) &&
+        isValidMediaStagePartA(data) &&
+        isValidMediaStagePartB(data);
+    }
+
+    function isValidMediaSlot1PartA(data) {
+      return data.customImg1Url is string && data.customImg1Url.size() <= 55000 &&
+        data.customImg1Placement in ['hidden', 'above_hero', 'below_hero', 'above_grid', 'below_grid', 'sidebar_bottom', 'above_player', 'below_player', 'floating_corner'] &&
+        data.customImg1Link is string && data.customImg1Link.size() <= 300 &&
+        data.customImg1Width is number && data.customImg1Width >= 10 && data.customImg1Width <= 100 &&
+        data.customImg1Height is number && data.customImg1Height >= 48 && data.customImg1Height <= 480 &&
+        data.customImg1Align in ['start', 'center', 'end'] &&
+        data.customImg1Fit in ['cover', 'contain'];
+    }
+
+    function isValidMediaSlot1PartB(data) {
+      return data.customImg1PosX is number && data.customImg1PosX >= 0 && data.customImg1PosX <= 100 &&
+        data.customImg1PosY is number && data.customImg1PosY >= 0 && data.customImg1PosY <= 100 &&
+        data.customImg1OffsetX is number && data.customImg1OffsetX >= -120 && data.customImg1OffsetX <= 120 &&
+        data.customImg1OffsetY is number && data.customImg1OffsetY >= -120 && data.customImg1OffsetY <= 120 &&
+        data.customImg1Radius is number && data.customImg1Radius >= 0 && data.customImg1Radius <= 48 &&
+        data.customImg1Opacity is number && data.customImg1Opacity >= 10 && data.customImg1Opacity <= 100 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteMediaSlot1Doc(data) {
+      return data.keys().hasAll([
+          'customImg1Url', 'customImg1Placement', 'customImg1Link', 'customImg1Width', 'customImg1Height',
+          'customImg1Align', 'customImg1PosX', 'customImg1PosY', 'customImg1OffsetX', 'customImg1OffsetY',
+          'customImg1Radius', 'customImg1Opacity', 'customImg1Fit', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'customImg1Url', 'customImg1Placement', 'customImg1Link', 'customImg1Width', 'customImg1Height',
+          'customImg1Align', 'customImg1PosX', 'customImg1PosY', 'customImg1OffsetX', 'customImg1OffsetY',
+          'customImg1Radius', 'customImg1Opacity', 'customImg1Fit', 'updatedAt'
+        ]) &&
+        isValidMediaSlot1PartA(data) &&
+        isValidMediaSlot1PartB(data);
+    }
+
+    function isValidMediaSlot2PartA(data) {
+      return data.customImg2Url is string && data.customImg2Url.size() <= 55000 &&
+        data.customImg2Placement in ['hidden', 'above_hero', 'below_hero', 'above_grid', 'below_grid', 'sidebar_bottom', 'above_player', 'below_player', 'floating_corner'] &&
+        data.customImg2Link is string && data.customImg2Link.size() <= 300 &&
+        data.customImg2Width is number && data.customImg2Width >= 10 && data.customImg2Width <= 100 &&
+        data.customImg2Height is number && data.customImg2Height >= 48 && data.customImg2Height <= 480 &&
+        data.customImg2Align in ['start', 'center', 'end'] &&
+        data.customImg2Fit in ['cover', 'contain'];
+    }
+
+    function isValidMediaSlot2PartB(data) {
+      return data.customImg2PosX is number && data.customImg2PosX >= 0 && data.customImg2PosX <= 100 &&
+        data.customImg2PosY is number && data.customImg2PosY >= 0 && data.customImg2PosY <= 100 &&
+        data.customImg2OffsetX is number && data.customImg2OffsetX >= -120 && data.customImg2OffsetX <= 120 &&
+        data.customImg2OffsetY is number && data.customImg2OffsetY >= -120 && data.customImg2OffsetY <= 120 &&
+        data.customImg2Radius is number && data.customImg2Radius >= 0 && data.customImg2Radius <= 48 &&
+        data.customImg2Opacity is number && data.customImg2Opacity >= 10 && data.customImg2Opacity <= 100 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteMediaSlot2Doc(data) {
+      return data.keys().hasAll([
+          'customImg2Url', 'customImg2Placement', 'customImg2Link', 'customImg2Width', 'customImg2Height',
+          'customImg2Align', 'customImg2PosX', 'customImg2PosY', 'customImg2OffsetX', 'customImg2OffsetY',
+          'customImg2Radius', 'customImg2Opacity', 'customImg2Fit', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'customImg2Url', 'customImg2Placement', 'customImg2Link', 'customImg2Width', 'customImg2Height',
+          'customImg2Align', 'customImg2PosX', 'customImg2PosY', 'customImg2OffsetX', 'customImg2OffsetY',
+          'customImg2Radius', 'customImg2Opacity', 'customImg2Fit', 'updatedAt'
+        ]) &&
+        isValidMediaSlot2PartA(data) &&
+        isValidMediaSlot2PartB(data);
+    }
+
+    function isValidScriptFlags(data) {
+      return data.scriptStreamPoller is bool &&
+        data.pollIntervalSec is number && data.pollIntervalSec >= 20 && data.pollIntervalSec <= 300 &&
+        data.scriptHlsLowLatency is bool &&
+        data.hlsMaxBufferSec is number && data.hlsMaxBufferSec >= 15 && data.hlsMaxBufferSec <= 90 &&
+        data.scriptHotkeys is bool &&
+        data.scriptSoundFx is bool &&
+        data.scriptLiveDocTitle is bool &&
+        data.scriptRightClickGuard is bool &&
+        data.scriptAutoSnapshot is bool &&
+        data.scriptKickStatusSync is bool &&
+        data.scriptSmoothScroll is bool;
+    }
+
+    function isValidScriptStyle(data) {
+      return data.scriptReducedMotionForce is bool &&
+        data.gaMeasurementId is string && data.gaMeasurementId.size() <= 24 &&
+        data.gtmContainerId is string && data.gtmContainerId.size() <= 24 &&
+        data.customCss is string && data.customCss.size() <= 4000 &&
+        data.fontBody in ['Tajawal', 'Cairo', 'IBM Plex Sans Arabic', 'system'] &&
+        data.fontScalePct is number && data.fontScalePct >= 85 && data.fontScalePct <= 125 &&
+        data.globalRadiusPx is number && data.globalRadiusPx >= 0 && data.globalRadiusPx <= 32 &&
+        data.glassBlurPx is number && data.glassBlurPx >= 0 && data.glassBlurPx <= 36 &&
+        data.pageMaxWidthPx is number && data.pageMaxWidthPx >= 1080 && data.pageMaxWidthPx <= 1680 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteScriptsDoc(data) {
+      return data.keys().hasAll([
+          'scriptStreamPoller', 'pollIntervalSec', 'scriptHlsLowLatency', 'hlsMaxBufferSec',
+          'scriptHotkeys', 'scriptSoundFx', 'scriptLiveDocTitle', 'scriptRightClickGuard',
+          'scriptAutoSnapshot', 'scriptKickStatusSync', 'scriptSmoothScroll', 'scriptReducedMotionForce',
+          'gaMeasurementId', 'gtmContainerId', 'customCss', 'fontBody',
+          'fontScalePct', 'globalRadiusPx', 'glassBlurPx', 'pageMaxWidthPx', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'scriptStreamPoller', 'pollIntervalSec', 'scriptHlsLowLatency', 'hlsMaxBufferSec',
+          'scriptHotkeys', 'scriptSoundFx', 'scriptLiveDocTitle', 'scriptRightClickGuard',
+          'scriptAutoSnapshot', 'scriptKickStatusSync', 'scriptSmoothScroll', 'scriptReducedMotionForce',
+          'gaMeasurementId', 'gtmContainerId', 'customCss', 'fontBody',
+          'fontScalePct', 'globalRadiusPx', 'glassBlurPx', 'pageMaxWidthPx', 'updatedAt'
+        ]) &&
+        isValidScriptFlags(data) &&
+        isValidScriptStyle(data);
+    }
+
+    function isValidAdvancedBehavior(data) {
+      return data.tickerEnabled is bool &&
+        data.tickerTextAr is string && data.tickerTextAr.size() <= 300 &&
+        data.tickerTextEn is string && data.tickerTextEn.size() <= 300 &&
+        data.tickerSpeedSec is number && data.tickerSpeedSec >= 10 && data.tickerSpeedSec <= 60 &&
+        data.defaultView in ['home', 'player', 'stats', 'favorites'] &&
+        data.hideOfflineChannels is bool &&
+        data.offlineCardOpacity is number && data.offlineCardOpacity >= 30 && data.offlineCardOpacity <= 100 &&
+        data.offlineGrayscale is bool &&
+        data.seoTitle is string && data.seoTitle.size() <= 100 &&
+        data.seoDescription is string && data.seoDescription.size() <= 240;
+    }
+
+    function isValidAdvancedMetaLinks(data) {
+      return data.themeMetaColor is string && data.themeMetaColor.size() >= 4 && data.themeMetaColor.size() <= 20 &&
+        data.customLink1Label is string && data.customLink1Label.size() <= 40 &&
+        data.customLink1Url is string && data.customLink1Url.size() <= 300 &&
+        data.customLink2Label is string && data.customLink2Label.size() <= 40 &&
+        data.customLink2Url is string && data.customLink2Url.size() <= 300 &&
+        data.customLink3Label is string && data.customLink3Label.size() <= 40 &&
+        data.customLink3Url is string && data.customLink3Url.size() <= 300 &&
+        data.siteWatermarkText is string && data.siteWatermarkText.size() <= 60 &&
+        data.heroCtaLabelAr is string && data.heroCtaLabelAr.size() <= 40 &&
+        data.heroCtaLabelEn is string && data.heroCtaLabelEn.size() <= 40 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteAdvancedDoc(data) {
+      return data.keys().hasAll([
+          'tickerEnabled', 'tickerTextAr', 'tickerTextEn', 'tickerSpeedSec',
+          'defaultView', 'hideOfflineChannels', 'offlineCardOpacity', 'offlineGrayscale',
+          'seoTitle', 'seoDescription', 'themeMetaColor',
+          'customLink1Label', 'customLink1Url', 'customLink2Label', 'customLink2Url',
+          'customLink3Label', 'customLink3Url', 'siteWatermarkText',
+          'heroCtaLabelAr', 'heroCtaLabelEn', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tickerEnabled', 'tickerTextAr', 'tickerTextEn', 'tickerSpeedSec',
+          'defaultView', 'hideOfflineChannels', 'offlineCardOpacity', 'offlineGrayscale',
+          'seoTitle', 'seoDescription', 'themeMetaColor',
+          'customLink1Label', 'customLink1Url', 'customLink2Label', 'customLink2Url',
+          'customLink3Label', 'customLink3Url', 'siteWatermarkText',
+          'heroCtaLabelAr', 'heroCtaLabelEn', 'updatedAt'
+        ]) &&
+        isValidAdvancedBehavior(data) &&
+        isValidAdvancedMetaLinks(data);
     }
 
     function isValidFeaturedStreamer(data, slug) {
@@ -523,7 +830,7 @@ service cloud.firestore {
         allow update: if isValidId(userId) && settingId == 'preferences' && isOwner(userId) &&
           isValidUserSettings(incoming(), userId) &&
           incoming().ownerId == existing().ownerId &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume', 'defaultQuality', 'smartContinuity', 'pushNotifications', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume', 'defaultQuality', 'smartContinuity', 'pushNotifications', 'translationEnabled', 'captionsEnabled', 'updatedAt']);
       }
 
       // User notifications subcollection
@@ -556,10 +863,60 @@ service cloud.firestore {
       allow delete: if isValidId(uid) && isAdmin();
     }
 
-    // Site Config Collection
-    match /site_config/{configId} {
-      allow get: if configId == 'global';
-      allow create, update: if configId == 'global' && isAdmin() && isValidSiteConfig(incoming());
+    // Site Config Collection (11 compact standalone literal document rules for shallow CEL AST)
+    match /site_config/global {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteGlobal(incoming());
+    }
+
+    match /site_config/branding {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteBrandingDoc(incoming());
+    }
+
+    match /site_config/appearance {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteAppearanceDoc(incoming());
+    }
+
+    match /site_config/modules {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteModulesDoc(incoming());
+    }
+
+    match /site_config/player {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSitePlayerDoc(incoming());
+    }
+
+    match /site_config/media_brand {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteMediaBrandDoc(incoming());
+    }
+
+    match /site_config/media_stage {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteMediaStageDoc(incoming());
+    }
+
+    match /site_config/media_slot1 {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteMediaSlot1Doc(incoming());
+    }
+
+    match /site_config/media_slot2 {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteMediaSlot2Doc(incoming());
+    }
+
+    match /site_config/scripts {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteScriptsDoc(incoming());
+    }
+
+    match /site_config/advanced {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteAdvancedDoc(incoming());
     }
 
     // Featured Streamers Collection (public catalog)
@@ -577,10 +934,10 @@ service cloud.firestore {
       allow delete: if isValidId(slug) && isAdmin();
     }
 
-    // Broadcasts Collection
+    // Broadcasts Collection (admin-only writes, signed-in reads)
     match /broadcasts/{broadcastId} {
       allow get: if isValidId(broadcastId) && isSignedIn();
-      allow list: if isSignedIn() && resource.data.createdAt is timestamp;
+      allow list: if isSignedIn();
       allow create: if isValidId(broadcastId) && isAdmin() && isValidBroadcast(incoming(), broadcastId);
       allow delete: if isValidId(broadcastId) && isAdmin();
     }
@@ -610,7 +967,7 @@ service cloud.firestore {
     // Live Community Polls
     match /polls/{pollId} {
       allow get: if isValidId(pollId);
-      allow list: if resource.data.createdAt is timestamp;
+      allow list: if isAdmin() || resource.data.isActive == true;
       allow create: if isValidId(pollId) && isAdmin() &&
         isValidLivePoll(incoming(), pollId) &&
         incoming().createdByUid == request.auth.uid &&

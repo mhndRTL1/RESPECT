@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchKickChannel, fetchKickReplays } from '../lib/kickApi';
 import { KickReplayItem, KickStreamItem, Language } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
@@ -68,21 +68,38 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
   const [compareSlug, setCompareSlug] = useState<string>('');
   const [avatarBroken, setAvatarBroken] = useState(false);
 
+  const channelRef = useRef(channel);
+  channelRef.current = channel;
+  const allStreamsRef = useRef(allStreams);
+  allStreamsRef.current = allStreams;
+
   useEffect(() => {
-    setLiveChannel(channel);
+    if (!channel) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [channel, onClose]);
+
+  const targetSlug = channel?.slug || '';
+
+  useEffect(() => {
+    const activeCh = channelRef.current;
+    setLiveChannel(activeCh);
     setAvatarBroken(false);
     setCompareOpen(false);
-    if (!channel) return;
+    if (!activeCh) return;
 
-    const others = allStreams.filter((s) => s.slug !== channel.slug);
+    const others = allStreamsRef.current.filter((s) => s.slug !== activeCh.slug);
     setCompareSlug(others[0]?.slug || '');
 
     let cancelled = false;
     setLoadingStats(true);
 
     Promise.all([
-      fetchKickChannel(channel.username).catch(() => null),
-      fetchKickReplays(channel.username, 'date').catch(() => ({ ok: false, vods: [], clips: [] })),
+      fetchKickChannel(activeCh.username).catch(() => null),
+      fetchKickReplays(activeCh.username, 'date').catch(() => ({ ok: false, vods: [], clips: [] })),
     ]).then(([chRes, repRes]) => {
       if (cancelled) return;
       if (chRes?.ok && chRes.channel) {
@@ -103,7 +120,7 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [channel, allStreams]);
+  }, [targetSlug]);
 
   const metrics = useMemo(() => {
     const now = Date.now();
@@ -163,6 +180,9 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={liveChannel.displayName}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#090314]/82 rf-glass p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >

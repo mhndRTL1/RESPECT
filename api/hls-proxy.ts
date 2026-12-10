@@ -1,57 +1,17 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  fetchAllowedHlsUpstream,
+  isAllowedHlsUrl,
+  isDangerousUpstreamMime,
+  resolveSignedHlsUri,
+  setSecurityHeaders,
+} from './_lib/kickShared';
 
-function isPrivateHost(host: string): boolean {
-  const h = host.toLowerCase();
-  return (
-    h === 'localhost' ||
-    h === '127.0.0.1' ||
-    h === '0.0.0.0' ||
-    h === '::1' ||
-    h.startsWith('10.') ||
-    h.startsWith('192.168.') ||
-    h.startsWith('169.254.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(h)
-  );
-}
-
-function isAllowedHlsUrl(rawUrl: string): URL | null {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:') return null;
-    const host = parsed.hostname.toLowerCase();
-    if (isPrivateHost(host)) return null;
-    const allowedSuffixes = [
-      '.live-video.net',
-      '.kick.com',
-      '.kick-video.com',
-      '.akamaized.net',
-      '.cloudfront.net',
-      '.cloudflarestream.com',
-      '.amazonaws.com',
-      '.ivs.rocks',
-      '.fastly.net',
-      '.mux.dev',
-      '.llnwd.net',
-      '.edgecastcdn.net',
-    ];
-    if (!allowedSuffixes.some((suffix) => host === suffix.slice(1) || host.endsWith(suffix))) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function resolveSignedHlsUri(uri: string, base: URL, parentUrl: URL): string {
-  const resolved = new URL(uri, base);
-  if (!uri.includes('?') && parentUrl.search && !resolved.search) {
-    resolved.search = parentUrl.search;
-  }
-  return `/api/hls-proxy?url=${encodeURIComponent(resolved.toString())}`;
-}
+const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
+const MAX_SEGMENT_BYTES = 25 * 1024 * 1024;
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  setSecurityHeaders(res);
   const reqUrl = new URL(req.url || '/', 'http://localhost');
   const rawUrl = reqUrl.searchParams.get('url') || '';
   const parsed = isAllowedHlsUrl(rawUrl);
@@ -74,19 +34,39 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       upstreamHeaders.Range = rangeHeader;
     }
 
-    const upstreamRes = await fetch(parsed.toString(), {
-      headers: upstreamHeaders,
-      signal: controller.signal,
-    });
+    const { res: upstreamRes, finalUrl } = await fetchAllowedHlsUpstream(
+      parsed,
+      upstreamHeaders,
+      controller.signal
+    );
+
     if (!upstreamRes.ok && upstreamRes.status !== 206) {
       res.statusCode = upstreamRes.status;
       res.end();
       return;
     }
 
-    const contentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
+    const rawContentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
+    if (isDangerousUpstreamMime(rawContentType)) {
+      res.statusCode = 415;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: 'Unsupported media type from upstream' }));
+      return;
+    }
+
+    const isPlaylist =
+      rawContentType.toLowerCase().includes('mpegurl') || finalUrl.pathname.endsWith('.m3u8');
+    const maxAllowedBytes = isPlaylist ? MAX_PLAYLIST_BYTES : MAX_SEGMENT_BYTES;
+    const declaredLen = Number(upstreamRes.headers.get('content-length') || '0');
+    if (Number.isFinite(declaredLen) && declaredLen > maxAllowedBytes) {
+      res.statusCode = 413;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: 'Upstream media payload exceeds size limit' }));
+      return;
+    }
+
     res.statusCode = upstreamRes.status;
-    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Type', isPlaylist ? 'application/vnd.apple.mpegurl' : rawContentType);
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
 
     const acceptRanges = upstreamRes.headers.get('accept-ranges');
@@ -94,13 +74,18 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const contentLength = upstreamRes.headers.get('content-length');
     if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
     if (contentRange) res.setHeader('Content-Range', contentRange);
-    if (contentLength && !contentType.includes('mpegurl') && !parsed.pathname.endsWith('.m3u8')) {
+    if (contentLength && !isPlaylist) {
       res.setHeader('Content-Length', contentLength);
     }
 
-    if (contentType.includes('mpegurl') || parsed.pathname.endsWith('.m3u8')) {
+    if (isPlaylist) {
       const text = await upstreamRes.text();
-      const base = new URL('.', parsed);
+      if (Buffer.byteLength(text, 'utf8') > MAX_PLAYLIST_BYTES) {
+        res.statusCode = 413;
+        res.end();
+        return;
+      }
+      const base = new URL('.', finalUrl);
       const rewritten = text
         .split('\n')
         .map((line) => {
@@ -108,18 +93,24 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           if (!trimmed) return line;
           if (trimmed.startsWith('#')) {
             return line.replace(/URI="([^"]+)"/g, (_m, uri: string) => {
-              return `URI="${resolveSignedHlsUri(uri, base, parsed)}"`;
+              const safeProxied = resolveSignedHlsUri(uri, base, finalUrl);
+              return safeProxied ? `URI="${safeProxied}"` : 'URI=""';
             });
           }
-          return resolveSignedHlsUri(trimmed, base, parsed);
+          return resolveSignedHlsUri(trimmed, base, finalUrl) || '';
         })
         .join('\n');
       res.end(rewritten);
       return;
     }
 
-    const buf = Buffer.from(await upstreamRes.arrayBuffer());
-    res.end(buf);
+    const arrayBuf = await upstreamRes.arrayBuffer();
+    if (arrayBuf.byteLength > MAX_SEGMENT_BYTES) {
+      res.statusCode = 413;
+      res.end();
+      return;
+    }
+    res.end(Buffer.from(arrayBuf));
   } catch {
     res.statusCode = 502;
     res.setHeader('Content-Type', 'application/json');

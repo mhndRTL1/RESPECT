@@ -4,6 +4,7 @@ import {
   rosterEntryToStreamItem,
   sortRespectStreams,
 } from '../data/respectRoster';
+import { auth } from './firebase';
 import {
   KickReplayItem,
   KickStreamItem,
@@ -71,10 +72,18 @@ function readHydratedCache(): Record<string, CachedChannelMeta> {
   return {};
 }
 
+const HYDRATED_CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const HYDRATED_CACHE_MAX_ENTRIES = 250;
+
 function writeHydratedCache(items: KickStreamItem[]) {
   try {
     const prev = readHydratedCache();
     const now = Date.now();
+    for (const [k, v] of Object.entries(prev)) {
+      if (!v || typeof v.updatedAt !== 'number' || now - v.updatedAt > HYDRATED_CACHE_TTL_MS) {
+        delete prev[k];
+      }
+    }
     for (const s of items) {
       const key = s.slug.toLowerCase();
       prev[key] = {
@@ -86,6 +95,13 @@ function writeHydratedCache(items: KickStreamItem[]) {
         category: s.category || prev[key]?.category || 'Respect RP',
         updatedAt: now,
       };
+    }
+    const entries = Object.entries(prev);
+    if (entries.length > HYDRATED_CACHE_MAX_ENTRIES) {
+      entries.sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+      const trimmed = Object.fromEntries(entries.slice(0, HYDRATED_CACHE_MAX_ENTRIES));
+      localStorage.setItem(HYDRATED_CACHE_KEY, JSON.stringify(trimmed));
+      return;
     }
     localStorage.setItem(HYDRATED_CACHE_KEY, JSON.stringify(prev));
   } catch {
@@ -718,7 +734,16 @@ export async function probeKickChannel(username: string): Promise<KickProbeResul
 }
 
 export async function clearServerCache(): Promise<{ ok: boolean; clearedEntries: number }> {
-  const res = await fetch('/api/admin/clear-cache', { method: 'POST' });
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) {
+    throw new Error('Admin sign-in required to clear server cache');
+  }
+  const res = await fetch('/api/admin/clear-cache', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
   if (!res.ok) throw new Error('Failed to clear cache');
   return (await res.json()) as { ok: boolean; clearedEntries: number };
 }

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
   updateProfile,
@@ -32,6 +33,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [displayName, setDisplayName] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -83,6 +94,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (displayName.trim()) {
           await updateProfile(cred.user, { displayName: displayName.trim().slice(0, 60) });
         }
+        await sendEmailVerification(cred.user).catch(() => {});
+        setInfoMsg(
+          lang === 'ar'
+            ? 'تم إنشاء حسابك وإرسال رابط التفعيل إلى بريدك الإلكتروني.'
+            : 'Account created! Check your inbox for a verification link.'
+        );
+        onSuccess();
+        window.setTimeout(() => onClose(), 1200);
+        return;
       } else {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }
@@ -109,8 +129,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#12042B]/75 rf-glass p-4">
-      <div className="w-full max-w-md rounded-3xl border border-purple-300/25 bg-white dark:bg-[#230E48] text-purple-950 dark:text-white p-6 md:p-7 shadow-2xl shadow-purple-950/60 rf-enter space-y-5">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.signIn}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#12042B]/75 rf-glass p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-3xl border border-purple-300/25 bg-white dark:bg-[#230E48] text-purple-950 dark:text-white p-6 md:p-7 shadow-2xl shadow-purple-950/60 rf-enter space-y-5"
+      >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <ShieldIcon className="w-6 h-6 text-purple-700 dark:text-purple-300" />
@@ -186,6 +215,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               className="w-full px-3.5 py-2.5 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20 text-sm focus:outline-none focus:border-purple-400"
             />
           </div>
+
+          {infoMsg && (
+            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs text-emerald-700 dark:text-emerald-200 leading-relaxed">
+              {infoMsg}
+            </div>
+          )}
 
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-700 dark:text-rose-200 leading-relaxed">

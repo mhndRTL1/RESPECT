@@ -110,6 +110,8 @@ export interface UserSettings {
   defaultQuality: string;
   smartContinuity: boolean;
   pushNotifications: boolean;
+  translationEnabled?: boolean;
+  captionsEnabled?: boolean;
 }
 
 export interface UserNotification {
@@ -122,6 +124,17 @@ export interface UserNotification {
   isRead: boolean;
   createdAt: string;
 }
+
+export type CustomImagePlacement =
+  | 'hidden'
+  | 'above_hero'
+  | 'below_hero'
+  | 'above_grid'
+  | 'below_grid'
+  | 'sidebar_bottom'
+  | 'above_player'
+  | 'below_player'
+  | 'floating_corner';
 
 export interface SiteConfig {
   // الهوية والعلامة التجارية
@@ -167,6 +180,7 @@ export interface SiteConfig {
   enableNotifications?: boolean;
   enableFavorites?: boolean;
   enableAboutPage?: boolean;
+  enableTranslation?: boolean;
   showHeroSpotlight?: boolean;
   showTrendingRow?: boolean;
   showCategoriesBar?: boolean;
@@ -185,6 +199,7 @@ export interface SiteConfig {
   enableFrameSnapshot?: boolean;
   enableSleepTimer?: boolean;
   enableMiniPlayer?: boolean;
+  enableCaptions?: boolean;
   showStreamTelemetry?: boolean;
   autoReconnectLimit?: number;
 
@@ -200,6 +215,116 @@ export interface SiteConfig {
   maintenanceMode?: boolean;
   maintenanceMessageAr?: string;
   maintenanceMessageEn?: string;
+
+  // استوديو الصور والوسائط والتحكم بالمواضع والأبعاد (site_config/media)
+  logoImageUrl?: string;
+  logoFit?: 'contain' | 'cover';
+  logoScale?: number;
+  logoRadius?: number;
+
+  heroBgUrl?: string;
+  heroBgMode?: 'fallback' | 'override';
+  heroBgFit?: 'cover' | 'contain';
+  heroBgPosX?: number;
+  heroBgPosY?: number;
+  heroBgScale?: number;
+  heroBgOpacity?: number;
+  heroBgBlur?: number;
+  heroBgBrightness?: number;
+  heroKenBurns?: boolean;
+
+  pageBgUrl?: string;
+  pageBgPosX?: number;
+  pageBgPosY?: number;
+  pageBgOpacity?: number;
+  pageBgBlur?: number;
+  pageBgFixed?: boolean;
+
+  playerStageBgUrl?: string;
+  playerStagePosX?: number;
+  playerStagePosY?: number;
+  playerStageOpacity?: number;
+
+  cardThumbAspect?: '16/9' | '4/3' | '21/9';
+  cardThumbFit?: 'cover' | 'contain';
+  cardThumbPosX?: number;
+  cardThumbPosY?: number;
+  cardThumbBrightness?: number;
+  cardWatermarkUrl?: string;
+  cardWatermarkCorner?: 'top-start' | 'top-end' | 'bottom-start' | 'bottom-end';
+  cardWatermarkSize?: number;
+
+  customImg1Url?: string;
+  customImg1Placement?: CustomImagePlacement;
+  customImg1Link?: string;
+  customImg1Width?: number;
+  customImg1Height?: number;
+  customImg1Align?: 'start' | 'center' | 'end';
+  customImg1PosX?: number;
+  customImg1PosY?: number;
+  customImg1OffsetX?: number;
+  customImg1OffsetY?: number;
+  customImg1Radius?: number;
+  customImg1Opacity?: number;
+  customImg1Fit?: 'cover' | 'contain';
+
+  customImg2Url?: string;
+  customImg2Placement?: CustomImagePlacement;
+  customImg2Link?: string;
+  customImg2Width?: number;
+  customImg2Height?: number;
+  customImg2Align?: 'start' | 'center' | 'end';
+  customImg2PosX?: number;
+  customImg2PosY?: number;
+  customImg2OffsetX?: number;
+  customImg2OffsetY?: number;
+  customImg2Radius?: number;
+  customImg2Opacity?: number;
+  customImg2Fit?: 'cover' | 'contain';
+
+  // محرك السكربتات والتخصيص الآمن (site_config/scripts)
+  scriptStreamPoller?: boolean;
+  pollIntervalSec?: number;
+  scriptHlsLowLatency?: boolean;
+  hlsMaxBufferSec?: number;
+  scriptHotkeys?: boolean;
+  scriptSoundFx?: boolean;
+  scriptLiveDocTitle?: boolean;
+  scriptRightClickGuard?: boolean;
+  scriptAutoSnapshot?: boolean;
+  scriptKickStatusSync?: boolean;
+  scriptSmoothScroll?: boolean;
+  scriptReducedMotionForce?: boolean;
+  gaMeasurementId?: string;
+  gtmContainerId?: string;
+  customCss?: string;
+  fontBody?: 'Tajawal' | 'Cairo' | 'IBM Plex Sans Arabic' | 'system';
+  fontScalePct?: number;
+  globalRadiusPx?: number;
+  glassBlurPx?: number;
+  pageMaxWidthPx?: number;
+
+  // الشريط الإخباري، الروابط المخصصة، SEO وسلوك البدء (site_config/advanced)
+  tickerEnabled?: boolean;
+  tickerTextAr?: string;
+  tickerTextEn?: string;
+  tickerSpeedSec?: number;
+  defaultView?: 'home' | 'player' | 'stats' | 'favorites';
+  hideOfflineChannels?: boolean;
+  offlineCardOpacity?: number;
+  offlineGrayscale?: boolean;
+  seoTitle?: string;
+  seoDescription?: string;
+  themeMetaColor?: string;
+  customLink1Label?: string;
+  customLink1Url?: string;
+  customLink2Label?: string;
+  customLink2Url?: string;
+  customLink3Label?: string;
+  customLink3Url?: string;
+  siteWatermarkText?: string;
+  heroCtaLabelAr?: string;
+  heroCtaLabelEn?: string;
 }
 
 export interface FeaturedStreamer {

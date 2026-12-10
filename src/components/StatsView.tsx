@@ -392,7 +392,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
       a.href = url;
       a.download = 'respect-fans-analytics.png';
       a.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }, 'image/png');
   };
 
@@ -416,7 +416,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
     a.href = url;
     a.download = `respect-fans-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (

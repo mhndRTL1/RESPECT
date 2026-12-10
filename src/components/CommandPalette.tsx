@@ -236,6 +236,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.commandPlaceholder}
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-[#12042B]/75 rf-glass p-4"
     >

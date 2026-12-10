@@ -629,3 +629,22 @@ export const DatabaseIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => 
     <path d="M4.5 12C4.5 13.5 7.9 14.8 12 14.8C16.1 14.8 19.5 13.5 19.5 12" stroke="currentColor" strokeWidth="1.6" />
   </svg>
 );
+
+export const CaptionsIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
+    <rect x="3" y="5.5" width="18" height="13" rx="3" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.7" />
+    <path
+      d="M10.5 10.2C10 9.6 9.3 9.3 8.5 9.3C7.1 9.3 6.2 10.4 6.2 12C6.2 13.6 7.1 14.7 8.5 14.7C9.3 14.7 10 14.4 10.5 13.8"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+    <path
+      d="M17.5 10.2C17 9.6 16.3 9.3 15.5 9.3C14.1 9.3 13.2 10.4 13.2 12C13.2 13.6 14.1 14.7 15.5 14.7C16.3 14.7 17 14.4 17.5 13.8"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+

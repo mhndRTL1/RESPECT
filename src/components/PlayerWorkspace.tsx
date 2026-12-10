@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   doc,
@@ -13,7 +13,8 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { AnimatePresence, motion } from 'motion/react';
+import { db, logFirestoreError, OperationType } from '../lib/firebase';
 import { fetchKickReplays } from '../lib/kickApi';
 import {
   KickReplayItem,
@@ -26,7 +27,9 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import { SmartPlayer } from './SmartPlayer';
 import { ChannelChat } from './ChannelChat';
+import { CustomPlacedImageSlot } from './CustomPlacedImageSlot';
 import {
+  ChatIcon,
   CheckIcon,
   ClockIcon,
   CloseIcon,
@@ -39,6 +42,7 @@ import {
   SparkIcon,
   TheaterIcon,
   TrashIcon,
+  VolumeIcon,
 } from './icons/CustomIcons';
 
 interface PlayerWorkspaceProps {
@@ -57,6 +61,8 @@ interface PlayerWorkspaceProps {
   chatEnabled: boolean;
   defaultQuality: string;
   smartContinuity: boolean;
+  captionsEnabled?: boolean;
+  onToggleCaptions?: (next: boolean) => void;
   onSelectActive: (channel: KickStreamItem) => void;
   onToggleFavorite?: (channel: KickStreamItem) => void;
   onAddToMulti: (channel: KickStreamItem) => void;
@@ -91,6 +97,9 @@ function formatDurationBadge(sec: number): string {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
+type StudioTabId = 'replays' | 'polls' | 'moments';
+type MobileCompanionTabId = 'chat' | StudioTabId;
+
 const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   streams,
   activeChannel,
@@ -107,6 +116,8 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   chatEnabled,
   defaultQuality,
   smartContinuity,
+  captionsEnabled,
+  onToggleCaptions,
   onSelectActive,
   onToggleFavorite,
   onAddToMulti,
@@ -123,9 +134,24 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   const [unmutedSlug, setUnmutedSlug] = useState<string>(activeChannel?.slug || '');
   const [spotlightSlug, setSpotlightSlug] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const checkedPollVotesRef = useRef<Set<string>>(new Set());
 
-  // علامة التبويب السفلية للاستوديو
-  const [studioTab, setStudioTab] = useState<'replays' | 'polls' | 'moments'>('replays');
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  // تبويبات الاستوديو على سطح المكتب + التبويب الموحّد على الهواتف (الدردشة في المقدمة دون تشتيت)
+  const [studioTab, setStudioTab] = useState<StudioTabId>(
+    replaysEnabled ? 'replays' : pollsEnabled ? 'polls' : 'moments'
+  );
+  const [mobileCompanionTab, setMobileCompanionTab] = useState<MobileCompanionTabId>(
+    chatEnabled ? 'chat' : replaysEnabled ? 'replays' : pollsEnabled ? 'polls' : 'moments'
+  );
 
   // إعادة البثوث واللقطات
   const [activeReplay, setActiveReplay] = useState<KickReplayItem | null>(null);
@@ -143,6 +169,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   const [polls, setPolls] = useState<LivePoll[]>([]);
   const [votedOptionMap, setVotedOptionMap] = useState<Record<string, number>>({});
   const [votingPollId, setVotingPollId] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
 
   const channelSlug = activeChannel?.slug || '';
   const maxMultiSlots = Math.max(2, Math.min(4, siteConfig?.maxMultiViewSlots ?? 4));
@@ -150,6 +177,21 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   useEffect(() => {
     setActiveReplay(null);
   }, [channelSlug]);
+
+  useEffect(() => {
+    if (!replaysEnabled && studioTab === 'replays') {
+      setStudioTab(pollsEnabled ? 'polls' : 'moments');
+    }
+    if (!pollsEnabled && studioTab === 'polls') {
+      setStudioTab(replaysEnabled ? 'replays' : 'moments');
+    }
+  }, [replaysEnabled, pollsEnabled, studioTab]);
+
+  useEffect(() => {
+    if (!chatEnabled && mobileCompanionTab === 'chat') {
+      setMobileCompanionTab(replaysEnabled ? 'replays' : pollsEnabled ? 'polls' : 'moments');
+    }
+  }, [chatEnabled, replaysEnabled, pollsEnabled, mobileCompanionTab]);
 
   useEffect(() => {
     if (!channelSlug || !replaysEnabled) {
@@ -209,7 +251,9 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
           })
         );
       },
-      () => {}
+      (err) => {
+        logFirestoreError(err, OperationType.LIST, 'polls');
+      }
     );
     return unsub;
   }, [pollsEnabled]);
@@ -224,16 +268,22 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
 
   useEffect(() => {
     if (!user || relevantPolls.length === 0) return;
+    const unchecked = relevantPolls.filter(
+      (p) => !checkedPollVotesRef.current.has(`${user.uid}:${p.id}`)
+    );
+    if (unchecked.length === 0) return;
+
     let cancelled = false;
     Promise.all(
-      relevantPolls.map(async (p) => {
+      unchecked.map(async (p) => {
+        checkedPollVotesRef.current.add(`${user.uid}:${p.id}`);
         try {
           const snap = await getDoc(doc(db, 'polls', p.id, 'votes', user.uid));
           if (snap.exists()) {
             return [p.id, Number(snap.data().optionIndex ?? 0)] as const;
           }
         } catch {
-          // تجاهل
+          checkedPollVotesRef.current.delete(`${user.uid}:${p.id}`);
         }
         return null;
       })
@@ -243,7 +293,9 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
       entries.forEach((entry) => {
         if (entry) next[entry[0]] = entry[1];
       });
-      setVotedOptionMap((prev) => ({ ...prev, ...next }));
+      if (Object.keys(next).length > 0) {
+        setVotedOptionMap((prev) => ({ ...prev, ...next }));
+      }
     });
     return () => {
       cancelled = true;
@@ -268,16 +320,25 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
     };
     setBookmarks((prev) => {
       const next = [item, ...prev].slice(0, 40);
-      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
+      try {
+        localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
+      } catch {
+        // تجاهل
+      }
       return next;
     });
     setStudioTab('moments');
+    setMobileCompanionTab('moments');
   };
 
   const handleDeleteBookmark = (id: string) => {
     setBookmarks((prev) => {
       const next = prev.filter((b) => b.id !== id);
-      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
+      try {
+        localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
+      } catch {
+        // تجاهل
+      }
       return next;
     });
   };
@@ -291,6 +352,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
     if (optionIndex < 0 || optionIndex >= poll.options.length || optionIndex > 3) return;
 
     setVotingPollId(poll.id);
+    setPollError(null);
     const countField = `count${optionIndex}` as 'count0' | 'count1' | 'count2' | 'count3';
     try {
       const batch = writeBatch(db);
@@ -307,7 +369,18 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
       await batch.commit();
       setVotedOptionMap((prev) => ({ ...prev, [poll.id]: optionIndex }));
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `polls/${poll.id}/votes/${user.uid}`);
+      logFirestoreError(err, OperationType.WRITE, `polls/${poll.id}/votes/${user.uid}`);
+      const errText = err instanceof Error ? err.message : '';
+      const isPerm = errText.includes('permission') || errText.includes('Missing or insufficient');
+      setPollError(
+        isPerm
+          ? lang === 'ar'
+            ? 'يتطلب التصويت تفعيل بريدك الإلكتروني أولاً أو التحقق من الجلسة.'
+            : 'Voting requires verifying your email address first.'
+          : lang === 'ar'
+            ? 'تعذر تسجيل صوتك حالياً — يرجى المحاولة مجدداً.'
+            : 'Could not submit your vote right now — please try again.'
+      );
     } finally {
       setVotingPollId(null);
     }
@@ -315,7 +388,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
 
   if (!activeChannel) {
     return (
-      <section className="rf-surface rf-glass rounded-3xl p-10 text-center space-y-4 max-w-xl mx-auto">
+      <section className="rf-surface rf-glass rounded-3xl p-8 sm:p-10 text-center space-y-4 max-w-xl mx-auto">
         <h1 className="font-display-rf text-2xl font-bold">{t.playerTitle}</h1>
         <p className="text-sm text-purple-800/75 dark:text-purple-200/80">
           {lang === 'ar'
@@ -323,6 +396,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
             : 'Select any live channel from Home or add a Kick channel username to start watching.'}
         </p>
         <button
+          type="button"
           onClick={onOpenManualAdd}
           className="min-h-[44px] px-5 py-2.5 rounded-2xl rf-btn-primary text-xs font-bold inline-flex items-center gap-2"
         >
@@ -337,6 +411,18 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   const isFav = favoriteSlugs?.has(activeChannel.slug) ?? false;
   const quickSwitchChannels = streams.filter((s) => s.slug !== activeChannel.slug).slice(0, 10);
   const displayedReplays = replayTab === 'clips' ? clips : vods;
+
+  const handleSelectStudioTab = (next: StudioTabId) => {
+    setStudioTab(next);
+    setMobileCompanionTab(next);
+  };
+
+  const handleSelectMobileCompanion = (next: MobileCompanionTabId) => {
+    setMobileCompanionTab(next);
+    if (next !== 'chat') {
+      setStudioTab(next);
+    }
+  };
 
   const handleShareChannel = async () => {
     const shareUrl = activeReplay?.externalUrl || `https://kick.com/${activeChannel.slug}`;
@@ -355,110 +441,179 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedShare(true);
-      setTimeout(() => setCopiedShare(false), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedShare(false);
+      }, 1800);
     } catch {
       // تجاهل
     }
   };
 
   return (
-    <section className="space-y-4 rf-enter relative">
+    <section className="space-y-3.5 sm:space-y-4 relative">
       {/* تعتيم السينما الاختياري */}
-      {cinemaDimmer && (
-        <div
-          onClick={() => setCinemaDimmer(false)}
-          className="fixed inset-0 z-20 bg-black/75 transition-opacity"
-          aria-hidden="true"
-        />
-      )}
+      <AnimatePresence>
+        {cinemaDimmer && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24 }}
+            onClick={() => setCinemaDimmer(false)}
+            className="fixed inset-0 z-20 bg-black/80 backdrop-blur-[2px]"
+            aria-hidden="true"
+          />
+        )}
+      </AnimatePresence>
 
-      {/* ترويسة استوديو المشغّل */}
-      <div className="relative z-30 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex items-baseline gap-2.5">
-          <h1 className="font-display-rf text-xl sm:text-2xl font-bold truncate">
-            {activeChannel.displayName}
-          </h1>
-          <span className="text-xs text-purple-700/75 dark:text-purple-200/75 truncate">
-            {lang === 'ar' ? activeChannel.categoryAr : activeChannel.category}
-          </span>
+      {/* ترويسة استوديو المشغّل المدمجة والمتجاوبة */}
+      <div className="relative z-30 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="min-w-0 flex items-center gap-2.5 sm:gap-3">
+          <div className="relative shrink-0">
+            {activeChannel.avatarUrl ? (
+              <img
+                src={activeChannel.avatarUrl}
+                alt={activeChannel.displayName}
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover ring-2 ring-purple-400/35"
+              />
+            ) : (
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-purple-600/30 flex items-center justify-center font-bold text-sm text-purple-100">
+                {activeChannel.displayName.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            {activeChannel.isLive && (
+              <span
+                className="absolute -bottom-0.5 -end-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-[#0E071B]"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="font-display-rf text-lg sm:text-2xl font-bold truncate leading-tight">
+                {activeChannel.displayName}
+              </h1>
+              {activeChannel.isLive && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 whitespace-nowrap shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>{t.liveBadge}</span>
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] sm:text-xs text-purple-700/80 dark:text-purple-200/75 truncate">
+              {lang === 'ar' ? activeChannel.categoryAr : activeChannel.category}
+              {siteConfig?.showViewerCounts !== false && activeChannel.isLive
+                ? ` · ${activeChannel.viewersCount.toLocaleString()} ${t.viewers}`
+                : ''}
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {onToggleFavorite && (
-            <button
+            <motion.button
+              whileTap={{ scale: 0.94 }}
               type="button"
               onClick={() => onToggleFavorite(activeChannel)}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 isFav ? 'rf-btn-primary' : 'rf-surface-soft hover:border-purple-400/50'
               }`}
             >
               {isFav ? <CheckIcon className="w-4 h-4" /> : <HeartIcon className="w-4 h-4" />}
-              <span>{isFav ? t.addedToFavorites : t.addStreamer}</span>
-            </button>
+              <span className="hidden xs:inline sm:inline">
+                {isFav ? t.addedToFavorites : t.addStreamer}
+              </span>
+            </motion.button>
           )}
 
-          <button
+          <motion.button
+            whileTap={{ scale: 0.94 }}
             type="button"
             onClick={handleShareChannel}
-            className="min-h-[38px] px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:border-purple-400/50 transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:border-purple-400/50 transition-colors whitespace-nowrap shrink-0"
           >
             {copiedShare ? <CheckIcon className="w-4 h-4 text-emerald-400" /> : <ShareIcon className="w-4 h-4" />}
             <span>{copiedShare ? (lang === 'ar' ? 'تم النسخ' : 'Copied') : lang === 'ar' ? 'مشاركة' : 'Share'}</span>
-          </button>
+          </motion.button>
 
           {!isMultiMode && (
             <>
-              <button
+              <motion.button
+                whileTap={{ scale: 0.94 }}
                 type="button"
                 onClick={() => setCinemaDimmer((d) => !d)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold hidden md:inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold hidden md:inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                   cinemaDimmer ? 'rf-btn-primary' : 'rf-surface-soft hover:border-purple-400/50'
                 }`}
               >
                 <span>{cinemaDimmer ? t.lightsOn : t.lightsOff}</span>
-              </button>
+              </motion.button>
 
-              <button
+              <motion.button
+                whileTap={{ scale: 0.94 }}
+                type="button"
                 onClick={() => setTheaterMode((v) => !v)}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold hidden sm:flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold hidden lg:inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                   theaterMode ? 'rf-btn-primary' : 'rf-surface-soft hover:border-purple-400/50'
                 }`}
               >
                 <TheaterIcon className="w-4 h-4" />
                 <span>{theaterMode ? t.exitTheaterMode : t.theaterMode}</span>
-              </button>
+              </motion.button>
             </>
           )}
 
           {multiViewEnabled && (
             <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft">
               <button
+                type="button"
                 onClick={() => {
                   setIsMultiMode(false);
                   setSpotlightSlug(null);
                 }}
-                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`relative min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   !isMultiMode
-                    ? 'rf-btn-primary'
+                    ? 'text-white'
                     : 'text-purple-900 dark:text-purple-100 hover:bg-purple-500/15'
                 }`}
               >
-                {t.singleViewMode}
+                {!isMultiMode && (
+                  <motion.span
+                    layoutId="rfWorkspaceModePill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-lg rf-btn-primary"
+                  />
+                )}
+                <span className="relative z-10">{t.singleViewMode}</span>
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setIsMultiMode(true);
                   setTheaterMode(false);
                   setCinemaDimmer(false);
                 }}
-                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`relative min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                   isMultiMode
-                    ? 'rf-btn-primary'
+                    ? 'text-white'
                     : 'text-purple-900 dark:text-purple-100 hover:bg-purple-500/15'
                 }`}
               >
-                <MultiViewIcon className="w-4 h-4" />
-                <span>{t.multiViewMode}</span>
+                {isMultiMode && (
+                  <motion.span
+                    layoutId="rfWorkspaceModePill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-lg rf-btn-primary"
+                  />
+                )}
+                <MultiViewIcon className="w-4 h-4 relative z-10" />
+                <span className="relative z-10">{t.multiViewMode}</span>
               </button>
             </div>
           )}
@@ -466,81 +621,217 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
       </div>
 
       {!isMultiMode ? (
-        <div className="relative z-30 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className={theaterMode ? 'lg:col-span-12 space-y-4' : 'lg:col-span-8 space-y-4'}>
-            <SmartPlayer
-              channel={activeChannel}
-              activeReplay={activeReplay}
-              lang={lang}
-              defaultQuality={defaultQuality}
-              smartContinuityDefault={smartContinuity}
-              siteConfig={siteConfig}
-              isTheater={theaterMode}
-              seekRequest={seekRequest}
-              onExitReplay={() => setActiveReplay(null)}
-              onSaveBookmark={handleSaveBookmark}
-              onToggleTheater={() => setTheaterMode((v) => !v)}
-              onChannelRefresh={onSelectActive}
-              onTrackWatchMinute={onTrackWatchMinute}
-            />
+        <div className="relative z-30 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+          {/* العمود الأساسي: مسرح المشغّل + التبديل السريع + استوديو القناة */}
+          <div className={theaterMode ? 'lg:col-span-12 space-y-3.5 sm:space-y-4' : 'lg:col-span-8 space-y-3.5 sm:space-y-4'}>
+            <CustomPlacedImageSlot placement="above_player" siteConfig={siteConfig} />
+
+            {/* مسرح بث كامل العرض على الهواتف بدون حواف مهدرة */}
+            <div className="-mx-3.5 sm:mx-0 sm:rounded-2xl overflow-hidden shadow-[0_22px_55px_-22px_rgba(124,58,237,0.55)]">
+              <SmartPlayer
+                channel={activeChannel}
+                activeReplay={activeReplay}
+                lang={lang}
+                defaultQuality={defaultQuality}
+                smartContinuityDefault={smartContinuity}
+                captionsEnabled={captionsEnabled}
+                onToggleCaptions={onToggleCaptions}
+                siteConfig={siteConfig}
+                isTheater={theaterMode}
+                seekRequest={seekRequest}
+                onExitReplay={() => setActiveReplay(null)}
+                onSaveBookmark={handleSaveBookmark}
+                onToggleTheater={() => setTheaterMode((v) => !v)}
+                onChannelRefresh={onSelectActive}
+                onTrackWatchMinute={onTrackWatchMinute}
+              />
+            </div>
+
+            <CustomPlacedImageSlot placement="below_player" siteConfig={siteConfig} />
 
             {activeChannel.title && activeChannel.title !== activeChannel.displayName && (
-              <p className="text-xs sm:text-sm font-medium text-purple-800/85 dark:text-purple-100/90 px-1 truncate">
+              <p className="text-xs sm:text-sm font-medium text-purple-800/85 dark:text-purple-100/90 px-0.5 line-clamp-2 sm:truncate">
                 {activeReplay ? activeReplay.title : activeChannel.title}
               </p>
             )}
 
-            {/* شريط التنقل السريع بين القنوات الحية */}
+            {/* شريط تبديل سريع انسيابي بين القنوات الحية */}
             {quickSwitchChannels.length > 0 && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              <div className="flex items-center gap-2 overflow-x-auto rf-scroll-clean pb-0.5">
                 <span className="text-[11px] font-bold text-purple-700/75 dark:text-purple-200/75 whitespace-nowrap shrink-0">
-                  {lang === 'ar' ? 'تبديل سريع:' : 'Quick Switch:'}
+                  {lang === 'ar' ? 'تبديل سريع:' : 'Quick Hop:'}
                 </span>
                 {quickSwitchChannels.map((ch) => (
-                  <button
+                  <motion.button
                     key={ch.slug}
+                    whileTap={{ scale: 0.95 }}
                     type="button"
                     onClick={() => onSelectActive(ch)}
-                    className="min-h-[34px] px-3 py-1 rounded-xl rf-surface-soft hover:border-purple-400/55 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                    className="min-h-[38px] px-2.5 py-1 rounded-xl rf-surface-soft hover:border-purple-400/55 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
                   >
+                    {ch.avatarUrl && (
+                      <img
+                        src={ch.avatarUrl}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-5 h-5 rounded-full object-cover shrink-0"
+                      />
+                    )}
                     <span className="truncate max-w-[110px]">{ch.displayName}</span>
-                    {siteConfig?.showViewerCounts !== false && (
+                    {siteConfig?.showViewerCounts !== false && ch.isLive && (
                       <span className="font-tabular text-[11px] text-purple-700/75 dark:text-purple-200/75">
                         {ch.viewersCount.toLocaleString()}
                       </span>
                     )}
-                  </button>
+                  </motion.button>
                 ))}
               </div>
             )}
 
-            {/* لوحة استوديو موحدة أسفل المشغل: إعادة البثوث | التصويتات | اللحظات المحفوظة */}
-            <div className="rf-surface rf-glass rounded-3xl p-4 sm:p-5 space-y-4">
+            {/* شريط تبديل المرافق على الهواتف (< lg): يضع الدردشة مباشرة تحت الفيديو دون تمرير طويل */}
+            <div className="lg:hidden flex items-center gap-1 p-1 rounded-2xl rf-surface-soft overflow-x-auto rf-scroll-clean">
+              {chatEnabled && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectMobileCompanion('chat')}
+                  className={`relative min-h-[40px] flex-1 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                    mobileCompanionTab === 'chat'
+                      ? 'text-white'
+                      : 'text-purple-900 dark:text-purple-100/80'
+                  }`}
+                >
+                  {mobileCompanionTab === 'chat' && (
+                    <motion.span
+                      layoutId="rfMobileCompanionPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-xl rf-btn-primary"
+                    />
+                  )}
+                  <ChatIcon className="w-4 h-4 relative z-10" />
+                  <span className="relative z-10">{lang === 'ar' ? 'الدردشة' : 'Chat'}</span>
+                </button>
+              )}
+
+              {replaysEnabled && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectMobileCompanion('replays')}
+                  className={`relative min-h-[40px] flex-1 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                    mobileCompanionTab === 'replays'
+                      ? 'text-white'
+                      : 'text-purple-900 dark:text-purple-100/80'
+                  }`}
+                >
+                  {mobileCompanionTab === 'replays' && (
+                    <motion.span
+                      layoutId="rfMobileCompanionPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-xl rf-btn-primary"
+                    />
+                  )}
+                  <FilmIcon className="w-4 h-4 relative z-10" />
+                  <span className="relative z-10">{t.replaysTab}</span>
+                </button>
+              )}
+
+              {pollsEnabled && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectMobileCompanion('polls')}
+                  className={`relative min-h-[40px] flex-1 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                    mobileCompanionTab === 'polls'
+                      ? 'text-white'
+                      : 'text-purple-900 dark:text-purple-100/80'
+                  }`}
+                >
+                  {mobileCompanionTab === 'polls' && (
+                    <motion.span
+                      layoutId="rfMobileCompanionPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-xl rf-btn-primary"
+                    />
+                  )}
+                  <SparkIcon className="w-4 h-4 relative z-10" />
+                  <span className="relative z-10">
+                    {t.livePollTitle} ({relevantPolls.length})
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleSelectMobileCompanion('moments')}
+                className={`relative min-h-[40px] flex-1 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  mobileCompanionTab === 'moments'
+                    ? 'text-white'
+                    : 'text-purple-900 dark:text-purple-100/80'
+                }`}
+              >
+                {mobileCompanionTab === 'moments' && (
+                  <motion.span
+                    layoutId="rfMobileCompanionPill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl rf-btn-primary"
+                  />
+                )}
+                <ClockIcon className="w-4 h-4 relative z-10" />
+                <span className="relative z-10">
+                  {lang === 'ar' ? 'اللحظات' : 'Moments'} ({channelBookmarks.length})
+                </span>
+              </button>
+            </div>
+
+            {/* لوحة استوديو موحدة: ظاهرة دائماً على سطح المكتب، ومرتبطة بالتبويب المختار على الجوال */}
+            <div
+              className={`${
+                mobileCompanionTab !== 'chat' ? 'block' : 'hidden lg:block'
+              } rf-surface rf-glass rounded-3xl p-4 sm:p-5 space-y-4`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-300/15 pb-3">
-                <div className="flex flex-wrap items-center gap-1.5">
+                {/* تبويبات سطح المكتب بتمرير زنبركي (تُخفى على الجوال لأن المرافق فوق يتكفل بها) */}
+                <div className="hidden lg:flex flex-wrap items-center gap-1.5">
                   {replaysEnabled && (
                     <button
                       type="button"
-                      onClick={() => setStudioTab('replays')}
-                      className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                        studioTab === 'replays' ? 'rf-btn-primary' : 'rf-surface-soft opacity-80 hover:opacity-100'
+                      onClick={() => handleSelectStudioTab('replays')}
+                      className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        studioTab === 'replays'
+                          ? 'text-white'
+                          : 'rf-surface-soft opacity-80 hover:opacity-100'
                       }`}
                     >
-                      <FilmIcon className="w-4 h-4" />
-                      <span>{t.replaysTab}</span>
+                      {studioTab === 'replays' && (
+                        <motion.span
+                          layoutId="rfStudioTabPill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-xl rf-btn-primary"
+                        />
+                      )}
+                      <FilmIcon className="w-4 h-4 relative z-10" />
+                      <span className="relative z-10">{t.replaysTab}</span>
                     </button>
                   )}
 
                   {pollsEnabled && (
                     <button
                       type="button"
-                      onClick={() => setStudioTab('polls')}
-                      className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                        studioTab === 'polls' ? 'rf-btn-primary' : 'rf-surface-soft opacity-80 hover:opacity-100'
+                      onClick={() => handleSelectStudioTab('polls')}
+                      className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        studioTab === 'polls'
+                          ? 'text-white'
+                          : 'rf-surface-soft opacity-80 hover:opacity-100'
                       }`}
                     >
-                      <SparkIcon className="w-4 h-4" />
-                      <span>
+                      {studioTab === 'polls' && (
+                        <motion.span
+                          layoutId="rfStudioTabPill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-xl rf-btn-primary"
+                        />
+                      )}
+                      <SparkIcon className="w-4 h-4 relative z-10" />
+                      <span className="relative z-10">
                         {t.livePollTitle} ({relevantPolls.length})
                       </span>
                     </button>
@@ -548,25 +839,34 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setStudioTab('moments')}
-                    className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                      studioTab === 'moments' ? 'rf-btn-primary' : 'rf-surface-soft opacity-80 hover:opacity-100'
+                    onClick={() => handleSelectStudioTab('moments')}
+                    className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      studioTab === 'moments'
+                        ? 'text-white'
+                        : 'rf-surface-soft opacity-80 hover:opacity-100'
                     }`}
                   >
-                    <ClockIcon className="w-4 h-4" />
-                    <span>
+                    {studioTab === 'moments' && (
+                      <motion.span
+                        layoutId="rfStudioTabPill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 rounded-xl rf-btn-primary"
+                      />
+                    )}
+                    <ClockIcon className="w-4 h-4 relative z-10" />
+                    <span className="relative z-10">
                       {lang === 'ar' ? 'اللحظات المحفوظة' : 'Saved Moments'} ({channelBookmarks.length})
                     </span>
                   </button>
                 </div>
 
                 {studioTab === 'replays' && replaysEnabled && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 w-full lg:w-auto">
                     <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft text-xs font-semibold">
                       <button
                         type="button"
                         onClick={() => setReplayTab('clips')}
-                        className={`px-3 py-1 rounded-lg transition-colors ${
+                        className={`min-h-[32px] px-3 py-1 rounded-lg transition-colors whitespace-nowrap ${
                           replayTab === 'clips' ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
                         }`}
                       >
@@ -575,7 +875,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => setReplayTab('vods')}
-                        className={`px-3 py-1 rounded-lg transition-colors ${
+                        className={`min-h-[32px] px-3 py-1 rounded-lg transition-colors whitespace-nowrap ${
                           replayTab === 'vods' ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
                         }`}
                       >
@@ -583,14 +883,26 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                       </button>
                     </div>
 
-                    <select
-                      value={replaySort}
-                      onChange={(e) => setReplaySort(e.target.value === 'date' ? 'date' : 'view')}
-                      className="px-2.5 py-1.5 rounded-xl border border-purple-200/80 dark:border-purple-300/20 bg-white dark:bg-[#1E1338] text-xs font-semibold"
-                    >
-                      <option value="view">{lang === 'ar' ? 'الأكثر مشاهدة' : 'Top Views'}</option>
-                      <option value="date">{lang === 'ar' ? 'الأحدث' : 'Latest'}</option>
-                    </select>
+                    <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft text-xs font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setReplaySort('view')}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg transition-colors whitespace-nowrap ${
+                          replaySort === 'view' ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
+                        }`}
+                      >
+                        {lang === 'ar' ? 'الأكثر مشاهدة' : 'Top'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReplaySort('date')}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg transition-colors whitespace-nowrap ${
+                          replaySort === 'date' ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
+                        }`}
+                      >
+                        {lang === 'ar' ? 'الأحدث' : 'Latest'}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -599,9 +911,9 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               {studioTab === 'replays' && replaysEnabled && (
                 <div>
                   {loadingReplays ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                       {Array.from({ length: 3 }).map((_, i) => (
-                        <div key={i} className="h-44 rounded-2xl bg-purple-200/40 dark:bg-purple-900/35 animate-pulse" />
+                        <div key={i} className="h-44 rounded-2xl rf-shimmer" />
                       ))}
                     </div>
                   ) : displayedReplays.length === 0 ? (
@@ -611,13 +923,13 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                         : 'No recorded broadcasts or clips found for this channel right now.'}
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                       {displayedReplays.slice(0, 9).map((item) => {
                         const isCurrentReplay = activeReplay?.id === item.id;
                         return (
-                          <div
+                          <article
                             key={item.id}
-                            className={`group rounded-2xl border overflow-hidden transition-colors ${
+                            className={`group rf-card-cinematic rounded-2xl border overflow-hidden transition-colors ${
                               isCurrentReplay
                                 ? 'border-purple-400 bg-purple-600/20'
                                 : 'border-purple-200/80 dark:border-purple-300/15 bg-purple-50/60 dark:bg-[#1B0F33] hover:border-purple-400/55'
@@ -630,26 +942,24 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                                   alt={item.title}
                                   loading="lazy"
                                   referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
+                                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                                 />
                               )}
+                              <div className="absolute inset-0 bg-gradient-to-t from-[#0B0418]/75 via-transparent to-transparent" />
                               <span className="absolute bottom-2 end-2 px-2 py-0.5 rounded-lg bg-black/80 text-white text-[11px] font-tabular font-semibold">
                                 {formatDurationBadge(item.durationSec)}
                               </span>
                             </div>
                             <div className="p-3 space-y-2">
                               <h3 className="text-xs font-bold line-clamp-1">{item.title}</h3>
-                              <div className="flex items-center justify-between text-[11px] text-purple-800/70 dark:text-purple-200/75">
-                                <span className="truncate">{item.category}</span>
-                                <span className="font-tabular shrink-0">
-                                  {item.views.toLocaleString()} {t.viewers}
-                                </span>
-                              </div>
+                              <p className="text-[11px] text-purple-800/75 dark:text-purple-200/75 truncate font-tabular">
+                                {item.category} · {item.views.toLocaleString()} {t.viewers}
+                              </p>
                               {item.playbackUrl ? (
                                 <button
                                   type="button"
                                   onClick={() => setActiveReplay(item)}
-                                  className="w-full min-h-[34px] px-3 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center justify-center gap-1.5"
+                                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center justify-center gap-1.5"
                                 >
                                   <PlayIcon className="w-3.5 h-3.5" />
                                   <span>
@@ -667,14 +977,14 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                                   href={item.externalUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="w-full min-h-[34px] px-3 py-1.5 rounded-xl border border-purple-300/35 hover:bg-purple-500/15 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-purple-300/35 hover:bg-purple-500/15 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                                 >
                                   <PlayIcon className="w-3.5 h-3.5" />
                                   <span>{lang === 'ar' ? 'فتح على Kick' : 'Watch on Kick'}</span>
                                 </a>
                               )}
                             </div>
-                          </div>
+                          </article>
                         );
                       })}
                     </div>
@@ -685,6 +995,19 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               {/* محتوى التصويتات المباشرة */}
               {studioTab === 'polls' && pollsEnabled && (
                 <div className="space-y-3">
+                  {pollError && (
+                    <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs font-semibold text-rose-200 flex items-center justify-between gap-2">
+                      <span>{pollError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setPollError(null)}
+                        className="text-rose-300 hover:text-white px-1.5"
+                        aria-label="Dismiss poll error"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
                   {relevantPolls.length === 0 ? (
                     <p className="text-xs text-purple-800/70 dark:text-purple-200/75 py-8 text-center">
                       {lang === 'ar' ? 'لا توجد استطلاعات نشطة حالياً.' : 'No active community polls right now.'}
@@ -710,21 +1033,24 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                               const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
                               const isSelected = chosen === idx;
                               return (
-                                <button
+                                <motion.button
                                   key={`${poll.id}_${idx}`}
+                                  whileTap={hasVoted ? undefined : { scale: 0.985 }}
                                   type="button"
                                   disabled={hasVoted || votingPollId === poll.id}
                                   onClick={() => handleVote(poll, idx)}
-                                  className={`relative w-full overflow-hidden rounded-xl border text-start px-3.5 py-2.5 text-xs font-semibold transition-colors ${
+                                  className={`relative w-full min-h-[44px] overflow-hidden rounded-xl border text-start px-3.5 py-2.5 text-xs font-semibold transition-colors ${
                                     isSelected
                                       ? 'border-purple-500 bg-purple-600/25'
                                       : 'border-purple-300/20 bg-white/50 dark:bg-[#190D30] hover:border-purple-400/55'
                                   }`}
                                 >
                                   {hasVoted && (
-                                    <span
-                                      className="absolute inset-y-0 start-0 bg-purple-600/30 transition-all duration-300"
-                                      style={{ width: `${pct}%` }}
+                                    <motion.span
+                                      initial={{ width: 0 }}
+                                      animate={{ width: `${pct}%` }}
+                                      transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                                      className="absolute inset-y-0 start-0 bg-purple-600/30"
                                     />
                                   )}
                                   <div className="relative flex items-center justify-between gap-2">
@@ -735,7 +1061,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                                       </span>
                                     )}
                                   </div>
-                                </button>
+                                </motion.button>
                               );
                             })}
                           </div>
@@ -760,7 +1086,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                       {channelBookmarks.map((bm) => (
                         <div
                           key={bm.id}
-                          className="flex items-center gap-2 rounded-xl rf-surface-soft px-3 py-2 text-xs"
+                          className="flex items-center gap-2 rounded-xl rf-surface-soft px-3 py-2 text-xs min-h-[40px]"
                         >
                           <button
                             type="button"
@@ -775,7 +1101,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                           <button
                             type="button"
                             onClick={() => handleDeleteBookmark(bm.id)}
-                            className="p-0.5 text-purple-500 dark:text-purple-300 hover:text-rose-500"
+                            className="p-1 text-purple-500 dark:text-purple-300 hover:text-rose-500"
                             aria-label="Delete bookmark"
                           >
                             <TrashIcon className="w-3.5 h-3.5" />
@@ -789,7 +1115,12 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className={theaterMode ? 'lg:col-span-12' : 'lg:col-span-4'}>
+          {/* عمود الدردشة: نسخة واحدة فقط تظل مرئية على سطح المكتب أو عند اختيار تبويب الدردشة على الجوال */}
+          <div
+            className={`${theaterMode ? 'lg:col-span-12' : 'lg:col-span-4'} ${
+              mobileCompanionTab === 'chat' ? 'block' : 'hidden lg:block'
+            }`}
+          >
             <ChannelChat
               channel={activeChannel}
               user={user}
@@ -809,38 +1140,58 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               <span className="text-xs font-semibold text-purple-800/80 dark:text-purple-200/85">
                 {t.autoMuteNotice} ({slots.length}/{maxMultiSlots})
               </span>
-              <div className="hidden sm:flex items-center gap-1 p-0.5 rounded-lg rf-surface-soft text-[11px] font-bold">
+              <div className="hidden sm:flex items-center gap-1 p-1 rounded-xl rf-surface-soft text-[11px] font-bold">
                 <button
                   type="button"
                   onClick={() => setMultiLayout('grid')}
-                  className={`px-2.5 py-1 rounded-md ${multiLayout === 'grid' ? 'rf-btn-primary' : ''}`}
+                  className={`relative px-2.5 py-1 rounded-lg transition-colors ${
+                    multiLayout === 'grid' ? 'text-white' : ''
+                  }`}
                 >
-                  {lang === 'ar' ? 'شبكة 2×2' : '2×2 Grid'}
+                  {multiLayout === 'grid' && (
+                    <motion.span
+                      layoutId="rfMultiLayoutPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-lg rf-btn-primary"
+                    />
+                  )}
+                  <span className="relative z-10">{lang === 'ar' ? 'شبكة 2×2' : '2×2 Grid'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setMultiLayout('focus')}
-                  className={`px-2.5 py-1 rounded-md ${multiLayout === 'focus' ? 'rf-btn-primary' : ''}`}
+                  className={`relative px-2.5 py-1 rounded-lg transition-colors ${
+                    multiLayout === 'focus' ? 'text-white' : ''
+                  }`}
                 >
-                  {lang === 'ar' ? 'تركيز 1+3' : 'Focus 1+3'}
+                  {multiLayout === 'focus' && (
+                    <motion.span
+                      layoutId="rfMultiLayoutPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-lg rf-btn-primary"
+                    />
+                  )}
+                  <span className="relative z-10">{lang === 'ar' ? 'تركيز 1+3' : 'Focus 1+3'}</span>
                 </button>
               </div>
             </div>
 
             {slots.length < maxMultiSlots && (
-              <div className="flex items-center gap-2 overflow-x-auto max-w-full">
+              <div className="flex items-center gap-2 overflow-x-auto rf-scroll-clean max-w-full">
                 {streams
                   .filter((s) => !slots.some((m) => m.slug === s.slug))
-                  .slice(0, 5)
+                  .slice(0, 6)
                   .map((s) => (
-                    <button
+                    <motion.button
                       key={s.slug}
+                      whileTap={{ scale: 0.95 }}
+                      type="button"
                       onClick={() => onAddToMulti(s)}
-                      className="min-h-[34px] px-3 py-1 rounded-xl rf-surface-soft hover:border-purple-400/55 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                      className="min-h-[36px] px-3 py-1 rounded-xl rf-surface-soft hover:border-purple-400/55 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
                       <PlusIcon className="w-3.5 h-3.5" />
                       <span>{s.displayName}</span>
-                    </button>
+                    </motion.button>
                   ))}
               </div>
             )}
@@ -857,61 +1208,76 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
           >
             {slots
               .filter((s) => !spotlightSlug || s.slug === spotlightSlug)
-              .map((ch, idx) => (
-                <div
-                  key={ch.slug}
-                  className={`rf-surface rf-glass rounded-3xl p-3 space-y-2.5 ${
-                    !spotlightSlug && multiLayout === 'focus' && idx === 0 && slots.length > 1
-                      ? 'md:col-span-3'
-                      : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <button
-                      onClick={() => onSelectActive(ch)}
-                      className="text-sm font-bold hover:text-purple-700 dark:hover:text-purple-200 truncate"
-                    >
-                      {ch.displayName}
-                    </button>
-                    <div className="flex items-center gap-1.5">
+              .map((ch, idx) => {
+                const isAudioActive = unmutedSlug === ch.slug;
+                return (
+                  <motion.div
+                    layout
+                    key={ch.slug}
+                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    className={`rf-surface rf-glass rounded-3xl p-3 space-y-2.5 ${
+                      isAudioActive ? 'ring-1 ring-purple-400/45' : ''
+                    } ${
+                      !spotlightSlug && multiLayout === 'focus' && idx === 0 && slots.length > 1
+                        ? 'md:col-span-3'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 px-1">
                       <button
-                        onClick={() =>
-                          setSpotlightSlug(spotlightSlug === ch.slug ? null : ch.slug)
-                        }
-                        className="px-2.5 py-1 rounded-lg rf-surface-soft text-xs font-medium hover:bg-[#6C2BD9] hover:text-white transition-colors"
+                        type="button"
+                        onClick={() => onSelectActive(ch)}
+                        className="text-sm font-bold hover:text-purple-700 dark:hover:text-purple-200 truncate flex items-center gap-2"
                       >
-                        {spotlightSlug === ch.slug
-                          ? lang === 'ar'
-                            ? 'عرض الكل'
-                            : 'Show All'
-                          : t.expandSlot}
+                        <span>{ch.displayName}</span>
+                        {isAudioActive && (
+                          <VolumeIcon className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                        )}
                       </button>
-                      {slots.length > 1 && (
+                      <div className="flex items-center gap-1.5">
                         <button
-                          onClick={() => {
-                            if (spotlightSlug === ch.slug) setSpotlightSlug(null);
-                            onRemoveFromMulti(ch.slug);
-                          }}
-                          className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-500 transition-colors"
-                          aria-label={t.removeSlot}
+                          type="button"
+                          onClick={() =>
+                            setSpotlightSlug(spotlightSlug === ch.slug ? null : ch.slug)
+                          }
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg rf-surface-soft text-xs font-medium hover:bg-[#6C2BD9] hover:text-white transition-colors whitespace-nowrap"
                         >
-                          <CloseIcon className="w-4 h-4" />
+                          {spotlightSlug === ch.slug
+                            ? lang === 'ar'
+                              ? 'عرض الكل'
+                              : 'Show All'
+                            : t.expandSlot}
                         </button>
-                      )}
+                        {slots.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (spotlightSlug === ch.slug) setSpotlightSlug(null);
+                              onRemoveFromMulti(ch.slug);
+                            }}
+                            className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-500 transition-colors"
+                            aria-label={t.removeSlot}
+                          >
+                            <CloseIcon className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <SmartPlayer
-                    channel={ch}
-                    lang={lang}
-                    defaultQuality={defaultQuality}
-                    smartContinuityDefault={smartContinuity}
-                    siteConfig={siteConfig}
-                    mutedExternal={unmutedSlug !== ch.slug}
-                    compact={!spotlightSlug && !(multiLayout === 'focus' && idx === 0) && slots.length > 1}
-                    onUserUnmute={() => setUnmutedSlug(ch.slug)}
-                  />
-                </div>
-              ))}
+                    <SmartPlayer
+                      channel={ch}
+                      lang={lang}
+                      defaultQuality={defaultQuality}
+                      smartContinuityDefault={smartContinuity}
+                      captionsEnabled={captionsEnabled}
+                      onToggleCaptions={onToggleCaptions}
+                      siteConfig={siteConfig}
+                      mutedExternal={!isAudioActive}
+                      compact={!spotlightSlug && !(multiLayout === 'focus' && idx === 0) && slots.length > 1}
+                      onUserUnmute={() => setUnmutedSlug(ch.slug)}
+                    />
+                  </motion.div>
+                );
+              })}
           </div>
         </div>
       )}

@@ -85,7 +85,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
     a.href = url;
     a.download = `respect-fans-roster-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (

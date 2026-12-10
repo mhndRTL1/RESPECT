@@ -17,11 +17,21 @@
   --rf-font-display: "AlRaiMedia-Bold", "Cairo", "Tajawal", system-ui, sans-serif;
   --rf-font-body: "Tajawal", "Cairo", system-ui, sans-serif;
   --rf-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --rf-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --rf-radius: 24px;
+  --rf-blur: 20px;
+  --rf-max-width: 1280px;
+  --rf-ticker-speed: 24s;
 }
 
 html {
   font-family: var(--rf-font-body);
   scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-smooth-scroll="off"] {
+  scroll-behavior: auto !important;
 }
 
 .font-display-rf {
@@ -35,8 +45,8 @@ html {
 
 /* تمويه زجاجي قابل للتحكم من لوحة الإدارة */
 .rf-glass {
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(var(--rf-blur, 20px));
+  -webkit-backdrop-filter: blur(var(--rf-blur, 20px));
 }
 
 html[data-glass="off"] .rf-glass {
@@ -52,73 +62,104 @@ html[data-animations="off"] *::after {
   transition-duration: 0.01ms !important;
 }
 
-/* خلفيات 60-30-10 بنفسجية ملكية دقيقة */
+/* إخفاء شريط التمرير في أشرطة اللمس الأفقية */
+.rf-scroll-clean {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.rf-scroll-clean::-webkit-scrollbar {
+  display: none;
+}
+
+/* خلفيات 60-30-10 بنفسجية ملكية دقيقة مع عمق سينمائي */
 .rf-royal-bg {
-  background-color: #0D071A;
+  background-color: #0B0516;
   background-image:
-    radial-gradient(ellipse 72% 45% at 14% 0%, color-mix(in srgb, var(--rf-primary) 28%, transparent), transparent 62%),
-    radial-gradient(ellipse 55% 40% at 90% 10%, color-mix(in srgb, var(--rf-secondary) 18%, transparent), transparent 58%),
-    radial-gradient(ellipse 65% 50% at 50% 100%, color-mix(in srgb, var(--rf-primary) 22%, transparent), transparent 68%),
-    linear-gradient(170deg, #0D071A 0%, #150C2B 48%, #0B0516 100%);
+    radial-gradient(ellipse 75% 44% at 15% 0%, color-mix(in srgb, var(--rf-primary) 26%, transparent), transparent 62%),
+    radial-gradient(ellipse 56% 38% at 88% 8%, color-mix(in srgb, var(--rf-secondary) 16%, transparent), transparent 58%),
+    radial-gradient(ellipse 68% 48% at 50% 100%, color-mix(in srgb, var(--rf-primary) 18%, transparent), transparent 68%),
+    linear-gradient(172deg, #0B0516 0%, #140A29 52%, #090413 100%);
 }
 
 .rf-light-bg {
   background-color: #F8F6FF;
   background-image:
-    radial-gradient(ellipse 68% 42% at 10% 0%, color-mix(in srgb, var(--rf-primary) 11%, transparent), transparent 60%),
-    radial-gradient(ellipse 55% 42% at 92% 85%, color-mix(in srgb, var(--rf-secondary) 9%, transparent), transparent 58%),
+    radial-gradient(ellipse 68% 42% at 10% 0%, color-mix(in srgb, var(--rf-primary) 10%, transparent), transparent 60%),
+    radial-gradient(ellipse 55% 42% at 92% 85%, color-mix(in srgb, var(--rf-secondary) 8%, transparent), transparent 58%),
     linear-gradient(170deg, #FAF8FF 0%, #F1ECFF 55%, #F8F6FF 100%);
 }
 
 /* شريط التنقل الجانبي الثابت لسطح المكتب */
 .rf-studio-rail {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(108, 43, 217, 0.14);
+  background: rgba(255, 255, 255, 0.90);
+  border-color: rgba(108, 43, 217, 0.12);
 }
 
 .dark .rf-studio-rail {
-  background: rgba(17, 10, 34, 0.88);
-  border-color: rgba(196, 181, 253, 0.12);
+  background: rgba(14, 7, 29, 0.88);
+  border-color: rgba(196, 181, 253, 0.11);
 }
 
-/* السطح الأساسي والسطح الثانوي بتباين نظيف */
+/* السطح الأساسي والسطح الثانوي بتباين نظيف (ارتفاع أحادي المستوى) */
 .rf-surface {
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(108, 43, 217, 0.13);
-  box-shadow: 0 12px 32px -18px rgba(76, 29, 149, 0.14);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(108, 43, 217, 0.12);
+  border-radius: var(--rf-radius, 24px);
+  box-shadow: 0 12px 30px -18px rgba(76, 29, 149, 0.12);
 }
 
 .dark .rf-surface {
-  background: linear-gradient(160deg, rgba(31, 18, 58, 0.90) 0%, rgba(21, 12, 41, 0.94) 100%);
-  border: 1px solid rgba(196, 181, 253, 0.14);
-  box-shadow: 0 18px 44px -20px rgba(4, 1, 12, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: linear-gradient(162deg, rgba(28, 16, 54, 0.92) 0%, rgba(18, 10, 36, 0.95) 100%);
+  border: 1px solid rgba(196, 181, 253, 0.13);
+  box-shadow: 0 18px 44px -22px rgba(4, 1, 12, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .rf-surface-soft {
-  background: rgba(244, 239, 255, 0.80);
-  border: 1px solid rgba(108, 43, 217, 0.10);
+  background: rgba(244, 239, 255, 0.84);
+  border: 1px solid rgba(108, 43, 217, 0.09);
 }
 
 .dark .rf-surface-soft {
-  background: rgba(41, 24, 76, 0.56);
+  background: rgba(38, 22, 72, 0.56);
   border: 1px solid rgba(196, 181, 253, 0.10);
+}
+
+/* بطاقات سينمائية بحركة سلسة بالمعالج الرسومي GPU */
+.rf-card-cinematic {
+  transition:
+    transform 240ms var(--rf-ease-out),
+    border-color 200ms ease,
+    box-shadow 260ms var(--rf-ease-out);
+  will-change: transform;
+}
+
+.rf-card-cinematic:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 22px 44px -20px color-mix(in srgb, var(--rf-primary) 42%, rgba(0, 0, 0, 0.65));
+}
+
+.rf-card-cinematic:active {
+  transform: scale(0.985);
 }
 
 /* زر الإجراء الرئيسي الديناميكي */
 .rf-btn-primary {
   background: linear-gradient(135deg, var(--rf-primary, #6C2BD9) 0%, var(--rf-secondary, #A855F7) 100%);
   color: #FFFFFF;
-  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--rf-primary) 70%, transparent);
-  transition: transform 160ms ease, filter 160ms ease, box-shadow 160ms ease;
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--rf-primary) 68%, transparent);
+  transition:
+    transform 160ms var(--rf-ease-out),
+    filter 160ms ease,
+    box-shadow 180ms ease;
 }
 
 .rf-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.07);
+  filter: brightness(1.08);
   box-shadow: 0 14px 28px -10px color-mix(in srgb, var(--rf-secondary) 75%, transparent);
 }
 
 .rf-btn-primary:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.96);
 }
 
 /* شعار العلامة التجارية */
@@ -138,7 +179,7 @@ html:not(.dark) .rf-logo-text {
 
 /* تفاعل الأيقونات */
 .rf-icon-glow {
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease;
+  transition: transform 180ms var(--rf-ease-out), filter 180ms ease;
 }
 
 button:hover .rf-icon-glow,
@@ -152,11 +193,11 @@ a:active .rf-icon-glow {
   transform: scale(0.94);
 }
 
-/* حركة دخول سريعة */
+/* حركات دخول سينمائية سلسة (compositor-only) */
 @keyframes rfFadeSlideIn {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -164,13 +205,78 @@ a:active .rf-icon-glow {
   }
 }
 
+@keyframes rfKenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.06) translate3d(-1%, -1%, 0);
+  }
+}
+
+@keyframes rfShimmerSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes rfTickerMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.rf-ticker-track {
+  display: inline-flex;
+  width: max-content;
+  animation: rfTickerMarquee var(--rf-ticker-speed, 24s) linear infinite;
+  will-change: transform;
+}
+
+.rf-ticker-track:hover {
+  animation-play-state: paused;
+}
+
+html[dir="rtl"] .rf-ticker-track {
+  animation-direction: reverse;
+}
+
 .rf-enter {
-  animation: rfFadeSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: rfFadeSlideIn 220ms var(--rf-ease-out) both;
+}
+
+.rf-ken-burns {
+  animation: rfKenBurns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.rf-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.rf-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(168, 85, 247, 0.14), transparent);
+  animation: rfShimmerSweep 1.35s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rf-enter {
+  .rf-enter,
+  .rf-ken-burns,
+  .rf-ticker-track,
+  .rf-shimmer::after {
     animation: none;
+  }
+  .rf-card-cinematic:hover {
+    transform: none;
   }
   * {
     transition-duration: 0.01ms !important;

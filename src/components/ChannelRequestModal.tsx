@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, logFirestoreError, OperationType } from '../lib/firebase';
 import { fetchKickChannel, sanitizeSlug } from '../lib/kickApi';
 import { Language } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
@@ -41,6 +41,15 @@ export const ChannelRequestModal: React.FC<ChannelRequestModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [verifiedInfo, setVerifiedInfo] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -141,20 +150,29 @@ export const ChannelRequestModal: React.FC<ChannelRequestModalProps> = ({
       setVerifiedInfo('');
       onClose();
     } catch (err) {
-      handleFirestoreError(
+      logFirestoreError(
         err,
         OperationType.CREATE,
         isAdmin ? `respect_streamers/${cleanSlug}` : 'channel_requests'
       );
-      setError(isAr ? 'تعذر حفظ الطلب حالياً.' : 'Failed to submit.');
+      setError(isAr ? 'تعذر حفظ الطلب حالياً — تحقق من الصلاحيات أو تفعيل البريد.' : 'Failed to submit — verify your email or permissions.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#090314]/80 rf-glass p-4">
-      <div className="w-full max-w-md rounded-3xl border border-purple-300/25 bg-white dark:bg-[#190935] text-purple-950 dark:text-white p-6 shadow-2xl shadow-purple-950/70 rf-enter space-y-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isAdmin ? 'Add Streamer' : 'Request Channel'}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#090314]/80 rf-glass p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-3xl border border-purple-300/25 bg-white dark:bg-[#190935] text-purple-950 dark:text-white p-6 shadow-2xl shadow-purple-950/70 rf-enter space-y-4"
+      >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <PlusIcon className="w-6 h-6 text-[#6C2BD9] dark:text-[#C084FC]" />

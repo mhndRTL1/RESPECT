@@ -1,9 +1,10 @@
 import React from 'react';
 import { User } from 'firebase/auth';
-import { Language, UserProfile, UserSettings } from '../types';
+import { Language, SiteConfig, UserProfile, UserSettings } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { playUISound } from '../lib/audio';
 import {
+  CaptionsIcon,
   CheckIcon,
   GlobeIcon,
   MoonIcon,
@@ -16,6 +17,7 @@ import {
 
 interface SettingsViewProps {
   settings: UserSettings;
+  siteConfig?: SiteConfig;
   user: User | null;
   profile: UserProfile | null;
   lang: Language;
@@ -27,6 +29,7 @@ interface SettingsViewProps {
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
+  siteConfig,
   user,
   profile,
   lang,
@@ -36,6 +39,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenProfile,
 }) => {
   const t = TRANSLATIONS[lang];
+  const adminLockedTranslationOff = siteConfig?.enableTranslation === false;
+  const adminLockedCaptionsOff = siteConfig?.enableCaptions === false;
+  const translationActive = !adminLockedTranslationOff && settings.translationEnabled === true;
+  const captionsActive = !adminLockedCaptionsOff && settings.captionsEnabled === true;
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto rf-enter">
@@ -131,6 +138,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               English LTR
             </button>
           </div>
+        </div>
+
+        <div className="h-px bg-purple-200/70 dark:bg-purple-300/15" />
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-sm font-bold">
+              <GlobeIcon className="w-5 h-5 text-purple-700 dark:text-purple-300 shrink-0" />
+              <span>{t.translationSetting}</span>
+            </div>
+            <p className="text-xs text-purple-700/75 dark:text-purple-200/75 mt-0.5">
+              {adminLockedTranslationOff ? t.adminTranslationLock : t.translationDesc}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={adminLockedTranslationOff}
+            onClick={() => onUpdateSettings({ translationEnabled: !translationActive })}
+            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold shrink-0 disabled:opacity-50 ${
+              translationActive ? 'rf-btn-primary' : 'rf-surface-soft'
+            }`}
+          >
+            {translationActive ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="h-px bg-purple-200/70 dark:bg-purple-300/15" />
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-sm font-bold">
+              <CaptionsIcon className="w-5 h-5 text-purple-700 dark:text-purple-300 shrink-0" />
+              <span>{t.captionsSetting}</span>
+            </div>
+            <p className="text-xs text-purple-700/75 dark:text-purple-200/75 mt-0.5">
+              {adminLockedCaptionsOff ? t.adminTranslationLock : t.captionsDesc}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={adminLockedCaptionsOff}
+            onClick={() => onUpdateSettings({ captionsEnabled: !captionsActive })}
+            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold shrink-0 disabled:opacity-50 ${
+              captionsActive ? 'rf-btn-primary' : 'rf-surface-soft'
+            }`}
+          >
+            {captionsActive ? 'ON' : 'OFF'}
+          </button>
         </div>
 
         <div className="h-px bg-purple-200/70 dark:bg-purple-300/15" />

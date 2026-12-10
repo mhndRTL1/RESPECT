@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { updateProfile, User } from 'firebase/auth';
 import { deleteField, doc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, logFirestoreError, OperationType } from '../lib/firebase';
 import {
   AvatarPreset,
   FavoriteStreamer,
@@ -210,7 +210,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }).catch(() => {});
       onNotify(t.profileTitle, t.profileSaved);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
+      logFirestoreError(err, OperationType.UPDATE, path);
+      setErrorMsg(
+        lang === 'ar'
+          ? 'تعذر حفظ بيانات الهوية — تحقق من الاتصال أو الصلاحيات.'
+          : 'Could not save identity details — check your connection or permissions.'
+      );
     } finally {
       setSavingIdentity(false);
     }
@@ -260,7 +265,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       await updateDoc(doc(db, 'users', user.uid), payload);
       onNotify(`@${cleanUsername}`, t.usernameSaved);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
+      logFirestoreError(err, OperationType.UPDATE, path);
+      setErrorMsg(
+        lang === 'ar'
+          ? 'تعذر تحديث اسم المستخدم — قد تكون تجاوزت الحد المسموح (مرتين كل 24 ساعة).'
+          : 'Could not update username — daily quota (2 updates / 24h) or permission restriction.'
+      );
     } finally {
       setSavingUsername(false);
     }

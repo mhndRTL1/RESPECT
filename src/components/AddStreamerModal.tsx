@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { fetchKickChannel } from '../lib/kickApi';
 import { KickStreamItem, Language } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
@@ -21,6 +21,15 @@ export const AddStreamerModal: React.FC<AddStreamerModalProps> = ({
   const [username, setUsername] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -51,8 +60,17 @@ export const AddStreamerModal: React.FC<AddStreamerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#12042B]/75 rf-glass p-4">
-      <div className="w-full max-w-md rounded-3xl border border-purple-300/25 bg-white dark:bg-[#230E48] text-purple-950 dark:text-white p-6 shadow-2xl shadow-purple-950/60 rf-enter space-y-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.usernamePromptTitle}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#12042B]/75 rf-glass p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-3xl border border-purple-300/25 bg-white dark:bg-[#230E48] text-purple-950 dark:text-white p-6 shadow-2xl shadow-purple-950/60 rf-enter space-y-4"
+      >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <PlusIcon className="w-6 h-6 text-purple-700 dark:text-purple-300" />

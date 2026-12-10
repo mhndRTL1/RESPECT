@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { fetchKickChannel } from '../lib/kickApi';
+import heroRoyalStageImg from '../assets/images/hero_royal_stage_1796593178939.jpg';
 import { KickReplayItem, KickStreamItem, Language, SiteConfig } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
+import { sanitizeMediaUrl } from './admin/adminShared';
 import {
   CameraIcon,
+  CaptionsIcon,
   ClockIcon,
   EyeIcon,
   FullscreenIcon,
@@ -28,6 +31,8 @@ interface SmartPlayerProps {
   lang: Language;
   defaultQuality: string;
   smartContinuityDefault: boolean;
+  captionsEnabled?: boolean;
+  onToggleCaptions?: (next: boolean) => void;
   siteConfig?: SiteConfig;
   mutedExternal?: boolean;
   compact?: boolean;
@@ -50,7 +55,7 @@ interface QualityLevelOption {
 type VideoVisualPreset = 'standard' | 'bright' | 'vivid' | 'night';
 type AudioEqPreset = 'normal' | 'voice' | 'bass' | 'boost150' | 'boost200';
 
-const STAGE_BACKDROP_URL = '/src/assets/images/hero_royal_stage_1796593178939.jpg';
+const STAGE_BACKDROP_URL = heroRoyalStageImg;
 const PLAYBACK_RATES = [0.5, 1, 1.25, 1.5, 2] as const;
 
 function formatMediaTime(totalSec: number): string {
@@ -84,6 +89,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   lang,
   defaultQuality,
   smartContinuityDefault,
+  captionsEnabled,
+  onToggleCaptions,
   siteConfig,
   mutedExternal = false,
   compact = false,
@@ -104,6 +111,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const reconnectCountRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
+  const uiTimersRef = useRef<Set<number>>(new Set());
   const lastTapRef = useRef<{ time: number; side: 'left' | 'center' | 'right' }>({
     time: 0,
     side: 'center',
@@ -111,6 +119,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const activeSlugRef = useRef<string>(channel.slug);
   const defaultQualityRef = useRef(defaultQuality || siteConfig?.playerDefaultQuality || 'Auto');
   defaultQualityRef.current = defaultQuality || siteConfig?.playerDefaultQuality || 'Auto';
+  const langRef = useRef(lang);
+  langRef.current = lang;
 
   // Web Audio API للتحكم بالمضخم والـ EQ عند طلب المستخدم
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -195,15 +205,60 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const [isVodDuration, setIsVodDuration] = useState(false);
   const [sleepMinutes, setSleepMinutes] = useState<number>(0);
   const [bookmarkSavedFlash, setBookmarkSavedFlash] = useState(false);
+  const [localCaptions, setLocalCaptions] = useState(Boolean(captionsEnabled));
+
+  useEffect(() => {
+    if (captionsEnabled !== undefined) {
+      setLocalCaptions(captionsEnabled);
+    }
+  }, [captionsEnabled]);
+
+  const scheduleUiTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      uiTimersRef.current.delete(id);
+      fn();
+    }, ms);
+    uiTimersRef.current.add(id);
+    return id;
+  }, []);
+
+  useEffect(() => {
+    const timers = uiTimersRef.current;
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+      audioSourceRef.current = null;
+      gainNodeRef.current = null;
+      filterNodeRef.current = null;
+    };
+  }, []);
 
   const allowDvr = siteConfig?.enableDvrSeek !== false;
   const allowSpeed = siteConfig?.enablePlaybackSpeed !== false;
   const allowAudioBoost = siteConfig?.enableAudioBoost !== false;
   const allowSnapshot = siteConfig?.enableFrameSnapshot !== false;
   const allowSleep = siteConfig?.enableSleepTimer !== false;
+  const allowCaptionsPolicy = siteConfig?.enableCaptions !== false;
+  const effectiveCaptions =
+    allowCaptionsPolicy && (captionsEnabled !== undefined ? captionsEnabled : localCaptions);
+  const captionsRef = useRef(effectiveCaptions);
+  captionsRef.current = effectiveCaptions;
+  const playbackRateRef = useRef(playbackRate);
+  playbackRateRef.current = playbackRate;
   const showViewers = siteConfig?.showViewerCounts !== false;
   const showTelemetry = siteConfig?.showStreamTelemetry !== false;
   const maxReconnects = Math.max(1, Math.min(20, siteConfig?.autoReconnectLimit ?? 6));
+
+  const handleToggleCaptions = useCallback(() => {
+    if (!allowCaptionsPolicy) return;
+    const next = !effectiveCaptions;
+    setLocalCaptions(next);
+    onToggleCaptions?.(next);
+  }, [allowCaptionsPolicy, effectiveCaptions, onToggleCaptions]);
 
   const isReplayMode = Boolean(activeReplay?.playbackUrl);
   const effectivePlaybackUrl = activeReplay?.playbackUrl || overrideHlsUrl || pinnedStreamUrl;
@@ -452,13 +507,15 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     }
   }, [channel.slug, pinnedStreamUrl, overrideHlsUrl, activeReplay]);
 
-  // مزامنة هادئة لعدد المشاهدين كل 90 ثانية
+  // مزامنة هادئة لعدد المشاهدين كل 90 ثانية (تخضع للتحكم بالسكربتات)
+  const syncEnabled = siteConfig?.scriptKickStatusSync !== false;
   useEffect(() => {
+    if (!syncEnabled) return;
     const interval = setInterval(() => {
       refreshFnRef.current(false);
     }, 90_000);
     return () => clearInterval(interval);
-  }, [channel.slug]);
+  }, [channel.slug, syncEnabled]);
 
   useEffect(() => {
     if (compact || !onTrackWatchMinute || !effectivePlaybackUrl || !isPlaying) return;
@@ -559,7 +616,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         setProxyError(null);
         setStreamError(null);
         setActiveQuality('MP4');
-        video.playbackRate = playbackRate;
+        video.playbackRate = playbackRateRef.current;
         video.play().catch(() => {
           video.muted = true;
           setIsMuted(true);
@@ -572,7 +629,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           return;
         }
         setLoadingStream(false);
-        setStreamError(lang === 'ar' ? 'تعذر تشغيل المقطع المسجل.' : 'Unable to play recorded clip.');
+        setStreamError(langRef.current === 'ar' ? 'تعذر تشغيل المقطع المسجل.' : 'Unable to play recorded clip.');
       };
       video.addEventListener('loadedmetadata', onMp4Loaded);
       video.addEventListener('error', onMp4Error);
@@ -582,15 +639,18 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       };
     }
 
+    const lowLatency = Boolean(siteConfig?.scriptHlsLowLatency);
+    const maxBufferSec = Math.min(90, Math.max(15, Number(siteConfig?.hlsMaxBufferSec ?? 45)));
+
     if (Hls.isSupported()) {
       const hls = new Hls({
         enableWorker: true,
-        lowLatencyMode: false,
-        maxBufferLength: 45,
-        maxMaxBufferLength: 90,
+        lowLatencyMode: lowLatency,
+        maxBufferLength: maxBufferSec,
+        maxMaxBufferLength: Math.max(maxBufferSec * 2, 60),
         backBufferLength: isReplayMode ? 90 : 60,
-        liveSyncDurationCount: 4,
-        liveMaxLatencyDurationCount: 16,
+        liveSyncDurationCount: lowLatency ? 2 : 4,
+        liveMaxLatencyDurationCount: lowLatency ? 8 : 16,
         maxBufferHole: 0.5,
         nudgeOffset: 0.2,
         nudgeMaxRetry: 10,
@@ -607,6 +667,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         },
       });
 
+      hls.subtitleDisplay = captionsRef.current;
+      if (!captionsRef.current) {
+        hls.subtitleTrack = -1;
+      }
       hls.loadSource(targetStreamUrl);
       hls.attachMedia(video);
 
@@ -635,7 +699,11 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             setActiveQuality(match.label);
           }
         }
-        video.playbackRate = playbackRate;
+        if (!captionsRef.current) {
+          hls.subtitleDisplay = false;
+          hls.subtitleTrack = -1;
+        }
+        video.playbackRate = playbackRateRef.current;
         video.play().catch(() => {
           video.muted = true;
           setIsMuted(true);
@@ -693,7 +761,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           setReconnectingAttempt(0);
           setLoadingStream(false);
           setStreamError(
-            lang === 'ar'
+            langRef.current === 'ar'
               ? 'انقطع البث بسبب تقلب الاتصال — اضغط لإعادة الاتصال.'
               : 'Stream connection lost — tap to reconnect.'
           );
@@ -701,7 +769,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         }
 
         setLoadingStream(false);
-        setStreamError(lang === 'ar' ? 'حدث خطأ في فك تشفير البث.' : 'Stream playback error.');
+        setStreamError(langRef.current === 'ar' ? 'حدث خطأ في فك تشفير البث.' : 'Stream playback error.');
       });
 
       hlsRef.current = hls;
@@ -718,7 +786,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       const onLoaded = () => {
         setLoadingStream(false);
         setProxyError(null);
-        video.playbackRate = playbackRate;
+        video.playbackRate = playbackRateRef.current;
         video.play().catch(() => {
           video.muted = true;
           setIsMuted(true);
@@ -731,7 +799,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           return;
         }
         setLoadingStream(false);
-        setStreamError(lang === 'ar' ? 'تعذر تشغيل تدفق HLS.' : 'Unable to play HLS stream.');
+        setStreamError(langRef.current === 'ar' ? 'تعذر تشغيل تدفق HLS.' : 'Unable to play HLS stream.');
       };
       video.addEventListener('loadedmetadata', onLoaded);
       video.addEventListener('error', onError);
@@ -741,10 +809,36 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       };
     } else {
       setLoadingStream(false);
-      setStreamError(lang === 'ar' ? 'المتصفح لا يدعم تشغيل HLS.' : 'HLS playback is not supported in this browser.');
+      setStreamError(langRef.current === 'ar' ? 'المتصفح لا يدعم تشغيل HLS.' : 'HLS playback is not supported in this browser.');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectivePlaybackUrl, useHlsProxyFallback, maxReconnects]);
+  }, [effectivePlaybackUrl, useHlsProxyFallback, maxReconnects, siteConfig?.scriptHlsLowLatency, siteConfig?.hlsMaxBufferSec]);
+
+  // فرض تشغيل/إغلاق مسارات الترجمة المدمجة (Closed Captions / TextTracks)
+  useEffect(() => {
+    const video = videoRef.current;
+    if (hlsRef.current) {
+      hlsRef.current.subtitleDisplay = effectiveCaptions;
+      if (!effectiveCaptions) {
+        hlsRef.current.subtitleTrack = -1;
+      }
+    }
+    if (!video || !video.textTracks) return;
+    const syncTracks = () => {
+      for (let i = 0; i < video.textTracks.length; i += 1) {
+        const track = video.textTracks[i];
+        if (track) {
+          track.mode = effectiveCaptions ? 'showing' : 'disabled';
+        }
+      }
+    };
+    syncTracks();
+    const onAddTrack = () => syncTracks();
+    video.textTracks.addEventListener?.('addtrack', onAddTrack);
+    return () => {
+      video.textTracks.removeEventListener?.('addtrack', onAddTrack);
+    };
+  }, [effectiveCaptions, effectivePlaybackUrl]);
 
   // مراقبة صحة المخزن المؤقت والاستمرارية الذكية
   useEffect(() => {
@@ -824,9 +918,9 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       if (!video || !effectivePlaybackUrl) return;
       handleSeekTo(video.currentTime + deltaSeconds);
       setTapSkipFeedback(deltaSeconds < 0 ? 'back' : 'fwd');
-      window.setTimeout(() => setTapSkipFeedback(null), 650);
+      scheduleUiTimeout(() => setTapSkipFeedback(null), 650);
     },
-    [effectivePlaybackUrl, handleSeekTo]
+    [effectivePlaybackUrl, handleSeekTo, scheduleUiTimeout]
   );
 
   const handleJumpToLive = useCallback(() => {
@@ -909,16 +1003,16 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           ? 'صورة داخل صورة غير مدعومة في هذا المتصفح'
           : 'Picture-in-Picture is not supported in this browser'
       );
-      window.setTimeout(() => setSnapshotNotice(null), 2400);
+      scheduleUiTimeout(() => setSnapshotNotice(null), 2400);
     } catch {
       setSnapshotNotice(
         lang === 'ar'
           ? 'تأكد من تشغيل البث أولاً أو تفعيل صلاحية النافذة العائمة'
           : 'Start playback first or allow Picture-in-Picture'
       );
-      window.setTimeout(() => setSnapshotNotice(null), 2400);
+      scheduleUiTimeout(() => setSnapshotNotice(null), 2400);
     }
-  }, [effectivePlaybackUrl, lang]);
+  }, [effectivePlaybackUrl, lang, scheduleUiTimeout]);
 
   // تكامل MediaSession للتحكم من نافذة PiP وشاشة القفل وإبقاء جلسة الصوت نشطة
   useEffect(() => {
@@ -1128,7 +1222,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     };
   }, [effectivePlaybackUrl, clearResumeRetryTimers]);
 
-  // التقاط لقطة شاشة لإطار البث الحالي كصورة PNG
+  // التقاط لقطة شاشة لإطار البث الحالي كصورة PNG بدون حظر الذاكرة
   const handleSnapshotFrame = useCallback(() => {
     const video = videoRef.current;
     if (!video || video.videoWidth === 0 || video.videoHeight === 0) return;
@@ -1139,13 +1233,26 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/png');
-      const link = document.createElement('a');
-      link.download = `respect-fans-${channel.slug}-${Date.now()}.png`;
-      link.href = dataUrl;
-      link.click();
-      setSnapshotNotice(lang === 'ar' ? 'تم حفظ لقطة الإطار' : 'Frame captured');
-      window.setTimeout(() => setSnapshotNotice(null), 2000);
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          if (!useHlsProxyFallback) {
+            setUseHlsProxyFallback(true);
+          }
+          setSnapshotNotice(
+            lang === 'ar' ? 'جرّب بعد تفعيل البروكسي' : 'Retrying via safe proxy...'
+          );
+          scheduleUiTimeout(() => setSnapshotNotice(null), 2200);
+          return;
+        }
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.download = `respect-fans-${channel.slug}-${Date.now()}.png`;
+        link.href = objectUrl;
+        link.click();
+        scheduleUiTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        setSnapshotNotice(lang === 'ar' ? 'تم حفظ لقطة الإطار' : 'Frame captured');
+        scheduleUiTimeout(() => setSnapshotNotice(null), 2000);
+      }, 'image/png');
     } catch {
       if (!useHlsProxyFallback) {
         setUseHlsProxyFallback(true);
@@ -1153,12 +1260,13 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       setSnapshotNotice(
         lang === 'ar' ? 'جرّب بعد تفعيل البروكسي' : 'Retrying via safe proxy...'
       );
-      window.setTimeout(() => setSnapshotNotice(null), 2200);
+      scheduleUiTimeout(() => setSnapshotNotice(null), 2200);
     }
-  }, [channel.slug, lang, useHlsProxyFallback]);
+  }, [channel.slug, lang, useHlsProxyFallback, scheduleUiTimeout]);
 
+  const hotkeysEnabled = siteConfig?.scriptHotkeys !== false;
   useEffect(() => {
-    if (compact) return;
+    if (compact || !hotkeysEnabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -1194,7 +1302,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [compact, allowDvr, handleSkip, onToggleTheater, onUserUnmute, toggleFullscreen, togglePiP, setUserPlaying]);
+  }, [compact, hotkeysEnabled, allowDvr, handleSkip, onToggleTheater, onUserUnmute, toggleFullscreen, togglePiP, setUserPlaying]);
 
   // معالجة اللمس والنقر بدقة بدون أي تعارض بين touchstart و click
   const handleStageTap = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1331,9 +1439,15 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           ? 'brightness-90 contrast-95'
           : 'brightness-100 contrast-100';
 
+  const customStageBg = sanitizeMediaUrl(siteConfig?.playerStageBgUrl);
   const coverImage =
     activeReplay?.thumbnailUrl ||
+    customStageBg ||
     (channel.thumbnailUrl && !thumbBroken ? channel.thumbnailUrl : STAGE_BACKDROP_URL);
+  const stageBgPosX = Math.min(100, Math.max(0, Number(siteConfig?.playerStagePosX ?? 50)));
+  const stageBgPosY = Math.min(100, Math.max(0, Number(siteConfig?.playerStagePosY ?? 50)));
+  const stageBgOpacity = Math.min(100, Math.max(10, Number(siteConfig?.playerStageOpacity ?? 35))) / 100;
+  const watermarkText = (siteConfig?.siteWatermarkText || '').trim();
   const hasSeekRange = seekEnd > seekStart + 1;
   const behindLiveSec = Math.max(0, seekEnd - currentTime);
   const isBehindLive = !isReplayMode && !isVodDuration && behindLiveSec > 8;
@@ -1506,13 +1620,32 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             </button>
           )}
 
+          {!compact && allowCaptionsPolicy && (
+            <button
+              type="button"
+              onClick={handleToggleCaptions}
+              title={effectiveCaptions ? `${t.captionsLabel}: ON` : `${t.captionsLabel}: OFF`}
+              aria-label={t.captionsLabel}
+              className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                effectiveCaptions
+                  ? 'rf-btn-primary'
+                  : insideFullscreen
+                    ? 'bg-white/10 hover:bg-white/20 text-white'
+                    : 'rf-surface-soft hover:border-purple-400/50'
+              }`}
+            >
+              <CaptionsIcon className="w-4 h-4" />
+              <span className="hidden md:inline">{effectiveCaptions ? 'CC ON' : 'CC OFF'}</span>
+            </button>
+          )}
+
           {!compact && onSaveBookmark && (
             <button
               type="button"
               onClick={() => {
                 onSaveBookmark(currentTime, effectivePlaybackUrl);
                 setBookmarkSavedFlash(true);
-                window.setTimeout(() => setBookmarkSavedFlash(false), 1200);
+                scheduleUiTimeout(() => setBookmarkSavedFlash(false), 1200);
               }}
               title={t.saveMoment}
               className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
@@ -1861,15 +1994,27 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       >
         <video
           ref={videoRef}
+          crossOrigin={useHlsProxyFallback ? 'anonymous' : undefined}
           playsInline
           autoPlay
           muted={isMuted}
+          onContextMenu={(e) => {
+            if (siteConfig?.scriptRightClickGuard) {
+              e.preventDefault();
+            }
+          }}
           disableRemotePlayback={false}
           {...({ 'x-webkit-airplay': 'allow' } as Record<string, string>)}
           className={`w-full h-full bg-black block transition-[filter] duration-200 ${visualFilterClass} ${
             aspectMode === 'cover' ? 'object-cover' : 'object-contain'
           }`}
         />
+
+        {watermarkText && !compact && effectivePlaybackUrl && (
+          <div className="absolute top-3 end-3 z-10 pointer-events-none px-2.5 py-1 rounded-lg bg-black/45 border border-white/10 text-[10px] font-bold text-white/75 tracking-wide">
+            {watermarkText}
+          </div>
+        )}
 
         {/* وميض تقديم/ترجيع بالنقر المزدوج */}
         {tapSkipFeedback && (
@@ -1901,7 +2046,11 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
               referrerPolicy="no-referrer"
               decoding="async"
               onError={() => setThumbBroken(true)}
-              className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
+              style={{
+                objectPosition: `${stageBgPosX}% ${stageBgPosY}%`,
+                opacity: stageBgOpacity,
+              }}
+              className="absolute inset-0 w-full h-full object-cover pointer-events-none"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#0D071A] via-[#1C0D38]/80 to-[#0D071A]/50" />
 

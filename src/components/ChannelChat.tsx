@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   deleteDoc,
@@ -12,7 +12,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, logFirestoreError, OperationType } from '../lib/firebase';
 import { ChannelPin, ChatMessage, KickStreamItem, Language, SiteConfig } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { ArrowDownIcon, ChatIcon, LockIcon, SendIcon, TrashIcon } from './icons/CustomIcons';
@@ -128,10 +128,17 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
         });
         setMessages(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, path)
+      (err) => {
+        logFirestoreError(err, OperationType.LIST, path);
+        setChatNotice(
+          lang === 'ar'
+            ? 'تعذر مزامنة رسائل الدردشة مؤقتاً.'
+            : 'Unable to sync community chat right now.'
+        );
+      }
     );
     return unsub;
-  }, [authReady, user, chatEnabled, channel.slug]);
+  }, [authReady, user, chatEnabled, channel.slug, lang]);
 
   useEffect(() => {
     if (!user || !channel.chatroomId || !chatEnabled || !allowKickWs) {
@@ -141,52 +148,75 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
     }
 
     let ws: WebSocket | null = null;
-    try {
-      ws = new WebSocket(
-        'wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=7.6.0&flash=false'
-      );
-      ws.onopen = () => {
-        setKickWsConnected(true);
-        ws?.send(
-          JSON.stringify({
-            event: 'pusher:subscribe',
-            data: { auth: '', channel: `chatrooms.${channel.chatroomId}.v2` },
-          })
+    let closedByEffect = false;
+    let reconnectTimer: number | null = null;
+    let attempt = 0;
+
+    const connect = () => {
+      if (closedByEffect) return;
+      try {
+        ws = new WebSocket(
+          'wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=7.6.0&flash=false'
         );
-      };
-      ws.onclose = () => setKickWsConnected(false);
-      ws.onerror = () => setKickWsConnected(false);
-      ws.onmessage = (evt) => {
-        try {
-          const frame = JSON.parse(evt.data);
-          if (frame.event === 'App\\Events\\ChatMessageEvent' && typeof frame.data === 'string') {
-            const payload = JSON.parse(frame.data);
-            const sender = payload?.sender?.username || 'KickUser';
-            const content = payload?.content || '';
-            if (content) {
-              setKickMessages((prev) => [
-                ...prev.slice(-35),
-                {
-                  id: `kick_${payload.id || Date.now()}`,
-                  channelSlug: channel.slug,
-                  authorUid: 'kick',
-                  authorName: String(sender),
-                  text: String(content).slice(0, 300),
-                  isAdminBadge: false,
-                  createdAt: new Date().toISOString(),
-                  source: 'kick-ws',
-                },
-              ]);
-            }
+        ws.onopen = () => {
+          attempt = 0;
+          setKickWsConnected(true);
+          ws?.send(
+            JSON.stringify({
+              event: 'pusher:subscribe',
+              data: { auth: '', channel: `chatrooms.${channel.chatroomId}.v2` },
+            })
+          );
+        };
+        ws.onclose = () => {
+          setKickWsConnected(false);
+          if (!closedByEffect && attempt < 5) {
+            attempt += 1;
+            const delayMs = Math.min(16000, 1000 * 2 ** (attempt - 1));
+            reconnectTimer = window.setTimeout(connect, delayMs);
           }
-        } catch {
-          // تجاهل
-        }
-      };
-    } catch {
-      setKickWsConnected(false);
-    }
+        };
+        ws.onerror = () => {
+          setKickWsConnected(false);
+        };
+        ws.onmessage = (evt) => {
+          try {
+            const frame = JSON.parse(evt.data);
+            if (frame.event === 'App\\Events\\ChatMessageEvent' && typeof frame.data === 'string') {
+              const payload = JSON.parse(frame.data);
+              const sender = payload?.sender?.username || 'KickUser';
+              const content = payload?.content || '';
+              if (content) {
+                setKickMessages((prev) => [
+                  ...prev.slice(-35),
+                  {
+                    id: `kick_${payload.id || Date.now()}`,
+                    channelSlug: channel.slug,
+                    authorUid: 'kick',
+                    authorName: String(sender),
+                    text: String(content).slice(0, 300),
+                    isAdminBadge: false,
+                    createdAt: new Date().toISOString(),
+                    source: 'kick-ws',
+                  },
+                ]);
+              }
+            }
+          } catch {
+            // تجاهل
+          }
+        };
+      } catch {
+        setKickWsConnected(false);
+      }
+    };
+
+    connect();
     return () => {
+      closedByEffect = true;
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+      }
       setKickWsConnected(false);
       ws?.close();
     };
@@ -258,7 +288,12 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
         setSlowCooldown(slowModeSec);
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `${path}/${msgId}`);
+      logFirestoreError(err, OperationType.CREATE, `${path}/${msgId}`);
+      setChatNotice(
+        lang === 'ar'
+          ? 'تعذر إرسال الرسالة حالياً — تحقق من الاتصال أو الصلاحيات.'
+          : 'Failed to send message — check connection or permissions.'
+      );
     } finally {
       setSending(false);
     }
@@ -270,13 +305,20 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
     try {
       await deleteDoc(doc(db, path));
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, path);
+      logFirestoreError(err, OperationType.DELETE, path);
+      setChatNotice(
+        lang === 'ar' ? 'تعذر حذف الرسالة.' : 'Failed to delete message.'
+      );
     }
   };
 
-  const combined = [...kickMessages, ...messages]
-    .filter((m) => sourceFilter === 'all' || m.source === sourceFilter)
-    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  const combined = useMemo(
+    () =>
+      [...kickMessages, ...messages]
+        .filter((m) => sourceFilter === 'all' || m.source === sourceFilter)
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
+    [kickMessages, messages, sourceFilter]
+  );
 
   return (
     <aside className="rf-surface rf-glass rounded-3xl flex flex-col h-[480px] lg:h-[610px] overflow-hidden relative">

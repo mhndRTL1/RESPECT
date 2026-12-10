@@ -77,6 +77,8 @@
         "defaultQuality": { "type": "string", "maxLength": 20 },
         "smartContinuity": { "type": "boolean" },
         "pushNotifications": { "type": "boolean" },
+        "translationEnabled": { "type": "boolean" },
+        "captionsEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "language", "theme", "fontSize", "soundEnabled", "soundVolume", "defaultQuality", "smartContinuity", "pushNotifications", "updatedAt"]
@@ -110,10 +112,30 @@
     },
     "SiteConfig": {
       "title": "SiteConfig",
-      "description": "Global platform configuration controlled completely by founder and admins.",
+      "description": "Core global platform configuration controlled by founder and admins (site_config/global).",
       "type": "object",
       "properties": {
         "siteName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "announcementAr": { "type": "string", "maxLength": 240 },
+        "announcementEn": { "type": "string", "maxLength": 240 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "enableChat": { "type": "boolean" },
+        "enableMultiView": { "type": "boolean" },
+        "enableStats": { "type": "boolean" },
+        "enableReplays": { "type": "boolean" },
+        "enablePolls": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessageAr": { "type": "string", "maxLength": 300 },
+        "maintenanceMessageEn": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "announcementAr", "announcementEn", "accentColor", "enableChat", "enableMultiView", "enableStats", "enableReplays", "enablePolls", "maintenanceMode", "maintenanceMessageAr", "maintenanceMessageEn", "updatedAt"]
+    },
+    "SiteBrandingConfig": {
+      "title": "SiteBrandingConfig",
+      "description": "Hero spotlight, tagline, footer, and announcement banner metadata (site_config/branding).",
+      "type": "object",
+      "properties": {
         "taglineAr": { "type": "string", "maxLength": 140 },
         "taglineEn": { "type": "string", "maxLength": 140 },
         "heroBadgeAr": { "type": "string", "maxLength": 80 },
@@ -123,11 +145,17 @@
         "heroChannelSlug": { "type": "string", "maxLength": 64 },
         "footerTextAr": { "type": "string", "maxLength": 180 },
         "footerTextEn": { "type": "string", "maxLength": 180 },
-        "announcementAr": { "type": "string", "maxLength": 240 },
-        "announcementEn": { "type": "string", "maxLength": 240 },
         "announcementType": { "type": "string", "enum": ["royal", "warning", "gold"] },
         "announcementLink": { "type": "string", "maxLength": 300 },
-        "accentColor": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taglineAr", "taglineEn", "heroBadgeAr", "heroBadgeEn", "heroTitleAr", "heroTitleEn", "heroChannelSlug", "footerTextAr", "footerTextEn", "announcementType", "announcementLink", "updatedAt"]
+    },
+    "SiteAppearanceConfig": {
+      "title": "SiteAppearanceConfig",
+      "description": "Theme, layout density, grid columns, and visual effects (site_config/appearance).",
+      "type": "object",
+      "properties": {
         "secondaryColor": { "type": "string", "maxLength": 20 },
         "defaultTheme": { "type": "string", "enum": ["dark", "light", "auto"] },
         "defaultLanguage": { "type": "string", "enum": ["ar", "en"] },
@@ -136,19 +164,24 @@
         "defaultHomeSort": { "type": "string", "enum": ["viewers", "recent"] },
         "enableGlass": { "type": "boolean" },
         "enableAnimations": { "type": "boolean" },
-        "enableChat": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["secondaryColor", "defaultTheme", "defaultLanguage", "cardDensity", "streamsPerRow", "defaultHomeSort", "enableGlass", "enableAnimations", "updatedAt"]
+    },
+    "SiteModulesConfig": {
+      "title": "SiteModulesConfig",
+      "description": "Feature toggles and guest access permissions (site_config/modules).",
+      "type": "object",
+      "properties": {
         "enableKickWsChat": { "type": "boolean" },
-        "enableMultiView": { "type": "boolean" },
         "maxMultiViewSlots": { "type": "number" },
-        "enableStats": { "type": "boolean" },
-        "enableReplays": { "type": "boolean" },
-        "enablePolls": { "type": "boolean" },
         "enableAiMood": { "type": "boolean" },
         "enableSearch": { "type": "boolean" },
         "enableManualAdd": { "type": "boolean" },
         "enableNotifications": { "type": "boolean" },
         "enableFavorites": { "type": "boolean" },
         "enableAboutPage": { "type": "boolean" },
+        "enableTranslation": { "type": "boolean" },
         "showHeroSpotlight": { "type": "boolean" },
         "showTrendingRow": { "type": "boolean" },
         "showCategoriesBar": { "type": "boolean" },
@@ -157,6 +190,15 @@
         "showViewerCounts": { "type": "boolean" },
         "allowRegistration": { "type": "boolean" },
         "guestCanWatch": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enableKickWsChat", "maxMultiViewSlots", "enableAiMood", "enableSearch", "enableManualAdd", "enableNotifications", "enableFavorites", "enableAboutPage", "enableTranslation", "showHeroSpotlight", "showTrendingRow", "showCategoriesBar", "showFeaturedRow", "showContinueWatching", "showViewerCounts", "allowRegistration", "guestCanWatch", "updatedAt"]
+    },
+    "SitePlayerConfig": {
+      "title": "SitePlayerConfig",
+      "description": "Smart player policies and moderation lists (site_config/player).",
+      "type": "object",
+      "properties": {
         "playerDefaultQuality": { "type": "string", "maxLength": 20 },
         "playerDefaultAspect": { "type": "string", "enum": ["contain", "cover"] },
         "enableDvrSeek": { "type": "boolean" },
@@ -165,6 +207,7 @@
         "enableFrameSnapshot": { "type": "boolean" },
         "enableSleepTimer": { "type": "boolean" },
         "enableMiniPlayer": { "type": "boolean" },
+        "enableCaptions": { "type": "boolean" },
         "showStreamTelemetry": { "type": "boolean" },
         "autoReconnectLimit": { "type": "number" },
         "chatSlowModeSec": { "type": "number" },
@@ -173,12 +216,159 @@
         "blockedWords": { "type": "array" },
         "hiddenCategories": { "type": "array" },
         "blockedChannels": { "type": "array" },
-        "maintenanceMode": { "type": "boolean" },
-        "maintenanceMessageAr": { "type": "string", "maxLength": 300 },
-        "maintenanceMessageEn": { "type": "string", "maxLength": 300 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["siteName", "announcementAr", "announcementEn", "accentColor", "enableChat", "enableMultiView", "enableStats", "updatedAt"]
+      "required": ["playerDefaultQuality", "playerDefaultAspect", "enableDvrSeek", "enablePlaybackSpeed", "enableAudioBoost", "enableFrameSnapshot", "enableSleepTimer", "enableMiniPlayer", "enableCaptions", "showStreamTelemetry", "autoReconnectLimit", "chatSlowModeSec", "chatMaxLength", "linksAllowedInChat", "blockedWords", "hiddenCategories", "blockedChannels", "updatedAt"]
+    },
+    "SiteMediaBrandConfig": {
+      "title": "SiteMediaBrandConfig",
+      "description": "Custom brand logo and hero spotlight backdrop image configuration (site_config/media_brand).",
+      "type": "object",
+      "properties": {
+        "logoImageUrl": { "type": "string", "maxLength": 55000 },
+        "logoFit": { "type": "string", "enum": ["contain", "cover"] },
+        "logoScale": { "type": "number" },
+        "logoRadius": { "type": "number" },
+        "heroBgUrl": { "type": "string", "maxLength": 55000 },
+        "heroBgMode": { "type": "string", "enum": ["fallback", "override"] },
+        "heroBgFit": { "type": "string", "enum": ["cover", "contain"] },
+        "heroBgPosX": { "type": "number" },
+        "heroBgPosY": { "type": "number" },
+        "heroBgScale": { "type": "number" },
+        "heroBgOpacity": { "type": "number" },
+        "heroBgBlur": { "type": "number" },
+        "heroBgBrightness": { "type": "number" },
+        "heroKenBurns": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logoImageUrl", "logoFit", "logoScale", "logoRadius", "heroBgUrl", "heroBgMode", "heroBgFit", "heroBgPosX", "heroBgPosY", "heroBgScale", "heroBgOpacity", "heroBgBlur", "heroBgBrightness", "heroKenBurns", "updatedAt"]
+    },
+    "SiteMediaStageConfig": {
+      "title": "SiteMediaStageConfig",
+      "description": "Global site wallpaper, player offline stage backdrop, and stream card thumbnail/watermark styling (site_config/media_stage).",
+      "type": "object",
+      "properties": {
+        "pageBgUrl": { "type": "string", "maxLength": 55000 },
+        "pageBgPosX": { "type": "number" },
+        "pageBgPosY": { "type": "number" },
+        "pageBgOpacity": { "type": "number" },
+        "pageBgBlur": { "type": "number" },
+        "pageBgFixed": { "type": "boolean" },
+        "playerStageBgUrl": { "type": "string", "maxLength": 55000 },
+        "playerStagePosX": { "type": "number" },
+        "playerStagePosY": { "type": "number" },
+        "playerStageOpacity": { "type": "number" },
+        "cardThumbAspect": { "type": "string", "enum": ["16/9", "4/3", "21/9"] },
+        "cardThumbFit": { "type": "string", "enum": ["cover", "contain"] },
+        "cardThumbPosX": { "type": "number" },
+        "cardThumbPosY": { "type": "number" },
+        "cardThumbBrightness": { "type": "number" },
+        "cardWatermarkUrl": { "type": "string", "maxLength": 55000 },
+        "cardWatermarkCorner": { "type": "string", "enum": ["top-start", "top-end", "bottom-start", "bottom-end"] },
+        "cardWatermarkSize": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pageBgUrl", "pageBgPosX", "pageBgPosY", "pageBgOpacity", "pageBgBlur", "pageBgFixed", "playerStageBgUrl", "playerStagePosX", "playerStagePosY", "playerStageOpacity", "cardThumbAspect", "cardThumbFit", "cardThumbPosX", "cardThumbPosY", "cardThumbBrightness", "cardWatermarkUrl", "cardWatermarkCorner", "cardWatermarkSize", "updatedAt"]
+    },
+    "SiteMediaSlot1Config": {
+      "title": "SiteMediaSlot1Config",
+      "description": "Free-placement custom image slot 1 (site_config/media_slot1).",
+      "type": "object",
+      "properties": {
+        "customImg1Url": { "type": "string", "maxLength": 55000 },
+        "customImg1Placement": { "type": "string", "maxLength": 32 },
+        "customImg1Link": { "type": "string", "maxLength": 300 },
+        "customImg1Width": { "type": "number" },
+        "customImg1Height": { "type": "number" },
+        "customImg1Align": { "type": "string", "enum": ["start", "center", "end"] },
+        "customImg1PosX": { "type": "number" },
+        "customImg1PosY": { "type": "number" },
+        "customImg1OffsetX": { "type": "number" },
+        "customImg1OffsetY": { "type": "number" },
+        "customImg1Radius": { "type": "number" },
+        "customImg1Opacity": { "type": "number" },
+        "customImg1Fit": { "type": "string", "enum": ["cover", "contain"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customImg1Url", "customImg1Placement", "customImg1Link", "customImg1Width", "customImg1Height", "customImg1Align", "customImg1PosX", "customImg1PosY", "customImg1OffsetX", "customImg1OffsetY", "customImg1Radius", "customImg1Opacity", "customImg1Fit", "updatedAt"]
+    },
+    "SiteMediaSlot2Config": {
+      "title": "SiteMediaSlot2Config",
+      "description": "Free-placement custom image slot 2 (site_config/media_slot2).",
+      "type": "object",
+      "properties": {
+        "customImg2Url": { "type": "string", "maxLength": 55000 },
+        "customImg2Placement": { "type": "string", "maxLength": 32 },
+        "customImg2Link": { "type": "string", "maxLength": 300 },
+        "customImg2Width": { "type": "number" },
+        "customImg2Height": { "type": "number" },
+        "customImg2Align": { "type": "string", "enum": ["start", "center", "end"] },
+        "customImg2PosX": { "type": "number" },
+        "customImg2PosY": { "type": "number" },
+        "customImg2OffsetX": { "type": "number" },
+        "customImg2OffsetY": { "type": "number" },
+        "customImg2Radius": { "type": "number" },
+        "customImg2Opacity": { "type": "number" },
+        "customImg2Fit": { "type": "string", "enum": ["cover", "contain"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customImg2Url", "customImg2Placement", "customImg2Link", "customImg2Width", "customImg2Height", "customImg2Align", "customImg2PosX", "customImg2PosY", "customImg2OffsetX", "customImg2OffsetY", "customImg2Radius", "customImg2Opacity", "customImg2Fit", "updatedAt"]
+    },
+    "SiteScriptsConfig": {
+      "title": "SiteScriptsConfig",
+      "description": "Runtime script switches, HLS/polling tuning, verified analytics IDs, typography, and sanitized CSS overrides (site_config/scripts).",
+      "type": "object",
+      "properties": {
+        "scriptStreamPoller": { "type": "boolean" },
+        "pollIntervalSec": { "type": "number" },
+        "scriptHlsLowLatency": { "type": "boolean" },
+        "hlsMaxBufferSec": { "type": "number" },
+        "scriptHotkeys": { "type": "boolean" },
+        "scriptSoundFx": { "type": "boolean" },
+        "scriptLiveDocTitle": { "type": "boolean" },
+        "scriptRightClickGuard": { "type": "boolean" },
+        "scriptAutoSnapshot": { "type": "boolean" },
+        "scriptKickStatusSync": { "type": "boolean" },
+        "scriptSmoothScroll": { "type": "boolean" },
+        "scriptReducedMotionForce": { "type": "boolean" },
+        "gaMeasurementId": { "type": "string", "maxLength": 24 },
+        "gtmContainerId": { "type": "string", "maxLength": 24 },
+        "customCss": { "type": "string", "maxLength": 4000 },
+        "fontBody": { "type": "string", "maxLength": 32 },
+        "fontScalePct": { "type": "number" },
+        "globalRadiusPx": { "type": "number" },
+        "glassBlurPx": { "type": "number" },
+        "pageMaxWidthPx": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "SiteAdvancedConfig": {
+      "title": "SiteAdvancedConfig",
+      "description": "Breaking ticker bar, SEO meta, offline directory styling, startup view, and custom community links (site_config/advanced).",
+      "type": "object",
+      "properties": {
+        "tickerEnabled": { "type": "boolean" },
+        "tickerTextAr": { "type": "string", "maxLength": 300 },
+        "tickerTextEn": { "type": "string", "maxLength": 300 },
+        "tickerSpeedSec": { "type": "number" },
+        "defaultView": { "type": "string", "enum": ["home", "player", "stats", "favorites"] },
+        "hideOfflineChannels": { "type": "boolean" },
+        "offlineCardOpacity": { "type": "number" },
+        "offlineGrayscale": { "type": "boolean" },
+        "seoTitle": { "type": "string", "maxLength": 100 },
+        "seoDescription": { "type": "string", "maxLength": 240 },
+        "themeMetaColor": { "type": "string", "maxLength": 20 },
+        "customLink1Label": { "type": "string", "maxLength": 40 },
+        "customLink1Url": { "type": "string", "maxLength": 300 },
+        "customLink2Label": { "type": "string", "maxLength": 40 },
+        "customLink2Url": { "type": "string", "maxLength": 300 },
+        "customLink3Label": { "type": "string", "maxLength": 40 },
+        "customLink3Url": { "type": "string", "maxLength": 300 },
+        "siteWatermarkText": { "type": "string", "maxLength": 60 },
+        "heroCtaLabelAr": { "type": "string", "maxLength": 40 },
+        "heroCtaLabelEn": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
     },
     "FeaturedStreamer": {
       "title": "FeaturedStreamer",
@@ -367,9 +557,49 @@
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Admin role grant records."
     },
-    "/site_config/{configId}": {
+    "/site_config/global": {
       "schema": { "$ref": "#/entities/SiteConfig" },
       "description": "Global site settings and maintenance mode."
+    },
+    "/site_config/branding": {
+      "schema": { "$ref": "#/entities/SiteBrandingConfig" },
+      "description": "Site branding, hero spotlight, and announcement metadata."
+    },
+    "/site_config/appearance": {
+      "schema": { "$ref": "#/entities/SiteAppearanceConfig" },
+      "description": "Theme, layout density, and visual effects."
+    },
+    "/site_config/modules": {
+      "schema": { "$ref": "#/entities/SiteModulesConfig" },
+      "description": "Feature toggles and guest permissions."
+    },
+    "/site_config/player": {
+      "schema": { "$ref": "#/entities/SitePlayerConfig" },
+      "description": "Smart player policies and moderation lists."
+    },
+    "/site_config/media_brand": {
+      "schema": { "$ref": "#/entities/SiteMediaBrandConfig" },
+      "description": "Custom brand logo and hero spotlight backdrop image config."
+    },
+    "/site_config/media_stage": {
+      "schema": { "$ref": "#/entities/SiteMediaStageConfig" },
+      "description": "Global site wallpaper, player wait stage, and card watermark config."
+    },
+    "/site_config/media_slot1": {
+      "schema": { "$ref": "#/entities/SiteMediaSlot1Config" },
+      "description": "Free-placement custom image slot 1."
+    },
+    "/site_config/media_slot2": {
+      "schema": { "$ref": "#/entities/SiteMediaSlot2Config" },
+      "description": "Free-placement custom image slot 2."
+    },
+    "/site_config/scripts": {
+      "schema": { "$ref": "#/entities/SiteScriptsConfig" },
+      "description": "Runtime scripts, analytics, typography, and CSS overrides."
+    },
+    "/site_config/advanced": {
+      "schema": { "$ref": "#/entities/SiteAdvancedConfig" },
+      "description": "Breaking ticker bar, SEO meta, and custom community links."
     },
     "/featured_streamers/{slug}": {
       "schema": { "$ref": "#/entities/FeaturedStreamer" },
