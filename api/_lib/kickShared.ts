@@ -137,7 +137,27 @@ export function resolveHlsMediaContentType(rawContentType: string, pathname: str
   return rawContentType;
 }
 
-export function resolveSignedHlsUri(uri: string, base: URL, parentUrl: URL): string | null {
+const DIRECT_CORS_EDGE_SUFFIXES = [
+  '.playlist.live-video.net',
+  '.hls.live-video.net',
+  'stream.kick.com',
+  'clips.kick.com',
+];
+
+export function isDirectCorsEdgeHost(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  if (host.includes('.playback.live-video.net')) return false;
+  return DIRECT_CORS_EDGE_SUFFIXES.some((suffix) =>
+    suffix.startsWith('.') ? host.endsWith(suffix) : host === suffix || host.endsWith(`.${suffix}`)
+  );
+}
+
+export function resolveSignedHlsUri(
+  uri: string,
+  base: URL,
+  parentUrl: URL,
+  proxyAll = false
+): string | null {
   try {
     const resolved = new URL(uri, base);
     if (!uri.includes('?') && parentUrl.search && !resolved.search) {
@@ -146,7 +166,11 @@ export function resolveSignedHlsUri(uri: string, base: URL, parentUrl: URL): str
     if (!isAllowedHlsUrl(resolved.toString())) {
       return null;
     }
-    return `/api/hls-proxy?url=${encodeURIComponent(resolved.toString())}`;
+    if (!proxyAll && isDirectCorsEdgeHost(resolved)) {
+      return resolved.toString();
+    }
+    const extra = proxyAll ? '&proxyAll=1' : '';
+    return `/api/hls-proxy?url=${encodeURIComponent(resolved.toString())}${extra}`;
   } catch {
     return null;
   }
@@ -160,11 +184,48 @@ export async function fetchAllowedHlsUpstream(
 ): Promise<{ res: Response; finalUrl: URL }> {
   let currentUrl = initialUrl;
   for (let hops = 0; hops <= maxRedirects; hops += 1) {
-    const upstreamRes = await fetch(currentUrl.toString(), {
-      headers,
-      signal,
-      redirect: 'manual',
-    });
+    let upstreamRes: Response | null = null;
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (signal.aborted) {
+        throw new Error('Aborted');
+      }
+      try {
+        const res = await fetch(currentUrl.toString(), {
+          headers,
+          signal,
+          redirect: 'manual',
+        });
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+          await new Promise<void>((resolve) => {
+            const t = setTimeout(resolve, 200);
+            signal.addEventListener('abort', () => {
+              clearTimeout(t);
+              resolve();
+            }, { once: true });
+          });
+          continue;
+        }
+        upstreamRes = res;
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (signal.aborted || attempt === 1) {
+          throw err;
+        }
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, 200);
+          signal.addEventListener('abort', () => {
+            clearTimeout(t);
+            resolve();
+          }, { once: true });
+        });
+      }
+    }
+    if (!upstreamRes) {
+      throw lastErr || new Error('Upstream fetch failed');
+    }
     if (
       upstreamRes.status === 301 ||
       upstreamRes.status === 302 ||

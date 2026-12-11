@@ -92,8 +92,8 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
     <div className="space-y-8 rf-enter">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display-rf text-2xl font-bold">{t.favoritesTitle}</h1>
-          <p className="text-xs text-purple-700/75 dark:text-purple-200/75 mt-1">{t.dragHint}</p>
+          <h1 className="font-display-rf text-2xl font-extrabold text-[#170A2E] dark:text-white leading-snug">{t.favoritesTitle}</h1>
+          <p className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB] mt-1">{t.dragHint}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -156,7 +156,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
 
       {favorites.length === 0 ? (
         <div className="rf-surface rf-glass rounded-3xl p-10 text-center space-y-4">
-          <p className="text-sm text-purple-800/80 dark:text-purple-200/80">{t.favoritesEmpty}</p>
+          <p className="text-sm text-[#3D226B] dark:text-[#E2D6FA]">{t.favoritesEmpty}</p>
           <button
             onClick={onOpenManualAdd}
             className="min-h-[42px] px-5 py-2 rounded-xl rf-btn-primary text-xs font-semibold"

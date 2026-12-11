@@ -1,6 +1,8 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
+import { Readable } from 'node:stream';
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -91,7 +93,7 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   const aiRateLimiter = createRateLimiter(15, 60_000);
-  const hlsRateLimiter = createRateLimiter(240, 60_000);
+  const hlsRateLimiter = createRateLimiter(2400, 60_000);
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -402,9 +404,10 @@ async function startServer() {
     }
   });
 
-  // بروكسي HLS محصّن ضد SSRF و MIME الخطرة وتجاوز حجم الميديا
+  // بروكسي HLS محصّن ضد SSRF و MIME الخطرة مع بث متدفق للشبكات الضعيفة
   app.get('/api/hls-proxy', hlsRateLimiter, async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+    const proxyAll = req.query.proxyAll === '1';
     const parsed = isAllowedHlsUrl(rawUrl);
     if (!parsed) {
       res.status(400).json({ error: 'رابط البث غير مسموح به' });
@@ -412,11 +415,35 @@ async function startServer() {
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 14000);
+    let ttfbTimer: NodeJS.Timeout | null = setTimeout(() => controller.abort(), 9000);
+    let streamIdleTimer: NodeJS.Timeout | null = null;
+    const clearTimers = () => {
+      if (ttfbTimer) {
+        clearTimeout(ttfbTimer);
+        ttfbTimer = null;
+      }
+      if (streamIdleTimer) {
+        clearTimeout(streamIdleTimer);
+        streamIdleTimer = null;
+      }
+    };
+    const bumpIdleTimer = () => {
+      if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      streamIdleTimer = setTimeout(() => controller.abort(), 15000);
+    };
+
+    req.on('close', () => {
+      clearTimers();
+      controller.abort();
+    });
+
     try {
       const upstreamHeaders: Record<string, string> = {
         Origin: 'https://kick.com',
         Referer: 'https://kick.com/',
+        Accept: '*/*',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       };
       if (typeof req.headers.range === 'string' && req.headers.range.startsWith('bytes=')) {
         upstreamHeaders.Range = req.headers.range;
@@ -427,6 +454,11 @@ async function startServer() {
         upstreamHeaders,
         controller.signal
       );
+
+      if (ttfbTimer) {
+        clearTimeout(ttfbTimer);
+        ttfbTimer = null;
+      }
 
       if (!upstreamRes.ok && upstreamRes.status !== 206) {
         res.status(upstreamRes.status).end();
@@ -465,6 +497,7 @@ async function startServer() {
       }
 
       if (isPlaylist) {
+        bumpIdleTimer();
         const text = await upstreamRes.text();
         if (Buffer.byteLength(text, 'utf8') > MAX_PLAYLIST_BYTES) {
           res.status(413).end();
@@ -478,14 +511,35 @@ async function startServer() {
             if (!trimmed) return line;
             if (trimmed.startsWith('#')) {
               return line.replace(/URI="([^"]+)"/g, (_m, uri: string) => {
-                const safeProxied = resolveSignedHlsUri(uri, base, finalUrl);
+                const safeProxied = resolveSignedHlsUri(uri, base, finalUrl, proxyAll);
                 return safeProxied ? `URI="${safeProxied}"` : 'URI=""';
               });
             }
-            return resolveSignedHlsUri(trimmed, base, finalUrl) || '';
+            return resolveSignedHlsUri(trimmed, base, finalUrl, proxyAll) || '';
           })
           .join('\n');
         res.send(rewritten);
+        return;
+      }
+
+      if (upstreamRes.body) {
+        const nodeStream = Readable.fromWeb(upstreamRes.body as unknown as NodeReadableStream);
+        let streamedBytes = 0;
+        bumpIdleTimer();
+        await new Promise<void>((resolve, reject) => {
+          nodeStream.on('data', (chunk: Buffer) => {
+            streamedBytes += chunk.length;
+            if (streamedBytes > MAX_SEGMENT_BYTES) {
+              nodeStream.destroy(new Error('Segment size limit exceeded'));
+              return;
+            }
+            bumpIdleTimer();
+          });
+          nodeStream.on('error', reject);
+          res.on('error', reject);
+          res.on('finish', resolve);
+          nodeStream.pipe(res);
+        });
         return;
       }
 
@@ -496,9 +550,13 @@ async function startServer() {
       }
       res.send(Buffer.from(arrayBuf));
     } catch {
-      res.status(502).json({ error: 'تعذر جلب تدفق البث' });
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'تعذر جلب تدفق البث' });
+      } else {
+        res.end();
+      }
     } finally {
-      clearTimeout(timeout);
+      clearTimers();
     }
   });
 

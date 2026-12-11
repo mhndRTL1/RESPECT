@@ -370,7 +370,7 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
       <div className="px-4 py-3 border-b border-purple-200/70 dark:border-purple-300/15 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <ChatIcon className="w-5 h-5 text-[#6C2BD9] dark:text-[#C084FC] shrink-0" />
+            <ChatIcon className="w-5 h-5 text-[#7A00FF] dark:text-[#C9A8FF] shrink-0" />
             <h3 className="font-display-rf text-sm font-bold truncate">{t.chatTitle}</h3>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -502,7 +502,7 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
                           }
                         }}
                         style={m.authorColor ? { color: m.authorColor } : undefined}
-                        className="font-bold text-[#6C2BD9] dark:text-[#C4B5FD] hover:underline truncate max-w-[160px]"
+                        className="font-bold text-[#7A00FF] dark:text-[#C9A8FF] hover:underline truncate max-w-[160px]"
                       >
                         {m.authorName}
                       </button>

@@ -47,8 +47,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="space-y-6 max-w-3xl mx-auto rf-enter">
       <div className="flex items-center gap-2.5">
-        <SettingsIcon className="w-6 h-6 text-purple-700 dark:text-purple-300" />
-        <h1 className="font-display-rf text-2xl font-bold">{t.settingsTitle}</h1>
+        <SettingsIcon className="w-6 h-6 text-[#7A00FF] dark:text-[#C9A8FF]" />
+        <h1 className="font-display-rf text-2xl font-extrabold text-[#170A2E] dark:text-white leading-snug">{t.settingsTitle}</h1>
       </div>
 
       {/* الحساب */}
@@ -75,7 +75,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </span>
               )}
             </div>
-            <div className="text-xs text-purple-700/75 dark:text-purple-200/75">
+            <div className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB]">
               {user
                 ? `@${profile?.username || 'user'} · ${user.email}`
                 : lang === 'ar'
@@ -148,7 +148,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <GlobeIcon className="w-5 h-5 text-purple-700 dark:text-purple-300 shrink-0" />
               <span>{t.translationSetting}</span>
             </div>
-            <p className="text-xs text-purple-700/75 dark:text-purple-200/75 mt-0.5">
+            <p className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB] mt-0.5">
               {adminLockedTranslationOff ? t.adminTranslationLock : t.translationDesc}
             </p>
           </div>

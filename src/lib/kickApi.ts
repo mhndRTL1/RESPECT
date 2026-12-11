@@ -348,7 +348,7 @@ function mapChannelV2Data(data: Record<string, unknown>, fallbackSlug: string): 
     lastSeenHint: rosterEntry?.lastSeenHint,
     isRespectMember: Boolean(rosterEntry),
     qualities: ['1080p60', '720p60', '480p', '360p'],
-    accentTheme: '#6C2BD9',
+    accentTheme: '#7A00FF',
   };
 }
 
@@ -577,7 +577,7 @@ export async function fetchKickChannel(username: string): Promise<KickChannelRes
             chatroomId: null,
             startedAt: '',
             qualities: ['1080p60', '720p60', '480p', '360p'],
-            accentTheme: '#6C2BD9',
+            accentTheme: '#7A00FF',
           };
 
     const lsInfo = proxyLs.data ? extractPlaybackUrlFromLivestream(proxyLs.data) : null;

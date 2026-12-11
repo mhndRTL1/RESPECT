@@ -340,7 +340,7 @@ export const AdminThemeTab: React.FC<
         {COLOR_PRESETS.map((preset) => {
           const active =
             cfgForm.accentColor.toLowerCase() === preset.primary.toLowerCase() &&
-            (cfgForm.secondaryColor || '#A855F7').toLowerCase() === preset.secondary.toLowerCase();
+            (cfgForm.secondaryColor || '#8C00FF').toLowerCase() === preset.secondary.toLowerCase();
           return (
             <button
               key={preset.id}
@@ -394,14 +394,14 @@ export const AdminThemeTab: React.FC<
           <div className="flex items-center gap-2">
             <input
               type="color"
-              value={cfgForm.secondaryColor || '#A855F7'}
+              value={cfgForm.secondaryColor || '#8C00FF'}
               onChange={(e) => setCfgForm((p) => ({ ...p, secondaryColor: e.target.value }))}
               className="w-11 h-10 rounded-xl cursor-pointer bg-transparent"
             />
             <input
               type="text"
               maxLength={20}
-              value={cfgForm.secondaryColor || '#A855F7'}
+              value={cfgForm.secondaryColor || '#8C00FF'}
               onChange={(e) => setCfgForm((p) => ({ ...p, secondaryColor: e.target.value }))}
               dir="ltr"
               className="flex-1 px-3 py-2 rounded-xl rf-surface-soft font-tabular"

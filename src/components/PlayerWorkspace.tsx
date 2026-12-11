@@ -432,8 +432,8 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   if (!activeChannel) {
     return (
       <section className="rf-surface rf-glass rounded-3xl p-8 sm:p-10 text-center space-y-4 max-w-xl mx-auto">
-        <h1 className="font-display-rf text-2xl font-bold">{t.playerTitle}</h1>
-        <p className="text-sm text-purple-800/75 dark:text-purple-200/80">
+        <h1 className="font-display-rf text-2xl font-extrabold text-[#170A2E] dark:text-white leading-snug">{t.playerTitle}</h1>
+        <p className="text-sm text-[#4B2E7A] dark:text-[#D5C9EB]">
           {lang === 'ar'
             ? 'اختر أي قناة حية من الرئيسية أو أضف اسم قناة Kick لتشغيل البث المباشر.'
             : 'Select any live channel from Home or add a Kick channel username to start watching.'}
@@ -552,7 +552,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
 
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="font-display-rf text-lg sm:text-2xl font-bold truncate leading-tight">
+              <h1 className="font-display-rf text-lg sm:text-2xl font-extrabold leading-snug line-clamp-2 text-[#170A2E] dark:text-white">
                 {activeChannel.displayName}
               </h1>
               {activeChannel.verified && (
@@ -564,13 +564,17 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 </span>
               )}
               {activeChannel.isLive && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 whitespace-nowrap shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-500 dark:text-emerald-400 whitespace-nowrap shrink-0">
+                  <span className="rs-eq-bars" aria-hidden="true">
+                    <span className="rs-eq-bar" />
+                    <span className="rs-eq-bar" />
+                    <span className="rs-eq-bar" />
+                  </span>
                   <span>{t.liveBadge}</span>
                 </span>
               )}
             </div>
-            <p className="text-[11px] sm:text-xs text-purple-700/80 dark:text-purple-200/75 truncate">
+            <p className="text-[11px] sm:text-xs text-[#4B2E7A] dark:text-[#D5C9EB] truncate">
               {lang === 'ar' ? activeChannel.categoryAr : activeChannel.category}
               {siteConfig?.showViewerCounts !== false && activeChannel.isLive
                 ? ` · ${activeChannel.viewersCount.toLocaleString()} ${t.viewers}`
@@ -1082,15 +1086,15 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                             key={item.id}
                             className={`group rf-card-cinematic rounded-2xl border overflow-hidden transition-colors ${
                               isCurrentReplay
-                                ? 'border-purple-400 bg-purple-600/20'
-                                : 'border-purple-200/80 dark:border-purple-300/15 bg-purple-50/60 dark:bg-[#1B0F33] hover:border-purple-400/55'
+                                ? 'border-[#8C00FF] bg-[#7A00FF]/20'
+                                : 'border-purple-200/80 dark:border-[#C9A8FF]/18 bg-purple-50/60 dark:bg-[#1A191E] hover:border-[#C9A8FF]/55'
                             }`}
                           >
                             <div
                               onClick={() => {
                                 if (item.playbackUrl) setActiveReplay(item);
                               }}
-                              className={`relative aspect-video bg-[#100622] overflow-hidden ${
+                              className={`relative aspect-video bg-[#0D0D0F] overflow-hidden ${
                                 item.playbackUrl ? 'cursor-pointer' : ''
                               }`}
                             >
@@ -1434,7 +1438,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                           onClick={() =>
                             setSpotlightSlug(spotlightSlug === ch.slug ? null : ch.slug)
                           }
-                          className="min-h-[32px] px-2.5 py-1 rounded-lg rf-surface-soft text-xs font-medium hover:bg-[#6C2BD9] hover:text-white transition-colors whitespace-nowrap"
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg rf-surface-soft text-xs font-medium hover:bg-[#7A00FF] hover:text-white transition-colors whitespace-nowrap"
                         >
                           {spotlightSlug === ch.slug
                             ? lang === 'ar'

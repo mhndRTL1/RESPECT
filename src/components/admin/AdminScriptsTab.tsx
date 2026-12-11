@@ -162,7 +162,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
               step={10}
               value={cfgForm.pollIntervalSec ?? 90}
               onChange={(e) => setCfgForm((p) => ({ ...p, pollIntervalSec: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
           <label className="space-y-1.5 block">
@@ -177,7 +177,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
               step={5}
               value={cfgForm.hlsMaxBufferSec ?? 45}
               onChange={(e) => setCfgForm((p) => ({ ...p, hlsMaxBufferSec: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
         </div>
@@ -217,22 +217,22 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
               step={5}
               value={cfgForm.fontScalePct ?? 100}
               onChange={(e) => setCfgForm((p) => ({ ...p, fontScalePct: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
 
           <label className="space-y-1.5 block">
             <span className="font-bold flex justify-between">
               <span>{isAr ? 'استدارة البطاقات' : 'Global Radius'}</span>
-              <span className="font-tabular">{cfgForm.globalRadiusPx ?? 24}px</span>
+              <span className="font-tabular">{cfgForm.globalRadiusPx ?? 18}px</span>
             </span>
             <input
               type="range"
               min={0}
               max={32}
-              value={cfgForm.globalRadiusPx ?? 24}
+              value={cfgForm.globalRadiusPx ?? 18}
               onChange={(e) => setCfgForm((p) => ({ ...p, globalRadiusPx: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
 
@@ -247,7 +247,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
               max={36}
               value={cfgForm.glassBlurPx ?? 20}
               onChange={(e) => setCfgForm((p) => ({ ...p, glassBlurPx: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
 
@@ -263,7 +263,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
               step={40}
               value={cfgForm.pageMaxWidthPx ?? 1280}
               onChange={(e) => setCfgForm((p) => ({ ...p, pageMaxWidthPx: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
         </div>
@@ -320,7 +320,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
                 max={60}
                 value={cfgForm.tickerSpeedSec ?? 24}
                 onChange={(e) => setCfgForm((p) => ({ ...p, tickerSpeedSec: Number(e.target.value) }))}
-                className="w-full accent-[#6C2BD9]"
+                className="w-full accent-[#7A00FF]"
               />
             </label>
           </div>
@@ -408,7 +408,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
                 max={100}
                 value={cfgForm.offlineCardOpacity ?? 88}
                 onChange={(e) => setCfgForm((p) => ({ ...p, offlineCardOpacity: Number(e.target.value) }))}
-                className="w-full accent-[#6C2BD9]"
+                className="w-full accent-[#7A00FF]"
               />
             </label>
           </div>
@@ -456,7 +456,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
           value={cfgForm.customCss || ''}
           onChange={(e) => setCfgForm((p) => ({ ...p, customCss: e.target.value }))}
           placeholder={`/* Example */\n.rf-card-cinematic { border-width: 1.5px; }\n.rf-logo-text { letter-spacing: 0.04em; }`}
-          className="w-full p-3.5 rounded-2xl bg-[#0B0418] text-emerald-300 border border-purple-400/25 font-mono text-xs focus:outline-none focus:border-purple-400"
+          className="w-full p-3.5 rounded-2xl bg-[#0D0D0F] text-emerald-300 border border-[#C9A8FF]/20 font-mono text-xs focus:outline-none focus:border-[#8C00FF]"
         />
 
         {cfgForm.customCss && sanitizedPreview !== cfgForm.customCss && (
@@ -510,7 +510,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
               maxLength={100}
               value={cfgForm.seoTitle || ''}
               onChange={(e) => setCfgForm((p) => ({ ...p, seoTitle: e.target.value }))}
-              placeholder="RESPECT FANS — أحداث ريسبكت"
+              placeholder="RESPECT LIVE — بثوث ريسبكت"
               className="w-full px-3 py-2 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20"
             />
           </label>
@@ -529,7 +529,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
             <div className="flex items-center gap-2">
               <input
                 type="color"
-                value={cfgForm.themeMetaColor || cfgForm.accentColor || '#6C2BD9'}
+                value={cfgForm.themeMetaColor || cfgForm.accentColor || '#7A00FF'}
                 onChange={(e) => setCfgForm((p) => ({ ...p, themeMetaColor: e.target.value }))}
                 className="w-10 h-9 rounded-xl cursor-pointer bg-transparent"
               />
@@ -537,7 +537,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
                 type="text"
                 dir="ltr"
                 maxLength={20}
-                value={cfgForm.themeMetaColor || cfgForm.accentColor || '#6C2BD9'}
+                value={cfgForm.themeMetaColor || cfgForm.accentColor || '#7A00FF'}
                 onChange={(e) => setCfgForm((p) => ({ ...p, themeMetaColor: e.target.value }))}
                 className="flex-1 px-3 py-2 rounded-xl rf-surface-soft font-tabular"
               />

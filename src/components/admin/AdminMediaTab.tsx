@@ -61,7 +61,7 @@ const FocalPointPad: React.FC<{
         onPointerCancel={() => {
           draggingRef.current = false;
         }}
-        className="relative h-24 rounded-2xl overflow-hidden border border-purple-400/35 bg-[#120726] cursor-crosshair select-none touch-none"
+        className="relative h-24 rounded-2xl overflow-hidden border border-purple-400/35 bg-[#1A191E] cursor-crosshair select-none touch-none"
       >
         {imageUrl ? (
           <img
@@ -174,7 +174,7 @@ const ImageUploadControl: React.FC<{
       {err && <div className="text-[11px] font-bold text-rose-400">{err}</div>}
 
       {cleanPreview && (
-        <div className={`w-full ${previewAspect} rounded-2xl overflow-hidden border border-purple-300/25 bg-[#0D051B]`}>
+        <div className={`w-full ${previewAspect} rounded-2xl overflow-hidden border border-purple-300/25 bg-[#0D0D0F]`}>
           <img src={cleanPreview} alt="" className="w-full h-full object-contain" />
         </div>
       )}
@@ -340,7 +340,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={100}
               value={width}
               onChange={(e) => setField('Width', Number(e.target.value))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
 
@@ -356,7 +356,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               step={4}
               value={height}
               onChange={(e) => setField('Height', Number(e.target.value))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
 
@@ -371,7 +371,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={120}
               value={offsetX}
               onChange={(e) => setField('OffsetX', Number(e.target.value))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
 
@@ -386,7 +386,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={120}
               value={offsetY}
               onChange={(e) => setField('OffsetY', Number(e.target.value))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
 
@@ -401,7 +401,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={48}
               value={radius}
               onChange={(e) => setField('Radius', Number(e.target.value))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
 
@@ -416,7 +416,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={100}
               value={opacity}
               onChange={(e) => setField('Opacity', Number(e.target.value))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
         </div>
@@ -486,7 +486,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={200}
               value={cfgForm.logoScale ?? 100}
               onChange={(e) => setCfgForm((p) => ({ ...p, logoScale: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
           <label className="space-y-1 block">
@@ -500,7 +500,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={50}
               value={cfgForm.logoRadius ?? 12}
               onChange={(e) => setCfgForm((p) => ({ ...p, logoRadius: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
         </div>
@@ -562,7 +562,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={200}
               value={cfgForm.heroBgScale ?? 100}
               onChange={(e) => setCfgForm((p) => ({ ...p, heroBgScale: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
           <label className="space-y-1 block">
@@ -576,7 +576,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={100}
               value={cfgForm.heroBgOpacity ?? 55}
               onChange={(e) => setCfgForm((p) => ({ ...p, heroBgOpacity: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
           <label className="space-y-1 block">
@@ -590,7 +590,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={24}
               value={cfgForm.heroBgBlur ?? 0}
               onChange={(e) => setCfgForm((p) => ({ ...p, heroBgBlur: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
           <label className="space-y-1 block">
@@ -604,7 +604,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={160}
               value={cfgForm.heroBgBrightness ?? 100}
               onChange={(e) => setCfgForm((p) => ({ ...p, heroBgBrightness: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
         </div>
@@ -654,7 +654,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
                 max={80}
                 value={cfgForm.pageBgOpacity ?? 22}
                 onChange={(e) => setCfgForm((p) => ({ ...p, pageBgOpacity: Number(e.target.value) }))}
-                className="w-full accent-[#6C2BD9]"
+                className="w-full accent-[#7A00FF]"
               />
             </label>
             <label className="space-y-1 block">
@@ -668,7 +668,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
                 max={32}
                 value={cfgForm.pageBgBlur ?? 4}
                 onChange={(e) => setCfgForm((p) => ({ ...p, pageBgBlur: Number(e.target.value) }))}
-                className="w-full accent-[#6C2BD9]"
+                className="w-full accent-[#7A00FF]"
               />
             </label>
           </div>
@@ -715,7 +715,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               max={100}
               value={cfgForm.playerStageOpacity ?? 35}
               onChange={(e) => setCfgForm((p) => ({ ...p, playerStageOpacity: Number(e.target.value) }))}
-              className="w-full accent-[#6C2BD9]"
+              className="w-full accent-[#7A00FF]"
             />
           </label>
         </div>
@@ -764,7 +764,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
                 max={140}
                 value={cfgForm.cardThumbBrightness ?? 100}
                 onChange={(e) => setCfgForm((p) => ({ ...p, cardThumbBrightness: Number(e.target.value) }))}
-                className="w-full accent-[#6C2BD9]"
+                className="w-full accent-[#7A00FF]"
               />
             </label>
             <FocalPointPad
@@ -816,7 +816,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
                   max={72}
                   value={cfgForm.cardWatermarkSize ?? 28}
                   onChange={(e) => setCfgForm((p) => ({ ...p, cardWatermarkSize: Number(e.target.value) }))}
-                  className="w-full accent-[#6C2BD9]"
+                  className="w-full accent-[#7A00FF]"
                 />
               </label>
             </div>

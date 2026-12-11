@@ -68,7 +68,7 @@ export class ErrorBoundary extends React.Component<
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="px-5 py-2.5 rounded-xl bg-[#6C2BD9] hover:bg-[#7D3CE8] text-white text-sm font-medium transition-colors"
+                className="px-5 py-2.5 rounded-[12px] rf-btn-primary text-white text-sm font-medium transition-colors"
               >
                 {isAr ? 'إعادة تحميل التطبيق' : 'Reload App'}
               </button>

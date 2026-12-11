@@ -296,18 +296,18 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
               className="absolute inset-0 w-full h-full object-cover opacity-35 dark:opacity-30"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-b from-[#130628]/45 via-[#130628]/75 to-[#110622]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#170746]/50 via-[#1D043E]/78 to-[#0D0D0F]" />
 
           <div className="relative z-10 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 text-white">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full p-0.5 bg-gradient-to-tr from-[#6C2BD9] via-[#A855F7] to-emerald-400 shrink-0 shadow-lg">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full p-0.5 bg-gradient-to-tr from-[#7A00FF] via-[#8C00FF] to-[#2EE6A6] shrink-0 shadow-lg">
                 {avatarSrc && !avatarBroken ? (
                   <img
                     src={avatarSrc}
                     alt={liveChannel.displayName}
                     referrerPolicy="no-referrer"
                     onError={() => setAvatarBroken(true)}
-                    className="w-full h-full rounded-full object-cover bg-[#130829]"
+                    className="w-full h-full rounded-full object-cover bg-[#0D0D0F]"
                   />
                 ) : (
                   <div className="w-full h-full rounded-full bg-[#1C0B38] text-white font-display-rf font-extrabold text-lg flex items-center justify-center">
@@ -320,14 +320,18 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
                 <div className="flex items-center gap-2 text-[11px] font-bold tracking-wider text-purple-200/85 uppercase">
                   <span>{liveChannel.isRespectMember ? 'RESPECT CREATOR' : 'KICK CREATOR'}</span>
                   {liveChannel.isLive && (
-                    <span className="inline-flex items-center gap-1 text-emerald-300">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                      <span className="rs-eq-bars" aria-hidden="true">
+                        <span className="rs-eq-bar" />
+                        <span className="rs-eq-bar" />
+                        <span className="rs-eq-bar" />
+                      </span>
                       {t.liveBadge}
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-2 min-w-0">
-                  <h2 className="font-display-rf text-xl sm:text-2xl font-extrabold truncate">
+                  <h2 className="font-display-rf text-xl sm:text-2xl font-extrabold text-white leading-snug line-clamp-2">
                     {liveChannel.displayName}
                   </h2>
                   {liveChannel.verified && (
@@ -578,10 +582,10 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
               <section className="rounded-2xl rf-surface-soft p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="text-[11px] font-bold text-purple-700/70 dark:text-purple-200/70">
+                    <div className="text-[11px] font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
                       {isAr ? 'إحصائيات البث المرصودة من أرشيف Kick' : 'Observed Stream Statistics (Kick Archive)'}
                     </div>
-                    <h3 className="font-display-rf text-lg font-extrabold">
+                    <h3 className="font-display-rf text-lg font-extrabold text-[#170A2E] dark:text-white leading-snug">
                       {isAr ? `إحصائيات ${liveChannel.displayName}` : `${liveChannel.displayName} Analytics`}
                     </h3>
                   </div>
@@ -618,15 +622,15 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="p-3.5 rounded-2xl bg-white/75 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
-                      <div className="flex items-center justify-between text-[11px] opacity-75">
+                    <div className="p-3.5 rounded-2xl bg-white/85 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#4B2E7A] dark:text-[#D5C9EB]">
                         <span>{isAr ? 'مدة البث المرصودة' : 'Broadcast Duration'}</span>
-                        <ClockIcon className="w-3.5 h-3.5 text-purple-500" />
+                        <ClockIcon className="w-3.5 h-3.5 text-[#7A00FF] dark:text-[#C9A8FF]" />
                       </div>
-                      <div className="font-display-rf text-lg font-extrabold font-tabular">
+                      <div className="font-display-rf text-lg font-extrabold text-[#170A2E] dark:text-white font-tabular leading-snug">
                         {formatDurationArabic(metrics.totalDurationSec, lang)}
                       </div>
-                      <div className="text-[11px] opacity-65 font-tabular">
+                      <div className="text-[11px] text-[#4B2E7A] dark:text-[#D5C9EB] font-tabular">
                         {metrics.totalDurationSec > 0
                           ? `${(metrics.totalDurationSec / 3600).toFixed(1)} ${isAr ? 'ساعة' : 'hrs'}`
                           : isAr
@@ -635,48 +639,48 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-3.5 rounded-2xl bg-white/75 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
-                      <div className="flex items-center justify-between text-[11px] opacity-75">
+                    <div className="p-3.5 rounded-2xl bg-white/85 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#4B2E7A] dark:text-[#D5C9EB]">
                         <span>{isAr ? 'عدد البثوث المرصودة' : 'Broadcasts Count'}</span>
-                        <RadioIcon className="w-3.5 h-3.5 text-purple-500" />
+                        <RadioIcon className="w-3.5 h-3.5 text-[#7A00FF] dark:text-[#C9A8FF]" />
                       </div>
-                      <div className="font-display-rf text-lg font-extrabold font-tabular">
+                      <div className="font-display-rf text-lg font-extrabold text-[#170A2E] dark:text-white font-tabular leading-snug">
                         {metrics.totalStreamsCount}
                       </div>
-                      <div className="text-[11px] opacity-65">
+                      <div className="text-[11px] text-[#4B2E7A] dark:text-[#D5C9EB]">
                         {isAr ? 'بث مسجّل في الفترة' : 'Streams in period'}
                       </div>
                     </div>
 
-                    <div className="p-3.5 rounded-2xl bg-white/75 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
-                      <div className="flex items-center justify-between text-[11px] opacity-75">
+                    <div className="p-3.5 rounded-2xl bg-white/85 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#4B2E7A] dark:text-[#D5C9EB]">
                         <span>{isAr ? 'متوسط المشاهدات' : 'Avg Views / Viewers'}</span>
-                        <StatsIcon className="w-3.5 h-3.5 text-purple-500" />
+                        <StatsIcon className="w-3.5 h-3.5 text-[#7A00FF] dark:text-[#C9A8FF]" />
                       </div>
-                      <div className="font-display-rf text-lg font-extrabold font-tabular">
+                      <div className="font-display-rf text-lg font-extrabold text-[#170A2E] dark:text-white font-tabular leading-snug">
                         {metrics.avgDisplay.toLocaleString()}
                       </div>
-                      <div className="text-[11px] opacity-65">
+                      <div className="text-[11px] text-[#4B2E7A] dark:text-[#D5C9EB]">
                         {isAr ? 'حسب البيانات الحية و VODs' : 'Live & VOD average'}
                       </div>
                     </div>
 
-                    <div className="p-3.5 rounded-2xl bg-white/75 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
-                      <div className="flex items-center justify-between text-[11px] opacity-75">
+                    <div className="p-3.5 rounded-2xl bg-white/85 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#4B2E7A] dark:text-[#D5C9EB]">
                         <span>{isAr ? 'الذروة المسجلة' : 'Recorded Peak'}</span>
                         <StatsIcon className="w-3.5 h-3.5 text-emerald-500" />
                       </div>
-                      <div className="font-display-rf text-lg font-extrabold font-tabular">
+                      <div className="font-display-rf text-lg font-extrabold text-[#170A2E] dark:text-white font-tabular leading-snug">
                         {metrics.peakVal.toLocaleString()}
                       </div>
-                      <div className="text-[11px] opacity-65">
+                      <div className="text-[11px] text-[#4B2E7A] dark:text-[#D5C9EB]">
                         {isAr ? 'أعلى رقم مسجل' : 'Highest recorded'}
                       </div>
                     </div>
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-purple-200/40 dark:border-purple-300/10 text-[11px] text-purple-800/75 dark:text-purple-200/75">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-purple-200/40 dark:border-purple-300/10 text-[11px] text-[#4B2E7A] dark:text-[#D5C9EB]">
                   <span>
                     {isAr ? 'أول رصد في الفترة:' : 'First seen:'}{' '}
                     <strong className="font-tabular">{formatShortDate(metrics.firstDate, lang)}</strong>
@@ -913,7 +917,7 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
                       key={item.id}
                       className="rounded-2xl rf-surface-soft overflow-hidden border border-purple-300/20 flex flex-col justify-between"
                     >
-                      <div className="relative aspect-video bg-[#100622] overflow-hidden">
+                      <div className="relative aspect-video bg-[#0D0D0F] overflow-hidden">
                         {item.thumbnailUrl && (
                           <img
                             src={item.thumbnailUrl}

@@ -63,6 +63,7 @@ import {
   MoonIcon,
   MuteIcon,
   PlayIcon,
+  RespectAmbientLayer,
   SearchIcon,
   SettingsIcon,
   ShieldIcon,
@@ -115,18 +116,19 @@ const DEFAULT_SETTINGS: UserSettings = {
 };
 
 const DEFAULT_SITE_CONFIG: SiteConfig = normalizeSiteConfigForm({
-  siteName: 'احداث ريسبكت',
-  taglineAr: 'RESPECT COMMUNITY · جميع ستريمرز ريسبكت في مكان واحد',
-  taglineEn: 'RESPECT COMMUNITY · All Respect Streamers Hub',
-  heroBadgeAr: 'RESPECT COMMUNITY',
-  heroBadgeEn: 'RESPECT COMMUNITY',
+  siteName: 'RESPECT LIVE',
+  taglineAr: 'بثوث ريسبكت · جميع نجوم ريسبكت في مكان واحد',
+  taglineEn: 'RESPECT LIVE · All Respect Streamers Arena',
+  heroBadgeAr: 'RESPECT LIVE',
+  heroBadgeEn: 'RESPECT LIVE',
   heroTitleAr: '',
   heroTitleEn: '',
   heroChannelSlug: '',
-  footerTextAr: 'احداث ريسبكت · جميع ستريمرز ريسبكت في مكان واحد · 2026',
-  footerTextEn: 'RESPECT COMMUNITY · All Respect Streamers in One Place · 2026',
-  accentColor: '#6C2BD9',
-  secondaryColor: '#A855F7',
+  footerTextAr: 'RESPECT LIVE · بثوث ريسبكت · 2026',
+  footerTextEn: 'RESPECT LIVE · Broadcast Arena · 2026',
+  accentColor: '#7A00FF',
+  secondaryColor: '#8C00FF',
+  globalRadiusPx: 18,
   defaultTheme: 'dark',
   defaultLanguage: 'ar',
   cardDensity: 'comfortable',
@@ -275,7 +277,7 @@ const BrandLogoBox: React.FC<{ siteConfig: SiteConfig; sizeClass?: string }> = (
     >
       <img
         src={logoUrl}
-        alt={siteConfig.siteName || 'RESPECT FANS'}
+        alt={siteConfig.siteName || 'RESPECT LIVE'}
         referrerPolicy="no-referrer"
         className={`w-full h-full ${fit}`}
         style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}
@@ -430,10 +432,10 @@ function RespectFansApp() {
       Tajawal: '"Tajawal", "Cairo", system-ui, sans-serif',
       system: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
     };
-    root.style.setProperty('--rf-primary', siteConfig.accentColor || '#6C2BD9');
-    root.style.setProperty('--rf-secondary', siteConfig.secondaryColor || '#A855F7');
+    root.style.setProperty('--rf-primary', siteConfig.accentColor || '#7A00FF');
+    root.style.setProperty('--rf-secondary', siteConfig.secondaryColor || '#8C00FF');
     root.style.setProperty('--rf-font-body', fontFamilyMap[siteConfig.fontBody || 'Tajawal']);
-    root.style.setProperty('--rf-radius', `${Math.min(32, Math.max(0, Number(siteConfig.globalRadiusPx ?? 24)))}px`);
+    root.style.setProperty('--rf-radius', `${Math.min(32, Math.max(0, Number(siteConfig.globalRadiusPx ?? 18)))}px`);
     root.style.setProperty('--rf-blur', `${Math.min(36, Math.max(0, Number(siteConfig.glassBlurPx ?? 20)))}px`);
     root.style.setProperty('--rf-max-width', `${Math.min(1680, Math.max(1080, Number(siteConfig.pageMaxWidthPx ?? 1280)))}px`);
     root.style.setProperty('--rf-ticker-speed', `${Math.min(60, Math.max(10, Number(siteConfig.tickerSpeedSec ?? 24)))}s`);
@@ -1023,7 +1025,7 @@ function RespectFansApp() {
             const seenKey = `rf_bc_${chg.doc.id}`;
             if (!safeStorageGet(seenKey)) {
               safeStorageSet(seenKey, '1');
-              showToast(String(d.title || 'RESPECT FANS'), String(d.body || ''));
+              showToast(String(d.title || 'RESPECT LIVE'), String(d.body || ''));
             }
           }
         });
@@ -1160,7 +1162,7 @@ function RespectFansApp() {
 
   // عنوان التبويب الحي وبيانات SEO من إعدادات الإدارة
   useEffect(() => {
-    const baseTitle = siteConfig.seoTitle?.trim() || siteConfig.siteName || 'RESPECT FANS';
+    const baseTitle = siteConfig.seoTitle?.trim() || siteConfig.siteName || 'RESPECT LIVE';
     if (siteConfig.scriptLiveDocTitle !== false) {
       if (view === 'player' && activeChannel) {
         document.title = `${activeChannel.isLive ? '● LIVE · ' : ''}${activeChannel.displayName} — ${baseTitle}`;
@@ -1178,7 +1180,7 @@ function RespectFansApp() {
       const descMeta = document.querySelector('meta[name="description"]');
       if (descMeta) descMeta.setAttribute('content', desc);
     }
-    const metaColor = siteConfig.themeMetaColor?.trim() || siteConfig.accentColor || '#240D49';
+    const metaColor = siteConfig.themeMetaColor?.trim() || siteConfig.accentColor || '#0D0D0F';
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) themeMeta.setAttribute('content', metaColor);
   }, [
@@ -1776,8 +1778,8 @@ function RespectFansApp() {
   const rootStyle = useMemo(
     () =>
       ({
-        '--rf-primary': siteConfig.accentColor || '#6C2BD9',
-        '--rf-secondary': siteConfig.secondaryColor || '#A855F7',
+        '--rf-primary': siteConfig.accentColor || '#7A00FF',
+        '--rf-secondary': siteConfig.secondaryColor || '#8C00FF',
       }) as React.CSSProperties,
     [siteConfig.accentColor, siteConfig.secondaryColor]
   );
@@ -1823,10 +1825,12 @@ function RespectFansApp() {
       }}
       className={`relative min-h-screen flex transition-colors duration-200 ${
         effectiveTheme === 'dark'
-          ? 'rf-royal-bg text-[#F5F2FF]'
-          : 'rf-light-bg text-[#210A47]'
+          ? 'rf-royal-bg text-white'
+          : 'rf-light-bg text-[#170A2E]'
       }`}
     >
+      <RespectAmbientLayer disabled={animationsReduced || effectiveTheme === 'light'} />
+
       {/* خلفية الموقع العامة المخصصة من لوحة الإدارة */}
       {pageWallpaperUrl && (
         <div
@@ -1848,20 +1852,20 @@ function RespectFansApp() {
       )}
 
       {/* الشريط الجانبي الثابت لسطح المكتب (Studio Navigation Rail) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 sticky top-0 h-screen border-e border-purple-200/70 dark:border-purple-300/12 rf-studio-rail rf-glass z-30">
-        <div className="p-4 border-b border-purple-200/60 dark:border-purple-300/10">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 sticky top-0 h-screen border-e border-purple-200/70 dark:border-[#C9A8FF]/18 rf-studio-rail rf-glass z-30">
+        <div className="p-4 border-b border-purple-200/60 dark:border-[#C9A8FF]/14">
           <button
             type="button"
             onClick={() => openView('home')}
             className="flex items-center gap-3 text-start w-full group"
           >
-            <BrandLogoBox siteConfig={siteConfig} sizeClass="w-10 h-10" />
+            <BrandLogoBox siteConfig={siteConfig} sizeClass="w-9 h-9" />
             <div className="min-w-0">
-              <div className="font-display-rf text-lg font-extrabold tracking-tight rf-logo-text truncate">
-                {siteConfig.siteName || 'RESPECT FANS'}
+              <div className="font-display-en text-base font-black tracking-[0.16em] rf-logo-text truncate">
+                {siteConfig.siteName || 'RESPECT LIVE'}
               </div>
-              <div className="text-[11px] text-purple-700/70 dark:text-purple-200/70 truncate">
-                {(isAr ? siteConfig.taglineAr : siteConfig.taglineEn) || 'Live Kick Studio'}
+              <div className="text-[11px] font-medium text-[#4B2E7A] dark:text-[#D5C9EB] truncate">
+                {(isAr ? siteConfig.taglineAr : siteConfig.taglineEn) || (isAr ? 'بثوث ريسبكت' : 'Broadcast Arena')}
               </div>
             </div>
           </button>
@@ -1878,7 +1882,7 @@ function RespectFansApp() {
                 className={`relative w-full min-h-[42px] px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap ${
                   active
                     ? 'text-white'
-                    : 'text-purple-900/75 dark:text-purple-100/80 hover:bg-purple-500/12'
+                    : 'text-[#2E1654] dark:text-[#EAE2FA] hover:bg-purple-500/12'
                 }`}
               >
                 {active && (
@@ -1919,7 +1923,7 @@ function RespectFansApp() {
           {/* انتقال فوري لأبرز البثوث المباشرة */}
           {liveStreams.length > 0 && (
             <div className="pt-4 mt-3 border-t border-purple-200/50 dark:border-purple-300/10 space-y-1.5">
-              <div className="px-2 flex items-center justify-between text-[11px] font-bold text-purple-800/70 dark:text-purple-200/65">
+              <div className="px-2 flex items-center justify-between text-[11px] font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
                 <span>{isAr ? 'مباشر الآن' : 'Live Channels'}</span>
                 <span className="font-tabular text-emerald-500">{liveStreams.length}</span>
               </div>
@@ -1937,7 +1941,11 @@ function RespectFansApp() {
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                      <span className="rs-eq-bars shrink-0" aria-hidden="true">
+                        <span className="rs-eq-bar" />
+                        <span className="rs-eq-bar" />
+                        <span className="rs-eq-bar" />
+                      </span>
                       <span className="text-xs font-bold truncate">{ch.displayName}</span>
                     </div>
                     {siteConfig.showViewerCounts !== false && (
@@ -1980,13 +1988,17 @@ function RespectFansApp() {
         <div className="p-3.5 m-3 rounded-2xl rf-surface-soft space-y-1.5 text-xs">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-bold">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="rs-eq-bars shrink-0" aria-hidden="true">
+                <span className="rs-eq-bar" />
+                <span className="rs-eq-bar" />
+                <span className="rs-eq-bar" />
+              </span>
               <span>{isAr ? 'البثوث الحية' : 'Live Now'}</span>
             </span>
-            <span className="font-tabular font-extrabold">{liveStreams.length}</span>
+            <span className="font-tabular font-extrabold text-[#7A00FF] dark:text-[#C9A8FF]">{liveStreams.length}</span>
           </div>
           {siteConfig.showViewerCounts !== false && (
-            <div className="flex items-center justify-between text-[11px] opacity-80">
+            <div className="flex items-center justify-between text-[11px] text-[#4B2E7A] dark:text-[#D5C9EB]">
               <span>{t.viewers}</span>
               <span className="font-tabular font-bold">{totalLiveViewers.toLocaleString()}</span>
             </div>
@@ -1997,7 +2009,7 @@ function RespectFansApp() {
       {/* الهيكل الرئيسي (رأس فائق النظافة للهواتف + سطح المكتب) */}
       <div className="flex-1 min-w-0 flex flex-col relative z-10">
         {siteConfig.tickerEnabled && tickerText.trim() && (
-          <div className="border-b border-purple-300/20 bg-gradient-to-r from-[#2D0D5C] via-[#5B21B6] to-[#2D0D5C] text-white text-xs font-bold py-1.5 overflow-hidden">
+          <div className="border-b border-[#C9A8FF]/20 bg-gradient-to-r from-[#1D043E] via-[#7A00FF] to-[#1D043E] text-white text-xs font-bold py-1.5 overflow-hidden">
             <div className="rf-ticker-track flex items-center gap-12">
               <span className="whitespace-nowrap px-4">{tickerText}</span>
               <span className="whitespace-nowrap px-4" aria-hidden="true">{tickerText}</span>
@@ -2007,7 +2019,7 @@ function RespectFansApp() {
           </div>
         )}
 
-        <header className="sticky top-0 z-30 border-b border-purple-200/75 dark:border-purple-300/12 bg-[#F7F4FF]/90 dark:bg-[#07030F]/90 rf-glass">
+        <header className="sticky top-0 z-30 border-b border-purple-200/75 dark:border-[#C9A8FF]/18 bg-[#F7F4FF]/90 dark:bg-[#0D0D0F]/92 rf-glass">
           <div
             style={{ maxWidth: 'var(--rf-max-width, 1280px)' }}
             className="mx-auto px-3.5 sm:px-6 h-14 lg:h-16 flex items-center justify-between gap-2.5"
@@ -2020,18 +2032,22 @@ function RespectFansApp() {
                 className="lg:hidden flex items-center gap-2 whitespace-nowrap shrink-0 min-h-[44px]"
               >
                 <BrandLogoBox siteConfig={siteConfig} sizeClass="w-8 h-8" />
-                <span className="font-display-rf text-base font-extrabold tracking-tight rf-logo-text max-w-[165px] truncate">
-                  {siteConfig.siteName || 'احداث ريسبكت'}
+                <span className="font-display-en text-sm font-black tracking-[0.14em] rf-logo-text max-w-[165px] truncate">
+                  {siteConfig.siteName || 'RESPECT LIVE'}
                 </span>
               </button>
 
-              <div className="hidden lg:flex items-center gap-2 text-xs font-bold text-purple-800/80 dark:text-purple-200/85">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <div className="hidden lg:flex items-center gap-2 text-xs font-bold text-[#2E1654] dark:text-[#DDD0FF]">
+                <span className="rs-eq-bars shrink-0" aria-hidden="true">
+                  <span className="rs-eq-bar" />
+                  <span className="rs-eq-bar" />
+                  <span className="rs-eq-bar" />
+                </span>
                 <span className="font-tabular">
                   {liveStreams.length} {t.liveBadge}
                 </span>
                 {siteConfig.showViewerCounts !== false && (
-                  <span className="opacity-70 font-tabular">
+                  <span className="text-[#4B2E7A] dark:text-[#D5C9EB] font-tabular">
                     · {totalLiveViewers.toLocaleString()} {t.viewers}
                   </span>
                 )}
@@ -2043,7 +2059,7 @@ function RespectFansApp() {
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
-                className="hidden lg:flex flex-1 max-w-sm min-h-[38px] px-3.5 rounded-xl rf-surface-soft hover:border-purple-400/50 items-center justify-between gap-2 text-xs text-purple-800/75 dark:text-purple-200/75 transition-colors"
+                className="hidden lg:flex flex-1 max-w-sm min-h-[38px] px-3.5 rounded-xl rf-surface-soft hover:border-purple-400/50 items-center justify-between gap-2 text-xs text-[#3D226B] dark:text-[#E2D6FA] transition-colors"
               >
                 <span className="flex items-center gap-2 truncate">
                   <SearchIcon className="w-4 h-4 shrink-0" />
@@ -2237,7 +2253,7 @@ function RespectFansApp() {
                 <button
                   type="button"
                   onClick={() => setAuthModalOpen(true)}
-                  className="min-h-[38px] px-4 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="min-h-[38px] px-4 py-1.5 rounded-xl rf-btn-primary rs-pulse-glow text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <UserIcon className="w-4 h-4" />
                   <span>{t.signIn}</span>
@@ -2353,8 +2369,10 @@ function RespectFansApp() {
                       mediaUnlocker.markUnlocked();
                       setMiniPlayerEligible(true);
                       setMiniPlayerDismissed(false);
-                      setIncomingReplay(null);
-                      setActiveReplayId(null);
+                      if (ch.slug !== activeChannel?.slug) {
+                        setIncomingReplay(null);
+                        setActiveReplayId(null);
+                      }
                       setActiveChannel(ch);
                     }}
                     onOpenProfile={(ch) => setProfileModalChannel(ch)}
@@ -2463,16 +2481,16 @@ function RespectFansApp() {
         </main>
 
         {/* فوتر مجتمع ريسبكت بروابط عاملة */}
-        <footer className="border-t border-purple-200/50 dark:border-purple-300/10 py-5 px-4 sm:px-6 pb-20 lg:pb-6 text-xs text-purple-800/70 dark:text-purple-200/70">
+        <footer className="border-t border-purple-200/50 dark:border-[#C9A8FF]/15 py-5 px-4 sm:px-6 pb-20 lg:pb-6 text-xs text-[#3D226B] dark:text-[#D5C9EB]">
           <div
             style={{ maxWidth: 'var(--rf-max-width, 1280px)' }}
             className="mx-auto flex flex-col sm:flex-row items-center justify-between gap-3"
           >
             <div className="flex items-center gap-2.5">
               <BrandLogoBox siteConfig={siteConfig} sizeClass="w-6 h-6" />
-              <span className="font-bold">
+              <span className="font-bold text-[#170A2E] dark:text-[#C9A8FF]">
                 {(isAr ? siteConfig.footerTextAr : siteConfig.footerTextEn) ||
-                  'احداث ريسبكت · جميع ستريمرز ريسبكت في مكان واحد · 2026'}
+                  'RESPECT LIVE · بثوث ريسبكت · 2026'}
               </span>
               {siteConfig.siteWatermarkText && (
                 <span className="px-2 py-0.5 rounded-lg rf-surface-soft text-[10px] font-bold">
@@ -2487,7 +2505,7 @@ function RespectFansApp() {
                   href={lnk.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-purple-700 dark:text-purple-300 hover:underline transition-colors"
+                  className="text-[#7A00FF] dark:text-[#C9A8FF] hover:underline transition-colors"
                 >
                   {lnk.label}
                 </a>
@@ -2495,28 +2513,28 @@ function RespectFansApp() {
               <button
                 type="button"
                 onClick={() => openView('about')}
-                className="hover:text-[#6C2BD9] dark:hover:text-white transition-colors"
+                className="hover:text-[#7A00FF] dark:hover:text-white transition-colors"
               >
                 {isAr ? 'عن ريسبكت' : 'About Respect'}
               </button>
               <button
                 type="button"
                 onClick={() => openView('about')}
-                className="hover:text-[#6C2BD9] dark:hover:text-white transition-colors"
+                className="hover:text-[#7A00FF] dark:hover:text-white transition-colors"
               >
                 {isAr ? 'الخصوصية' : 'Privacy'}
               </button>
               <button
                 type="button"
                 onClick={() => openView('settings')}
-                className="hover:text-[#6C2BD9] dark:hover:text-white transition-colors"
+                className="hover:text-[#7A00FF] dark:hover:text-white transition-colors"
               >
                 {isAr ? 'التطبيق والإشعارات' : 'App & Alerts'}
               </button>
               <button
                 type="button"
                 onClick={() => setChannelRequestModalOpen(true)}
-                className="text-[#6C2BD9] dark:text-[#C084FC] hover:underline"
+                className="text-[#7A00FF] dark:text-[#C9A8FF] hover:underline"
               >
                 {isAr ? 'طلب إضافة قناة' : 'Request Channel'}
               </button>
@@ -2585,7 +2603,7 @@ function RespectFansApp() {
       )}
 
       {/* شريط تنقل سفلي مضغوط ومريح للإبهام (<=15% sticky cap) */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[60px] pb-[env(safe-area-inset-bottom)] border-t border-purple-200/80 dark:border-purple-300/15 bg-[#F7F4FF]/95 dark:bg-[#07030F]/95 rf-glass grid grid-cols-5 items-center px-1">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[60px] pb-[env(safe-area-inset-bottom)] border-t border-purple-200/80 dark:border-[#C9A8FF]/18 bg-[#F7F4FF]/95 dark:bg-[#0D0D0F]/95 rf-glass grid grid-cols-5 items-center px-1">
         {mobileTabs.map((tabItem) => {
           const IconComp = tabItem.icon;
           const active = view === tabItem.id;
@@ -2597,15 +2615,15 @@ function RespectFansApp() {
               onClick={() => openView(tabItem.id)}
               className={`relative min-h-[44px] h-12 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
                 active
-                  ? 'text-[#6C2BD9] dark:text-[#F3E8FF]'
-                  : 'text-purple-900/55 dark:text-purple-200/65'
+                  ? 'text-[#7A00FF] dark:text-white'
+                  : 'text-[#3D226B] dark:text-[#D5C9EB]'
               }`}
             >
               {active && (
                 <motion.span
                   layoutId="rfMobileTabPill"
                   transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                  className="absolute inset-x-2 top-1 bottom-1 rounded-xl bg-purple-600/12 dark:bg-purple-500/22 border border-purple-400/25"
+                  className="absolute inset-x-2 top-1 bottom-1 rounded-xl bg-[#7A00FF]/12 dark:bg-[#7A00FF]/28 border border-[#C9A8FF]/25"
                 />
               )}
               <IconComp className={`relative z-10 w-5 h-5 transition-transform duration-150 ${active ? 'scale-110' : ''}`} />
@@ -2808,7 +2826,7 @@ function RespectFansApp() {
         onClose={() => setAuthModalOpen(false)}
         onSuccess={() =>
           showToast(
-            isAr ? 'أهلاً بك في RESPECT FANS' : 'Welcome to RESPECT FANS',
+            isAr ? 'أهلاً بك في RESPECT LIVE' : 'Welcome to RESPECT LIVE',
             isAr ? 'تم تسجيل دخولك بنجاح.' : 'Signed in successfully.'
           )
         }

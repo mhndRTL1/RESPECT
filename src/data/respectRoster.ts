@@ -164,7 +164,7 @@ export function rosterEntryToStreamItem(
     lastSeenHint: entry.lastSeenHint,
     isRespectMember: true,
     qualities: ['1080p60', '720p60', '480p', '360p'],
-    accentTheme: '#6C2BD9',
+    accentTheme: '#7A00FF',
   };
 }
 

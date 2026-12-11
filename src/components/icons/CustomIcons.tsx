@@ -1,47 +1,249 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { AvatarPreset } from '../../types';
 
 interface IconProps {
   className?: string;
 }
 
-// شعار مجتمع ريسبكت السداسي الأنيق بحرف R متدرج الأبعاد
-export const BrandLogoMark: React.FC<IconProps> = ({ className = 'w-9 h-9' }) => (
-  <svg viewBox="0 0 64 64" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <defs>
-      <linearGradient id="rfMarkBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#7C3AED" />
-        <stop offset="55%" stopColor="#5B21B6" />
-        <stop offset="100%" stopColor="#260E4D" />
-      </linearGradient>
-      <linearGradient id="rfMarkRim" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#E9D5FF" stopOpacity="0.85" />
-        <stop offset="100%" stopColor="#A855F7" stopOpacity="0.35" />
-      </linearGradient>
-      <linearGradient id="rfMarkAccent" x1="20" y1="16" x2="44" y2="48" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#FFFFFF" />
-        <stop offset="100%" stopColor="#DDD6FE" />
-      </linearGradient>
-    </defs>
-    <path
-      d="M32 3L57 17.5V46.5L32 61L7 46.5V17.5L32 3Z"
-      fill="url(#rfMarkBg)"
-      stroke="url(#rfMarkRim)"
-      strokeWidth="2.4"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M32 8.5L52 20V44L32 55.5L12 44V20L32 8.5Z"
-      stroke="rgba(255,255,255,0.16)"
-      strokeWidth="1.2"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M21 18.5C21 17.9 21.4 17.5 22 17.5H34.5C40.5 17.5 44.5 21.1 44.5 26.3C44.5 30.3 42.1 33.4 38.2 34.6L45.4 46.5H37.8L31.4 35.6H27.4V46.5H21V18.5ZM27.4 23.1V30.3H33.9C36.4 30.3 38.1 28.8 38.1 26.7C38.1 24.6 36.4 23.1 33.9 23.1H27.4Z"
-      fill="url(#rfMarkAccent)"
-    />
-    <circle cx="46.5" cy="17.5" r="2.6" fill="#34D399" />
-  </svg>
+// الشعار الرسمي المطابق لملف الهوية البصرية (حرف R بمثلثات حادة وفراغ سهم مؤشر ↖ يتجه لأعلى اليسار ويلتقي بالساق عند نقطة التقاطع)
+const R_MARK_PATH =
+  'M17 14 H83 L52 45 L82 75 L72 85 L45 58 L17 86 Z M29 26 H56 L45 37 L50 42 L43 49 L38 44 L29 53 Z';
+
+// الرمز المجرّد الرسمي R Mark بتدرج فضي معدني (أبيض -> رمادي فضي)
+export const RespectRMark: React.FC<{
+  className?: string;
+  variant?: 'gradient' | 'mono-white' | 'mono-ink';
+}> = ({ className = 'w-8 h-8', variant = 'gradient' }) => {
+  const uid = useId().replace(/:/g, '');
+  const gradId = `rsSilver_${uid}`;
+  const fillVal =
+    variant === 'mono-white'
+      ? '#FFFFFF'
+      : variant === 'mono-ink'
+        ? '#0D0D0F'
+        : `url(#${gradId})`;
+
+  return (
+    <svg viewBox="0 0 100 100" fill="none" className={`${className} shrink-0`} aria-hidden="true">
+      {variant === 'gradient' && (
+        <defs>
+          <linearGradient id={gradId} x1="50" y1="14" x2="50" y2="86" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="68%" stopColor="#E6E1F4" />
+            <stop offset="100%" stopColor="#9C9C9C" />
+          </linearGradient>
+        </defs>
+      )}
+      <path fillRule="evenodd" clipRule="evenodd" d={R_MARK_PATH} fill={fillVal} />
+    </svg>
+  );
+};
+
+// الشارة السداسية الرسمية بزوايا مسطحة الأعلى ومنحنية + هالة نيون منقطة (تحذف الهالة والإطار < 48px حسب ص 4)
+export const RespectHexBadge: React.FC<{
+  sizePx?: number;
+  className?: string;
+  variant?: 'neon' | 'dark';
+}> = ({ sizePx = 56, className = '', variant = 'neon' }) => {
+  const uid = useId().replace(/:/g, '');
+  const hexGradId = `rsHexGrad_${uid}`;
+  const markGradId = `rsHexMark_${uid}`;
+
+  if (sizePx < 48) {
+    return (
+      <div
+        style={{ width: sizePx, height: sizePx }}
+        className={`inline-flex items-center justify-center shrink-0 ${className}`}
+      >
+        <RespectRMark className="w-[82%] h-[82%]" />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{ width: sizePx, height: sizePx }}
+      className={`relative inline-flex items-center justify-center shrink-0 ${className}`}
+    >
+      <svg viewBox="0 0 120 120" fill="none" className="w-full h-full" aria-hidden="true">
+        <defs>
+          <linearGradient id={hexGradId} x1="16" y1="14" x2="104" y2="106" gradientUnits="userSpaceOnUse">
+            {variant === 'dark' ? (
+              <>
+                <stop offset="0%" stopColor="#1F1C28" />
+                <stop offset="100%" stopColor="#0D0D0F" />
+              </>
+            ) : (
+              <>
+                <stop offset="0%" stopColor="#8C00FF" />
+                <stop offset="50%" stopColor="#7A00FF" />
+                <stop offset="100%" stopColor="#5B0DF5" />
+              </>
+            )}
+          </linearGradient>
+          <linearGradient id={markGradId} x1="50" y1="14" x2="50" y2="86" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="70%" stopColor="#EAE4FA" />
+            <stop offset="100%" stopColor="#9C9C9C" />
+          </linearGradient>
+        </defs>
+        {/* هالة نيون منقطة بزوايا ناعمة */}
+        <path
+          d="M38 11 H82 Q89 11 93 17 L111 53 Q115 60 111 67 L93 103 Q89 109 82 109 H38 Q31 109 27 103 L9 67 Q5 60 9 53 L27 17 Q31 11 38 11 Z"
+          stroke={variant === 'dark' ? 'rgba(201,168,255,0.42)' : '#C9A8FF'}
+          strokeOpacity={variant === 'dark' ? 0.55 : 0.68}
+          strokeWidth="2"
+          strokeDasharray="3.2 4.8"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M42 18 H78 Q84 18 87 23 L103 54 Q106 60 103 66 L87 97 Q84 102 78 102 H42 Q36 102 33 97 L17 66 Q14 60 17 54 L33 23 Q36 18 42 18 Z"
+          fill={`url(#${hexGradId})`}
+          stroke={variant === 'dark' ? 'rgba(201,168,255,0.48)' : 'rgba(255,255,255,0.34)'}
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <g transform="translate(31 31) scale(0.58)">
+          <path fillRule="evenodd" clipRule="evenodd" d={R_MARK_PATH} fill={`url(#${markGradId})`} />
+        </g>
+      </svg>
+    </div>
+  );
+};
+
+export const RespectDarkBadge: React.FC<{ sizePx?: number; className?: string }> = ({
+  sizePx = 56,
+  className = '',
+}) => <RespectHexBadge sizePx={sizePx} className={className} variant="dark" />;
+
+// القفل الرسمي لبثوث ريسبكت (أفقي / عمودي) مطابق لصفحة 5 و 6
+export const RespectLiveLockup: React.FC<{
+  layout?: 'horizontal' | 'stacked';
+  isLive?: boolean;
+  subtitleAr?: string;
+  className?: string;
+}> = ({ layout = 'horizontal', isLive = true, subtitleAr = 'بثوث ريسبكت', className = '' }) => {
+  if (layout === 'stacked') {
+    return (
+      <div className={`inline-flex flex-col items-center text-center gap-2.5 ${className}`}>
+        <RespectHexBadge sizePx={68} />
+        <div className="space-y-1">
+          <div className="font-display-en text-2xl sm:text-3xl font-black text-white tracking-[0.22em]">
+            RESPECT
+          </div>
+          <div className="flex items-center justify-center gap-2 text-xs">
+            <span className="text-[#C9A8FF]/70">—</span>
+            {isLive && <span className="w-2 h-2 rounded-full bg-[#2EE6A6]" />}
+            <span className="font-live-kanit text-[#C9A8FF]">LIVE</span>
+            <span className="text-[#C9A8FF]/70">—</span>
+          </div>
+          <div className="font-display-rf text-xs font-bold text-[#D5C9EB]">{subtitleAr}</div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`inline-flex items-center gap-3 sm:gap-4 ${className}`}>
+      <RespectHexBadge sizePx={50} />
+      <span className="w-px h-9 bg-[#C9A8FF]/28 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 text-start">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <span className="font-display-en text-lg sm:text-2xl font-black text-[#170A2E] dark:text-white tracking-[0.18em]">
+            RESPECT
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-live-kanit text-xs sm:text-sm text-[#7A00FF] dark:text-[#C9A8FF]">
+            {isLive && <span className="w-2 h-2 rounded-full bg-[#2EE6A6]" />}
+            <span>LIVE</span>
+          </span>
+        </div>
+        <div className="font-display-rf text-[11px] sm:text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
+          {subtitleAr}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// طبقة الزخرفة الهندسية الهادئة بالهوامش (سداسيات وأسهم مؤشر نيون كما في ص 10 و ص 14)
+export const RespectAmbientLayer: React.FC<{ disabled?: boolean }> = ({ disabled = false }) => {
+  if (disabled) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="fixed inset-0 pointer-events-none z-0 overflow-hidden hidden sm:block opacity-80"
+    >
+      {/* سداسي نيون بزوايا منحنية بالهامش العلوي */}
+      <svg
+        viewBox="0 0 120 120"
+        fill="none"
+        className="absolute top-20 end-6 w-28 h-28 text-[#8C00FF]/24 rs-ambient-float-a"
+      >
+        <path
+          d="M40 14 H80 Q86 14 90 20 L108 54 Q111 60 108 66 L90 100 Q86 106 80 106 H40 Q34 106 30 100 L12 66 Q9 60 12 54 L30 20 Q34 14 40 14 Z"
+          stroke="currentColor"
+          strokeWidth="2.4"
+        />
+      </svg>
+
+      {/* مؤشر سهم ↖ خافت في الهامش الأوسط */}
+      <svg
+        viewBox="0 0 64 64"
+        fill="none"
+        className="absolute top-1/2 start-6 w-12 h-12 text-[#8C00FF]/22 rs-ambient-float-b"
+      >
+        <path
+          d="M14 14 H44 L33 25 L45 37 L37 45 L25 33 L14 44 Z"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinejoin="miter"
+        />
+      </svg>
+
+      {/* مؤشر سهم ↖ مزدوج صاعد أسفل اليمين */}
+      <svg
+        viewBox="0 0 64 64"
+        fill="none"
+        className="absolute bottom-28 end-10 w-10 h-10 text-[#C9A8FF]/18 rs-ambient-float-b"
+      >
+        <path
+          d="M18 18 H42 L32 28 L44 40 L38 46 L26 34 L18 42 Z"
+          fill="currentColor"
+          fillOpacity="0.16"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        />
+      </svg>
+
+      {/* سداسي نيون منقط سفلي بالهامش */}
+      <svg
+        viewBox="0 0 120 120"
+        fill="none"
+        className="absolute bottom-20 start-10 w-24 h-24 text-[#C9A8FF]/16 rs-ambient-float-a"
+      >
+        <path
+          d="M40 14 H80 Q86 14 90 20 L108 54 Q111 60 108 66 L90 100 Q86 106 80 106 H40 Q34 106 30 100 L12 66 Q9 60 12 54 L30 20 Q34 14 40 14 Z"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeDasharray="6 6"
+        />
+      </svg>
+    </div>
+  );
+};
+
+// شعار العلامة الرئيسي: يعرض الرمز المجرّد في الأحجام المدمجة والشارة السداسية عند المقاسات >= 48px
+export const BrandLogoMark: React.FC<IconProps & { showFrame?: boolean }> = ({
+  className = 'w-9 h-9',
+  showFrame = false,
+}) => (
+  <div className={`${className} inline-flex items-center justify-center shrink-0 rf-icon-glow`}>
+    {showFrame ? (
+      <RespectHexBadge sizePx={48} className="w-full h-full" />
+    ) : (
+      <RespectRMark className="w-full h-full" />
+    )}
+  </div>
 );
 
 export const AVATAR_PRESET_IDS: AvatarPreset[] = [
@@ -63,20 +265,19 @@ const AvatarPresetArtwork: React.FC<{ preset: AvatarPreset; className?: string }
         <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
           <defs>
             <linearGradient id="avCrownBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#6C2BD9" />
-              <stop offset="100%" stopColor="#1A0B2E" />
+              <stop offset="0%" stopColor="#7A00FF" />
+              <stop offset="100%" stopColor="#1D043E" />
             </linearGradient>
           </defs>
-          <rect width="64" height="64" rx="18" fill="url(#avCrownBg)" />
+          <rect width="64" height="64" rx="16" fill="url(#avCrownBg)" />
           <path
             d="M14 43L18 22L27 31L32 18L37 31L46 22L50 43H14Z"
-            fill="#F59E0B"
-            fillOpacity="0.9"
+            fill="#FFB020"
             stroke="#FDE68A"
             strokeWidth="2"
-            strokeLinejoin="round"
+            strokeLinejoin="miter"
           />
-          <rect x="16" y="45" width="32" height="4" rx="2" fill="#C4B5FD" />
+          <rect x="16" y="45" width="32" height="4" fill="#C9A8FF" />
         </svg>
       );
     case 'phoenix':
@@ -84,20 +285,20 @@ const AvatarPresetArtwork: React.FC<{ preset: AvatarPreset; className?: string }
         <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
           <defs>
             <linearGradient id="avPhoeBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#4C1D95" />
+              <stop offset="0%" stopColor="#5B0DF5" />
               <stop offset="100%" stopColor="#831843" />
             </linearGradient>
           </defs>
-          <rect width="64" height="64" rx="18" fill="url(#avPhoeBg)" />
+          <rect width="64" height="64" rx="16" fill="url(#avPhoeBg)" />
           <path
-            d="M32 14C39 22 47 26 47 36C47 43.5 40.3 49 32 49C23.7 49 17 43.5 17 36C17 28 23 24 27 19C28 24 30 26 32 14Z"
+            d="M32 14L47 34L38 49H26L17 34L32 14Z"
             fill="#F472B6"
-            fillOpacity="0.85"
+            fillOpacity="0.88"
             stroke="#FFFFFF"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
+            strokeWidth="1.9"
+            strokeLinejoin="miter"
           />
-          <circle cx="32" cy="37" r="5" fill="#FDE68A" />
+          <polygon points="32,27 37,37 32,42 27,37" fill="#FDE68A" />
         </svg>
       );
     case 'aurora':
@@ -105,24 +306,14 @@ const AvatarPresetArtwork: React.FC<{ preset: AvatarPreset; className?: string }
         <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
           <defs>
             <linearGradient id="avAurBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#1E1B4B" />
+              <stop offset="0%" stopColor="#170746" />
               <stop offset="100%" stopColor="#0EA5E9" />
             </linearGradient>
           </defs>
-          <rect width="64" height="64" rx="18" fill="url(#avAurBg)" />
-          <path
-            d="M12 40C20 26 28 22 36 28C43 33 48 25 52 18"
-            stroke="#38BDF8"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-          />
-          <path
-            d="M12 48C22 34 32 34 40 38C46 41 50 36 52 30"
-            stroke="#A78BFA"
-            strokeWidth="4"
-            strokeLinecap="round"
-          />
-          <circle cx="22" cy="21" r="3" fill="#FFFFFF" />
+          <rect width="64" height="64" rx="16" fill="url(#avAurBg)" />
+          <path d="M12 42L28 24L38 32L52 16" stroke="#38BDF8" strokeWidth="4.2" strokeLinecap="square" />
+          <path d="M12 49L28 33L40 40L52 28" stroke="#C9A8FF" strokeWidth="3.6" strokeLinecap="square" />
+          <polygon points="20,17 24,21 20,25 16,21" fill="#FFFFFF" />
         </svg>
       );
     case 'shield':
@@ -130,18 +321,18 @@ const AvatarPresetArtwork: React.FC<{ preset: AvatarPreset; className?: string }
         <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
           <defs>
             <linearGradient id="avShBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#2D1B4E" />
-              <stop offset="100%" stopColor="#6C2BD9" />
+              <stop offset="0%" stopColor="#1D043E" />
+              <stop offset="100%" stopColor="#7A00FF" />
             </linearGradient>
           </defs>
-          <rect width="64" height="64" rx="18" fill="url(#avShBg)" />
+          <rect width="64" height="64" rx="16" fill="url(#avShBg)" />
           <path
-            d="M32 13L47 19.5V31.5C47 41.5 40.5 48.5 32 51.5C23.5 48.5 17 41.5 17 31.5V19.5L32 13Z"
-            fill="rgba(255,255,255,0.16)"
-            stroke="#DDD6FE"
+            d="M32 13L47 19V33L32 51L17 33V19L32 13Z"
+            fill="rgba(255,255,255,0.14)"
+            stroke="#C9A8FF"
             strokeWidth="2.2"
           />
-          <path d="M26 32L30.5 36.5L39 27.5" stroke="#34D399" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M25 32L30 37L40 26" stroke="#2EE6A6" strokeWidth="3" strokeLinecap="square" />
         </svg>
       );
     case 'pulse':
@@ -150,17 +341,16 @@ const AvatarPresetArtwork: React.FC<{ preset: AvatarPreset; className?: string }
           <defs>
             <linearGradient id="avPlsBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#3B0764" />
-              <stop offset="100%" stopColor="#0F172A" />
+              <stop offset="100%" stopColor="#0D0D0F" />
             </linearGradient>
           </defs>
-          <rect width="64" height="64" rx="18" fill="url(#avPlsBg)" />
-          <circle cx="32" cy="32" r="18" stroke="#A78BFA" strokeOpacity="0.4" strokeWidth="2" />
+          <rect width="64" height="64" rx="16" fill="url(#avPlsBg)" />
+          <path d="M22 14H42L52 32L42 50H22L12 32Z" stroke="#C9A8FF" strokeOpacity="0.45" strokeWidth="2" />
           <path
-            d="M15 33H24L28 21L35 43L40 29L44 33H49"
-            stroke="#38BDF8"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            d="M14 32H23L28 20L35 44L40 28L44 32H50"
+            stroke="#2EE6A6"
+            strokeWidth="3"
+            strokeLinecap="square"
           />
         </svg>
       );
@@ -170,19 +360,14 @@ const AvatarPresetArtwork: React.FC<{ preset: AvatarPreset; className?: string }
         <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
           <defs>
             <linearGradient id="avRoyBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#7C3AED" />
-              <stop offset="100%" stopColor="#1A0B2E" />
+              <stop offset="0%" stopColor="#8C00FF" />
+              <stop offset="100%" stopColor="#1D043E" />
             </linearGradient>
           </defs>
-          <rect width="64" height="64" rx="18" fill="url(#avRoyBg)" />
-          <circle cx="32" cy="24" r="8.5" fill="rgba(255,255,255,0.9)" />
-          <path
-            d="M17 49C18.8 40.2 24.5 36 32 36C39.5 36 45.2 40.2 47 49"
-            fill="rgba(196,181,253,0.45)"
-            stroke="#FFFFFF"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
+          <rect width="64" height="64" rx="16" fill="url(#avRoyBg)" />
+          <g transform="translate(13 13) scale(0.38)">
+            <path fillRule="evenodd" clipRule="evenodd" d={R_MARK_PATH} fill="#FFFFFF" />
+          </g>
         </svg>
       );
   }
@@ -217,434 +402,448 @@ export const UserAvatar: React.FC<{
   );
 };
 
-// أيقونات SVG مخصصة منحنية من الصفر مع توهج تفاعلي عند الضغط والتحويم
+// ============================================================================
+// عائلة أيقونات RESPECT الهندسية الموحّدة (حواف حادة بزاوية 45° + خطوط تقنية نظيفة)
+// ============================================================================
+
 export const HomeIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
     <path
-      d="M4.2 10.6C4.2 9.8 4.6 9.1 5.2 8.6L10.7 4.4C11.5 3.8 12.5 3.8 13.3 4.4L18.8 8.6C19.4 9.1 19.8 9.8 19.8 10.6V17.6C19.8 19.4 18.4 20.8 16.6 20.8H7.4C5.6 20.8 4.2 19.4 4.2 17.6V10.6Z"
-      fill="currentColor"
-      fillOpacity="0.14"
+      d="M4 10.5L12 3.8L20 10.5V19.5H15V14H9V19.5H4V10.5Z"
       stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeWidth="1.9"
+      strokeLinejoin="miter"
     />
-    <path
-      d="M9.6 20.5V15.4C9.6 14.1 10.7 13 12 13C13.3 13 14.4 14.1 14.4 15.4V20.5"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-    />
+    <path d="M12 7.2L14 9.2H10L12 7.2Z" fill="currentColor" />
   </svg>
 );
 
 export const PlayIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path
-      d="M7.8 6.3C7.8 5.1 9.1 4.4 10.1 5.1L18.3 10.6C19.2 11.2 19.2 12.6 18.3 13.2L10.1 18.7C9.1 19.4 7.8 18.7 7.8 17.5V6.3Z"
+    <polygon
+      points="7,5 19.5,12 7,19"
       fill="currentColor"
-      fillOpacity="0.28"
+      fillOpacity="0.24"
       stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinejoin="round"
+      strokeWidth="1.9"
+      strokeLinejoin="miter"
     />
+    <path d="M10.5 9.2L15 12L10.5 14.8V9.2Z" fill="currentColor" />
   </svg>
 );
 
 export const PauseIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M8.5 6.5C8.5 5.7 9.1 5 9.9 5C10.7 5 11.3 5.7 11.3 6.5V17.5C11.3 18.3 10.7 19 9.9 19C9.1 19 8.5 18.3 8.5 17.5V6.5Z" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M13.7 6.5C13.7 5.7 14.3 5 15.1 5C15.9 5 16.5 5.7 16.5 6.5V17.5C16.5 18.3 15.9 19 15.1 19C14.3 19 13.7 18.3 13.7 17.5V6.5Z" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="1.7" />
+    <path d="M6.5 5H10.2V19H6.5V5Z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.9" />
+    <path d="M13.8 5H17.5V19H13.8V5Z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.9" />
   </svg>
 );
 
 export const VolumeIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
     <path
-      d="M5 10.2C5 9.5 5.5 9 6.2 9H8.8L12.7 5.8C13.5 5.1 14.6 5.7 14.6 6.7V17.3C14.6 18.3 13.5 18.9 12.7 18.2L8.8 15H6.2C5.5 15 5 14.5 5 13.8V10.2Z"
+      d="M4 9.5H8L13.5 5V19L8 14.5H4V9.5Z"
       fill="currentColor"
-      fillOpacity="0.18"
+      fillOpacity="0.2"
       stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinejoin="round"
+      strokeWidth="1.9"
+      strokeLinejoin="miter"
     />
-    <path d="M17.2 9.2C18.3 10.1 18.9 11 18.9 12C18.9 13 18.3 13.9 17.2 14.8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-    <path d="M19.3 7C20.8 8.3 21.6 10 21.6 12C21.6 14 20.8 15.7 19.3 17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeOpacity="0.6" />
+    <path d="M16.8 8.5L18.8 10.5V13.5L16.8 15.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    <path d="M19.5 6L21.5 8V16L19.5 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeOpacity="0.65" />
   </svg>
 );
 
 export const MuteIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
     <path
-      d="M5 10.2C5 9.5 5.5 9 6.2 9H8.8L12.7 5.8C13.5 5.1 14.6 5.7 14.6 6.7V17.3C14.6 18.3 13.5 18.9 12.7 18.2L8.8 15H6.2C5.5 15 5 14.5 5 13.8V10.2Z"
+      d="M4 9.5H8L13.5 5V19L8 14.5H4V9.5Z"
       fill="currentColor"
-      fillOpacity="0.16"
+      fillOpacity="0.18"
       stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinejoin="round"
+      strokeWidth="1.9"
+      strokeLinejoin="miter"
     />
-    <path d="M17 9.6C18.4 11 19.6 12.4 21 14.2M21 9.6C19.6 11.2 18.4 12.6 17 14.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M16.5 9.2L21 14.8M21 9.2L16.5 14.8" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
   </svg>
 );
 
 export const FullscreenIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M4.5 9V6.8C4.5 5.5 5.5 4.5 6.8 4.5H9M15 4.5H17.2C18.5 4.5 19.5 5.5 19.5 6.8V9M19.5 15V17.2C19.5 18.5 18.5 19.5 17.2 19.5H15M9 19.5H6.8C5.5 19.5 4.5 18.5 4.5 17.2V15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <path
+      d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="square"
+    />
+    <polygon points="8.5,8.5 12,8.5 8.5,12" fill="currentColor" />
   </svg>
 );
 
 export const PipIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <rect x="3.2" y="5" width="17.6" height="14" rx="3.4" stroke="currentColor" strokeWidth="1.7" />
-    <rect x="11.2" y="10.8" width="7.4" height="5.6" rx="1.8" fill="currentColor" fillOpacity="0.28" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M3 5H21V19H3V5Z" stroke="currentColor" strokeWidth="1.85" />
+    <path d="M12 11.5H18.5V16.5H12V11.5Z" fill="currentColor" fillOpacity="0.28" stroke="currentColor" strokeWidth="1.65" />
+    <path d="M7 8.5L10.2 11.7M10.2 11.7H7.8M10.2 11.7V9.3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
   </svg>
 );
 
 export const TheaterIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <rect x="3" y="5.8" width="18" height="12.4" rx="3.2" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M6.8 10C10.2 9.4 13.8 9.4 17.2 10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    <path d="M7.2 14.5H13.6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeOpacity="0.6" />
+    <path d="M2.5 5.5H21.5V18.5H2.5V5.5Z" stroke="currentColor" strokeWidth="1.85" />
+    <path d="M5.5 9L7.5 7H16.5L18.5 9" stroke="currentColor" strokeWidth="1.75" strokeLinecap="square" />
+    <path d="M5.5 15.5H18.5" stroke="currentColor" strokeWidth="1.75" strokeOpacity="0.65" />
   </svg>
 );
 
 export const MultiViewIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <rect x="3.8" y="4" width="7.2" height="7" rx="2.2" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.65" />
-    <rect x="13" y="4" width="7.2" height="7" rx="2.2" fill="currentColor" fillOpacity="0.12" stroke="currentColor" strokeWidth="1.65" />
-    <rect x="3.8" y="13" width="7.2" height="7" rx="2.2" fill="currentColor" fillOpacity="0.12" stroke="currentColor" strokeWidth="1.65" />
-    <rect x="13" y="13" width="7.2" height="7" rx="2.2" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.65" />
+    <path d="M3.5 3.5H10.5V10.5H3.5V3.5Z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M13.5 3.5H20.5V10.5H13.5V3.5Z" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M3.5 13.5H10.5V20.5H3.5V13.5Z" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M13.5 13.5H20.5V20.5H13.5V13.5Z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.8" />
   </svg>
 );
 
 export const HeartIcon: React.FC<IconProps & { filled?: boolean }> = ({ className = 'w-5 h-5', filled }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
     <path
-      d="M12 20C12 20 4.2 14.7 4.2 9.1C4.2 6.4 6.3 4.4 8.8 4.4C10.3 4.4 11.4 5.2 12 6.2C12.6 5.2 13.7 4.4 15.2 4.4C17.7 4.4 19.8 6.4 19.8 9.1C19.8 14.7 12 20 12 20Z"
+      d="M12 20.5L3.5 12V7.2L6.8 4H10.2L12 6.2L13.8 4H17.2L20.5 7.2V12L12 20.5Z"
       fill="currentColor"
-      fillOpacity={filled ? '0.9' : '0.14'}
+      fillOpacity={filled ? '0.95' : '0.16'}
       stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinejoin="round"
+      strokeWidth="1.85"
+      strokeLinejoin="miter"
     />
   </svg>
 );
 
 export const PlusIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="12" cy="12" r="8.6" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.65" />
-    <path d="M12 8.2V15.8M8.2 12H15.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M7 3.5H17L20.5 7V17L17 20.5H7L3.5 17V7L7 3.5Z" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M12 8V16M8 12H16" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
   </svg>
 );
 
 export const SearchIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="10.8" cy="10.8" r="6.4" fill="currentColor" fillOpacity="0.12" stroke="currentColor" strokeWidth="1.8" />
-    <path d="M15.8 15.8C17.2 17.2 18.6 18.6 19.8 19.8" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    <path d="M7.5 4H13.5L17 7.5V13.5L13.5 17H7.5L4 13.5V7.5L7.5 4Z" stroke="currentColor" strokeWidth="1.9" />
+    <path d="M15.8 15.8L20.2 20.2" stroke="currentColor" strokeWidth="2.1" strokeLinecap="square" />
   </svg>
 );
 
 export const StatsIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path
-      d="M4.5 16.5C7 14 9 10.5 11.5 11.5C13.8 12.5 15.8 7 19.5 5.5"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-    />
-    <path
-      d="M4.5 19.5H19.5"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeOpacity="0.55"
-    />
-    <circle cx="19.5" cy="5.5" r="2" fill="currentColor" />
+    <path d="M4 17L9.5 11L13.5 13.5L19.5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+    <path d="M15.5 6H19.5V10" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+    <path d="M4 20H20" stroke="currentColor" strokeWidth="1.8" strokeOpacity="0.6" />
   </svg>
 );
 
 export const BellIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
     <path
-      d="M6.6 15.2V10.6C6.6 7.5 9 5.2 12 5.2C15 5.2 17.4 7.5 17.4 10.6V15.2C17.4 16 18.2 16.8 19 17.4H5C5.8 16.8 6.6 16 6.6 15.2Z"
+      d="M7 9.5L12 4.5L17 9.5V15.2L19.5 17.5H4.5L7 15.2V9.5Z"
       fill="currentColor"
       fillOpacity="0.16"
       stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinejoin="round"
+      strokeWidth="1.85"
+      strokeLinejoin="miter"
     />
-    <path d="M10 19.3C10.5 20.2 11.2 20.6 12 20.6C12.8 20.6 13.5 20.2 14 19.3" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+    <path d="M10 19.5H14" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
   </svg>
 );
 
 export const SettingsIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="12" cy="12" r="3.2" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.75" />
-    <path
-      d="M12 3.8V5.6M12 18.4V20.2M3.8 12H5.6M18.4 12H20.2M6.2 6.2L7.5 7.5M16.5 16.5L17.8 17.8M17.8 6.2L16.5 7.5M7.5 16.5L6.2 17.8"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-    />
+    <path d="M8.5 3.5H15.5L20.5 12L15.5 20.5H8.5L3.5 12L8.5 3.5Z" stroke="currentColor" strokeWidth="1.85" />
+    <polygon points="10.2,9 13.8,9 15.5,12 13.8,15 10.2,15 8.5,12" fill="currentColor" fillOpacity="0.28" stroke="currentColor" strokeWidth="1.6" />
   </svg>
 );
 
 export const ShieldIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
     <path
-      d="M12 3.8C14.8 5.2 16.8 6 18.8 6.6V11.8C18.8 16.2 15.8 19.3 12 20.6C8.2 19.3 5.2 16.2 5.2 11.8V6.6C7.2 6 9.2 5.2 12 3.8Z"
+      d="M12 3.2L19.5 6.4V12.4L12 20.8L4.5 12.4V6.4L12 3.2Z"
       fill="currentColor"
       fillOpacity="0.18"
       stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinejoin="round"
+      strokeWidth="1.85"
+      strokeLinejoin="miter"
     />
-    <path d="M9.5 12.2C10.2 12.9 10.7 13.4 11.3 13.9C12.5 12.6 13.6 11.5 14.8 10.3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M9 12L11.2 14.2L15.5 9.8" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
   </svg>
 );
 
 export const InfoIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.75" />
-    <path d="M12 11.2V16" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-    <circle cx="12" cy="8.2" r="1.1" fill="currentColor" />
+    <path d="M7.5 3.8H16.5L20.2 7.5V16.5L16.5 20.2H7.5L3.8 16.5V7.5L7.5 3.8Z" stroke="currentColor" strokeWidth="1.85" />
+    <path d="M12 11V16.2" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+    <rect x="11" y="7" width="2" height="2" fill="currentColor" />
   </svg>
 );
 
 export const ChatIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
     <path
-      d="M4.5 7.4C4.5 5.8 5.8 4.5 7.4 4.5H16.6C18.2 4.5 19.5 5.8 19.5 7.4V13.6C19.5 15.2 18.2 16.5 16.6 16.5H10L5.3 19.8V16.2C4.8 15.6 4.5 14.6 4.5 13.6V7.4Z"
+      d="M4 4.5H20V16H10L5 20V16H4V4.5Z"
       fill="currentColor"
       fillOpacity="0.16"
       stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinejoin="round"
+      strokeWidth="1.85"
+      strokeLinejoin="miter"
     />
-    <path d="M8.5 9.5H15.5M8.5 12.5H13" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+    <path d="M8 9H16M8 12.5H13" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
   </svg>
 );
 
 export const SendIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M4.4 11.8C8.8 9.7 13.8 7.3 19.5 4.8C18.3 9.7 17.2 14.5 16.2 19.2L11.5 14.5L4.4 11.8Z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" />
+    <path
+      d="M3.8 11.5L20.2 4.2L16.2 19.8L11.4 14.2L3.8 11.5Z"
+      fill="currentColor"
+      fillOpacity="0.24"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinejoin="miter"
+    />
+    <path d="M11.4 14.2L20.2 4.2" stroke="currentColor" strokeWidth="1.65" />
   </svg>
 );
 
 export const DragHandleIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="9" cy="7" r="1.4" fill="currentColor" />
-    <circle cx="15" cy="7" r="1.4" fill="currentColor" />
-    <circle cx="9" cy="12" r="1.4" fill="currentColor" />
-    <circle cx="15" cy="12" r="1.4" fill="currentColor" />
-    <circle cx="9" cy="17" r="1.4" fill="currentColor" />
-    <circle cx="15" cy="17" r="1.4" fill="currentColor" />
+    <rect x="7.5" y="5.5" width="3" height="3" fill="currentColor" />
+    <rect x="13.5" y="5.5" width="3" height="3" fill="currentColor" />
+    <rect x="7.5" y="10.5" width="3" height="3" fill="currentColor" />
+    <rect x="13.5" y="10.5" width="3" height="3" fill="currentColor" />
+    <rect x="7.5" y="15.5" width="3" height="3" fill="currentColor" />
+    <rect x="13.5" y="15.5" width="3" height="3" fill="currentColor" />
   </svg>
 );
 
 export const TrashIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M5.5 7.2H18.5M9.5 7.2V5.4C9.5 4.8 10 4.4 10.5 4.4H13.5C14 4.4 14.5 4.8 14.5 5.4V7.2M7.6 7.2L8.3 17.8C8.4 18.8 9.2 19.5 10.2 19.5H13.8C14.8 19.5 15.6 18.8 15.7 17.8L16.4 7.2" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M5 7H19M9.5 7V4.5H14.5V7M7.2 7L8.2 19.5H15.8L16.8 7" stroke="currentColor" strokeWidth="1.85" strokeLinecap="square" />
+    <path d="M10.5 10.5V16M13.5 10.5V16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="square" />
   </svg>
 );
 
 export const ShareIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="17.5" cy="6" r="2.5" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.6" />
-    <circle cx="6.5" cy="12" r="2.5" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.6" />
-    <circle cx="17.5" cy="18" r="2.5" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.6" />
-    <path d="M8.8 10.8L15.2 7.2M8.8 13.2L15.2 16.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    <polygon points="18,3.5 20.5,6 18,8.5 15.5,6" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="1.75" />
+    <polygon points="6,9.5 8.5,12 6,14.5 3.5,12" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="1.75" />
+    <polygon points="18,15.5 20.5,18 18,20.5 15.5,18" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="1.75" />
+    <path d="M8.5 10.8L15.5 7.2M8.5 13.2L15.5 16.8" stroke="currentColor" strokeWidth="1.8" />
   </svg>
 );
 
 export const DownloadIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M12 4.5V14.8M12 14.8C10.7 13.5 9.5 12.3 8.2 11M12 14.8C13.3 13.5 14.5 12.3 15.8 11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="M5.2 18.5C9.7 19.1 14.3 19.1 18.8 18.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M12 4V14.5M8 11L12 15L16 11" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+    <path d="M4.5 16.5V19.5H19.5V16.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
   </svg>
 );
 
 export const LockIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <rect x="5.5" y="10.5" width="13" height="9" rx="3" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M8.5 10.5V7.8C8.5 5.8 10 4.5 12 4.5C14 4.5 15.5 5.8 15.5 7.8V10.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    <path d="M5 10.5H19V19.5H5V10.5Z" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.85" />
+    <path d="M8 10.5V7.2L10.2 5H13.8L16 7.2V10.5" stroke="currentColor" strokeWidth="1.85" />
+    <rect x="11" y="13.5" width="2" height="3" fill="currentColor" />
   </svg>
 );
 
 export const CheckIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M5.5 12.5C7.1 14.1 8.4 15.4 9.8 16.8C12.7 13.7 15.6 10.6 18.5 7.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M5 12.2L9.8 17L19 7" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" />
   </svg>
 );
 
 export const CloseIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M6.8 6.8C10.4 10.4 13.6 13.6 17.2 17.2M17.2 6.8C13.6 10.4 10.4 13.6 6.8 17.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    <path d="M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="square" />
   </svg>
 );
 
 export const UserIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="12" cy="8.4" r="3.6" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.75" />
-    <path d="M5.2 19.4C6 16.1 8.6 14.3 12 14.3C15.4 14.3 18 16.1 18.8 19.4" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+    <polygon points="12,4 16,7.5 14.8,12 9.2,12 8,7.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M4.5 19.8L7.2 14.5H16.8L19.5 19.8" stroke="currentColor" strokeWidth="1.85" strokeLinecap="square" />
   </svg>
 );
 
 export const UserEditIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="10" cy="8" r="3.2" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M4.2 19C4.7 15.8 7.2 14 10 14C11.4 14 12.7 14.4 13.7 15.1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    <path d="M15.2 18.8L19.6 14.4L21 15.8L16.6 20.2H15.2V18.8Z" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+    <polygon points="10,4 13.5,7 12.5,11 7.5,11 6.5,7" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M4 19.5L6.5 14H13.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
+    <path d="M14.5 18.8L19.4 13.9L21 15.5L16.1 20.4H14.5V18.8Z" fill="currentColor" fillOpacity="0.26" stroke="currentColor" strokeWidth="1.6" />
   </svg>
 );
 
 export const SunIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="12" cy="12" r="4.2" fill="currentColor" fillOpacity="0.24" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M12 3V5.2M12 18.8V21M3 12H5.2M18.8 12H21M5.6 5.6L7.2 7.2M16.8 16.8L18.4 18.4M18.4 5.6L16.8 7.2M7.2 16.8L5.6 18.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    <polygon points="12,7 15.5,9 15.5,15 12,17 8.5,15 8.5,9" fill="currentColor" fillOpacity="0.24" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M12 2.8V5M12 19V21.2M2.8 12H5M19 12H21.2M5.5 5.5L7.1 7.1M16.9 16.9L18.5 18.5M18.5 5.5L16.9 7.1M7.1 16.9L5.5 18.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
   </svg>
 );
 
 export const MoonIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M19.5 14.2C18.4 14.7 17.2 15 15.9 15C11.5 15 8 11.5 8 7.1C8 5.8 8.3 4.6 8.8 3.5C5.7 4.6 3.5 7.6 3.5 11.2C3.5 15.8 7.2 19.5 11.8 19.5C15.4 19.5 18.4 17.3 19.5 14.2Z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    <path
+      d="M19.5 14.5L14.5 19.5H7.5L4 14.5V8.5L9.5 4H11L9 9.5L14.5 14.5H19.5Z"
+      fill="currentColor"
+      fillOpacity="0.22"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="miter"
+    />
   </svg>
 );
 
 export const GlobeIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity="0.1" stroke="currentColor" strokeWidth="1.7" />
-    <ellipse cx="12" cy="12" rx="4" ry="8.5" stroke="currentColor" strokeWidth="1.5" />
-    <path d="M4 12H20" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M8 3.5H16L20.5 8V16L16 20.5H8L3.5 16V8L8 3.5Z" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M12 3.5L9 12L12 20.5M12 3.5L15 12L12 20.5M3.5 12H20.5" stroke="currentColor" strokeWidth="1.6" />
   </svg>
 );
 
 export const SignalIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M4.5 17V14.2M9.5 17V11.2M14.5 17V8.2M19.5 17V5.2" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+    <path d="M4.5 19V14.5M9.5 19V11.2M14.5 19V7.8M19.5 19V4.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" />
   </svg>
 );
 
 export const SparkIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M12 3.2C12.8 6.4 13.8 8.4 14.4 9.6C15.6 10.2 17.6 11.2 20.8 12C17.6 12.8 15.6 13.8 14.4 14.4C13.8 15.6 12.8 17.6 12 20.8C11.2 17.6 10.2 15.6 9.6 14.4C8.4 13.8 6.4 12.8 3.2 12C6.4 11.2 8.4 10.2 9.6 9.6C10.2 8.4 11.2 6.4 12 3.2Z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    <path
+      d="M12 2.8L14.8 9.2L21.2 12L14.8 14.8L12 21.2L9.2 14.8L2.8 12L9.2 9.2L12 2.8Z"
+      fill="currentColor"
+      fillOpacity="0.24"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="miter"
+    />
   </svg>
 );
 
 export const CommandIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M9 9V6.5C9 5.1 7.9 4 6.5 4C5.1 4 4 5.1 4 6.5C4 7.9 5.1 9 6.5 9H17.5C18.9 9 20 7.9 20 6.5C20 5.1 18.9 4 17.5 4C16.1 4 15 5.1 15 6.5V17.5C15 18.9 16.1 20 17.5 20C18.9 20 20 18.9 20 17.5C20 16.1 18.9 15 17.5 15H6.5C5.1 15 4 16.1 4 17.5C4 18.9 5.1 20 6.5 20C7.9 20 9 18.9 9 17.5V9Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    <path d="M8.5 8.5V4H4V8.5H20V4H15.5V20H20V15.5H4V20H8.5V8.5Z" stroke="currentColor" strokeWidth="1.8" />
   </svg>
 );
 
 export const RefreshIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M20 11A8 8 0 0 0 6.4 6.3L4 8.7M4 4V8.7H8.7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="M4 13A8 8 0 0 0 17.6 17.7L20 15.3M20 20V15.3H15.3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M19.5 9.5L16 5H8L4.5 9.5M4.5 5V9.5H9" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    <path d="M4.5 14.5L8 19H16L19.5 14.5M19.5 19V14.5H15" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
   </svg>
 );
 
 export const ClockIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity="0.12" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M12 7.5V12L15 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M8 3.8H16L20.2 8V16L16 20.2H8L3.8 16V8L8 3.8Z" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M12 7.5V12L15.2 14.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
   </svg>
 );
 
 export const ArrowUpIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M12 18V6M12 6C10.3 7.7 8.7 9.3 7 11M12 6C13.7 7.7 15.3 9.3 17 11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M12 19V5.5M6.5 11L12 5.5L17.5 11" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
   </svg>
 );
 
 export const ArrowDownIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M12 6V18M12 18C10.3 16.3 8.7 14.7 7 13M12 18C13.7 16.3 15.3 14.7 17 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M12 5V18.5M6.5 13L12 18.5L17.5 13" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
   </svg>
 );
 
 export const CameraIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M4 8.5C4 7.4 4.9 6.5 6 6.5H8.4L9.8 4.8C10.1 4.4 10.5 4.2 11 4.2H13C13.5 4.2 13.9 4.4 14.2 4.8L15.6 6.5H18C19.1 6.5 20 7.4 20 8.5V17.5C20 18.6 19.1 19.5 18 19.5H6C4.9 19.5 4 18.6 4 17.5V8.5Z" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
-    <circle cx="12" cy="13" r="3.4" stroke="currentColor" strokeWidth="1.7" />
+    <path d="M3.5 7H8L9.8 4.5H14.2L16 7H20.5V19H3.5V7Z" fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="1.8" />
+    <polygon points="12,9.5 15,11.2 15,14.8 12,16.5 9,14.8 9,11.2" stroke="currentColor" strokeWidth="1.75" />
   </svg>
 );
 
 export const SlidersIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M4 7H20M4 12H20M4 17H20" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    <circle cx="9" cy="7" r="2.2" fill="currentColor" />
-    <circle cx="15" cy="12" r="2.2" fill="currentColor" />
-    <circle cx="10" cy="17" r="2.2" fill="currentColor" />
+    <path d="M4 6.5H20M4 12H20M4 17.5H20" stroke="currentColor" strokeWidth="1.85" strokeLinecap="square" />
+    <rect x="7" y="4.5" width="4" height="4" fill="currentColor" />
+    <rect x="13" y="10" width="4" height="4" fill="currentColor" />
+    <rect x="8" y="15.5" width="4" height="4" fill="currentColor" />
   </svg>
 );
 
 export const EyeIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M2.8 12C4.6 8.3 8.1 6 12 6C15.9 6 19.4 8.3 21.2 12C19.4 15.7 15.9 18 12 18C8.1 18 4.6 15.7 2.8 12Z" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
-    <circle cx="12" cy="12" r="2.8" fill="currentColor" />
+    <path d="M2.5 12L7.5 6.5H16.5L21.5 12L16.5 17.5H7.5L2.5 12Z" fill="currentColor" fillOpacity="0.15" stroke="currentColor" strokeWidth="1.8" />
+    <polygon points="12,9 15,12 12,15 9,12" fill="currentColor" />
   </svg>
 );
 
 export const ZapIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M13.2 3.2L5.5 13.4H11.6L10.8 20.8L18.5 10.6H12.4L13.2 3.2Z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    <path
+      d="M13.5 2.8L5 13.5H11.5L10.5 21.2L19 10.5H12.5L13.5 2.8Z"
+      fill="currentColor"
+      fillOpacity="0.25"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="miter"
+    />
   </svg>
 );
 
 export const RadioIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="12" cy="12" r="2.4" fill="currentColor" />
-    <path d="M8.1 15.9A5.5 5.5 0 0 1 8.1 8.1M15.9 8.1A5.5 5.5 0 0 1 15.9 15.9M5.3 18.7A9.5 9.5 0 0 1 5.3 5.3M18.7 5.3A9.5 9.5 0 0 1 18.7 18.7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    <polygon points="12,9.2 14.8,12 12,14.8 9.2,12" fill="currentColor" />
+    <path d="M7.5 16.5L5.5 14V10L7.5 7.5M16.5 7.5L18.5 10V14L16.5 16.5" stroke="currentColor" strokeWidth="1.85" strokeLinecap="square" />
+    <path d="M5 19L2.5 15.5V8.5L5 5M19 5L21.5 8.5V15.5L19 19" stroke="currentColor" strokeWidth="1.75" strokeLinecap="square" strokeOpacity="0.65" />
   </svg>
 );
 
 export const FilmIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <rect x="3.5" y="5" width="17" height="14" rx="3" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M7.5 5V19M16.5 5V19M3.5 9.5H7.5M3.5 14.5H7.5M16.5 9.5H20.5M16.5 14.5H20.5" stroke="currentColor" strokeWidth="1.6" />
+    <path d="M3.5 5H20.5V19H3.5V5Z" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M7.5 5V19M16.5 5V19M3.5 9.5H7.5M3.5 14.5H7.5M16.5 9.5H20.5M16.5 14.5H20.5" stroke="currentColor" strokeWidth="1.65" />
+    <polygon points="10.5,9.5 14.5,12 10.5,14.5" fill="currentColor" />
   </svg>
 );
 
 export const BanIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.75" />
-    <path d="M6.2 6.2L17.8 17.8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+    <path d="M8 3.8H16L20.2 8V16L16 20.2H8L3.8 16V8L8 3.8Z" stroke="currentColor" strokeWidth="1.85" />
+    <path d="M6.5 6.5L17.5 17.5" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
   </svg>
 );
 
 export const PaletteIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <path d="M12 3.5C7 3.5 3.5 7 3.5 11.8C3.5 16.2 6.8 19.5 11.2 19.5H13.4C14.5 19.5 15.2 18.6 15.1 17.6C15 16.8 15.6 16.2 16.4 16.2H17.6C19.6 16.2 20.5 14.8 20.5 12.6C20.5 7.4 16.8 3.5 12 3.5Z" fill="currentColor" fillOpacity="0.15" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
-    <circle cx="8" cy="11" r="1.2" fill="currentColor" />
-    <circle cx="10.5" cy="7.8" r="1.2" fill="currentColor" />
-    <circle cx="14.5" cy="8.2" r="1.2" fill="currentColor" />
+    <path
+      d="M8 3.8H16L20.5 8.5V13.5L16.5 16H14.5V19.5H8L3.5 15V8.5L8 3.8Z"
+      fill="currentColor"
+      fillOpacity="0.16"
+      stroke="currentColor"
+      strokeWidth="1.8"
+    />
+    <rect x="7" y="10" width="2.4" height="2.4" fill="currentColor" />
+    <rect x="10.5" y="7" width="2.4" height="2.4" fill="currentColor" />
+    <rect x="14.5" y="8.5" width="2.4" height="2.4" fill="currentColor" />
   </svg>
 );
 
 export const DatabaseIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <ellipse cx="12" cy="6.5" rx="7.5" ry="2.8" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M4.5 6.5V17.5C4.5 19 7.9 20.3 12 20.3C16.1 20.3 19.5 19 19.5 17.5V6.5" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M4.5 12C4.5 13.5 7.9 14.8 12 14.8C16.1 14.8 19.5 13.5 19.5 12" stroke="currentColor" strokeWidth="1.6" />
+    <path d="M4.5 6.5L8 4H16L19.5 6.5L16 9H8L4.5 6.5Z" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M4.5 6.5V17.5L8 20H16L19.5 17.5V6.5" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M4.5 12L8 14.5H16L19.5 12" stroke="currentColor" strokeWidth="1.65" />
   </svg>
 );
 
 export const CaptionsIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
-    <rect x="3" y="5.5" width="18" height="13" rx="3" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.7" />
-    <path
-      d="M10.5 10.2C10 9.6 9.3 9.3 8.5 9.3C7.1 9.3 6.2 10.4 6.2 12C6.2 13.6 7.1 14.7 8.5 14.7C9.3 14.7 10 14.4 10.5 13.8"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-    />
-    <path
-      d="M17.5 10.2C17 9.6 16.3 9.3 15.5 9.3C14.1 9.3 13.2 10.4 13.2 12C13.2 13.6 14.1 14.7 15.5 14.7C16.3 14.7 17 14.4 17.5 13.8"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-    />
+    <path d="M3 5.5H21V18.5H3V5.5Z" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M10.5 9.8H7.2L6 11V13L7.2 14.2H10.5" stroke="currentColor" strokeWidth="1.85" strokeLinecap="square" />
+    <path d="M18 9.8H14.7L13.5 11V13L14.7 14.2H18" stroke="currentColor" strokeWidth="1.85" strokeLinecap="square" />
   </svg>
 );
-

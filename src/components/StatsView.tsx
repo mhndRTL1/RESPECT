@@ -38,7 +38,7 @@ type StatsTab = 'overview' | 'compare' | 'directory' | 'personal';
 type DirectoryStatusFilter = 'all' | 'live' | 'offline' | 'ar';
 type DirectorySortKey = 'viewers' | 'followers' | 'delta';
 
-const CHART_PALETTE = ['#A855F7', '#38BDF8', '#F59E0B', '#10B981', '#EC4899'];
+const CHART_PALETTE = ['#7A00FF', '#8C00FF', '#C9A8FF', '#2EE6A6', '#4DA3FF'];
 
 function formatCompactNum(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return '0';
@@ -406,21 +406,21 @@ export const StatsView: React.FC<StatsViewProps> = ({
     if (!ctx) return;
 
     const grad = ctx.createLinearGradient(0, 0, 1200, 680);
-    grad.addColorStop(0, '#13072B');
-    grad.addColorStop(0.55, '#2E1065');
-    grad.addColorStop(1, '#120628');
+    grad.addColorStop(0, '#0D0D0F');
+    grad.addColorStop(0.55, '#1D043E');
+    grad.addColorStop(1, '#0D0D0F');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 1200, 680);
 
-    ctx.strokeStyle = 'rgba(192, 132, 252, 0.45)';
+    ctx.strokeStyle = 'rgba(201, 168, 255, 0.35)';
     ctx.lineWidth = 2;
     ctx.strokeRect(36, 36, 1128, 608);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 34px Cairo, sans-serif';
-    ctx.fillText('RESPECT FANS — Live Kick Analytics', 72, 98);
+    ctx.font = 'bold 34px Orbitron, Cairo, sans-serif';
+    ctx.fillText('RESPECT LIVE — Kick Broadcast Analytics', 72, 98);
 
-    ctx.fillStyle = '#E9D5FF';
+    ctx.fillStyle = '#C9A8FF';
     ctx.font = '600 20px Cairo, sans-serif';
     ctx.fillText(
       `Viewers: ${totalViewers.toLocaleString()}   |   Live: ${liveStreams.length}   |   Top: ${topChannel?.displayName || '-'}`,
@@ -438,26 +438,26 @@ export const StatsView: React.FC<StatsViewProps> = ({
       ctx.font = 'bold 18px Cairo, sans-serif';
       ctx.fillText(`0${idx + 1}. ${ch.displayName}`, chartX, y + 20);
 
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillStyle = 'rgba(201,168,255,0.12)';
       ctx.fillRect(chartX, y + 30, barMaxW, 18);
 
       const barGrad = ctx.createLinearGradient(chartX, 0, chartX + barMaxW, 0);
-      barGrad.addColorStop(0, '#7C3AED');
-      barGrad.addColorStop(1, '#C084FC');
+      barGrad.addColorStop(0, '#7A00FF');
+      barGrad.addColorStop(1, '#8C00FF');
       ctx.fillStyle = barGrad;
       ctx.fillRect(chartX, y + 30, (ch.barPct / 100) * barMaxW, 18);
 
-      ctx.fillStyle = '#FDE68A';
+      ctx.fillStyle = '#2EE6A6';
       ctx.font = 'bold 18px monospace';
       ctx.fillText(`${ch.viewersCount.toLocaleString()} (${ch.sharePct}%)`, chartX + barMaxW + 24, y + 45);
     });
 
     canvas.toBlob(async (blob) => {
       if (!blob) return;
-      const file = new File([blob], 'respect-fans-analytics.png', { type: 'image/png' });
+      const file = new File([blob], 'respect-live-analytics.png', { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
-          await navigator.share({ title: 'RESPECT FANS Analytics', files: [file] });
+          await navigator.share({ title: 'RESPECT LIVE Analytics', files: [file] });
           return;
         } catch {
           // fallback download
@@ -466,7 +466,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'respect-fans-analytics.png';
+      a.download = 'respect-live-analytics.png';
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }, 'image/png');
@@ -508,10 +508,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
-            <StatsIcon className="w-7 h-7 text-[#7C3AED] dark:text-[#C084FC]" />
-            <h1 className="font-display-rf text-2xl sm:text-3xl font-extrabold">{t.statsTitle}</h1>
+            <StatsIcon className="w-7 h-7 text-[#7A00FF] dark:text-[#C9A8FF]" />
+            <h1 className="font-display-rf text-2xl sm:text-3xl font-extrabold text-[#170A2E] dark:text-white leading-snug">{t.statsTitle}</h1>
           </div>
-          <p className="text-xs sm:text-sm text-purple-900/70 dark:text-purple-200/75">
+          <p className="text-xs sm:text-sm text-[#4B2E7A] dark:text-[#D5C9EB]">
             {isAr
               ? 'إحصائيات حقيقية لحظية ومقارنات مباشرة بين صناع المحتوى من بيانات Kick.com المباشرة.'
               : 'Real-time audience analytics, head-to-head streamer comparisons, and full roster directory from Kick.com.'}
@@ -572,7 +572,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
             className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
               activeTab === id
                 ? 'rf-btn-primary'
-                : 'text-purple-900/75 dark:text-purple-100/80 hover:bg-purple-500/15'
+                : 'text-[#2E1654] dark:text-[#EAE2FA] hover:bg-purple-500/15'
             }`}
           >
             {label}
@@ -585,13 +585,13 @@ export const StatsView: React.FC<StatsViewProps> = ({
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
-              <div className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
+              <div className="text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
                 {t.totalViewersKpi}
               </div>
-              <div className="font-tabular text-3xl font-extrabold text-[#6D28D9] dark:text-white">
+              <div className="font-tabular text-3xl font-extrabold text-[#7A00FF] dark:text-white">
                 {totalViewers.toLocaleString()}
               </div>
-              <div className="text-xs text-purple-900/65 dark:text-purple-200/70 font-tabular">
+              <div className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB] font-tabular">
                 {isAr
                   ? `متوسط ${avgViewers.toLocaleString()} مشاهد لكل بث`
                   : `Avg ${avgViewers.toLocaleString()} viewers per stream`}
@@ -599,14 +599,14 @@ export const StatsView: React.FC<StatsViewProps> = ({
             </div>
 
             <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
-              <div className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
+              <div className="text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
                 {t.activeStreamersKpi}
               </div>
-              <div className="font-tabular text-3xl font-extrabold">
+              <div className="font-tabular text-3xl font-extrabold text-[#170A2E] dark:text-white">
                 {liveStreams.length}
-                <span className="text-sm font-bold opacity-50 ms-1.5">/ {streams.length}</span>
+                <span className="text-sm font-bold text-[#4B2E7A] dark:text-[#D5C9EB] ms-1.5">/ {streams.length}</span>
               </div>
-              <div className="text-xs text-purple-900/65 dark:text-purple-200/70">
+              <div className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB]">
                 {isAr
                   ? `${arabicCount} بث عربي · ${Math.max(0, liveStreams.length - arabicCount)} عالمي`
                   : `${arabicCount} Arabic · ${Math.max(0, liveStreams.length - arabicCount)} Global`}
@@ -615,7 +615,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
             <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
+                <span className="text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
                   {t.topChannelKpi}
                 </span>
                 {topChannel && onOpenProfile && (

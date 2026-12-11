@@ -39,7 +39,7 @@ export const COLOR_PRESETS: {
   primary: string;
   secondary: string;
 }[] = [
-  { id: 'royal', nameAr: 'بنفسجي ملكي (الأصلي)', nameEn: 'Royal Violet', primary: '#6C2BD9', secondary: '#A855F7' },
+  { id: 'royal', nameAr: 'ريسبكت الرسمي (نيون بنفسجي)', nameEn: 'Respect Official Violet', primary: '#7A00FF', secondary: '#8C00FF' },
   { id: 'amethyst', nameAr: 'جمشت نيون', nameEn: 'Neon Amethyst', primary: '#7C3AED', secondary: '#E879F9' },
   { id: 'crown', nameAr: 'ملكي ذهبي', nameEn: 'Imperial Gold', primary: '#6D28D9', secondary: '#F59E0B' },
   { id: 'cosmic', nameAr: 'بنفسجي سماوي', nameEn: 'Cosmic Iris', primary: '#5B21B6', secondary: '#38BDF8' },
@@ -104,7 +104,7 @@ export const CSS_SCRIPT_PRESETS: {
     id: 'minimal_cinema',
     labelAr: 'تعتيم سينمائي عميق',
     labelEn: 'Deep Cinema Contrast',
-    css: `.dark .rf-surface { background: rgba(10, 5, 22, 0.96) !important; border-color: rgba(168, 85, 247, 0.22) !important; }`,
+    css: `.dark .rf-surface { background: #1A191E !important; border-color: rgba(201, 168, 255, 0.22) !important; }`,
   },
 ];
 
@@ -300,7 +300,7 @@ export function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
       : 'bottom-start';
 
   return {
-    siteName: String(cfg.siteName || '').trim().slice(0, 60) || 'احداث ريسبكت',
+    siteName: String(cfg.siteName || '').trim().slice(0, 60) || 'RESPECT LIVE',
     taglineAr: String(cfg.taglineAr || '').slice(0, 140),
     taglineEn: String(cfg.taglineEn || '').slice(0, 140),
     heroBadgeAr: String(cfg.heroBadgeAr || '').slice(0, 80),
@@ -310,8 +310,8 @@ export function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
     heroChannelSlug: String(cfg.heroChannelSlug || '').slice(0, 64),
     footerTextAr: String(cfg.footerTextAr || '').slice(0, 180),
     footerTextEn: String(cfg.footerTextEn || '').slice(0, 180),
-    accentColor: normalizeColor(cfg.accentColor, '#6C2BD9'),
-    secondaryColor: normalizeColor(cfg.secondaryColor, '#A855F7'),
+    accentColor: normalizeColor(cfg.accentColor, '#7A00FF'),
+    secondaryColor: normalizeColor(cfg.secondaryColor, '#8C00FF'),
     defaultTheme,
     defaultLanguage,
     cardDensity,
@@ -450,7 +450,7 @@ export function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
     customCss: sanitizeCustomCss(cfg.customCss),
     fontBody,
     fontScalePct: clampInt(cfg.fontScalePct, 85, 125, 100),
-    globalRadiusPx: clampInt(cfg.globalRadiusPx, 0, 32, 24),
+    globalRadiusPx: clampInt(cfg.globalRadiusPx, 0, 32, 18),
     glassBlurPx: clampInt(cfg.glassBlurPx, 0, 36, 20),
     pageMaxWidthPx: clampInt(cfg.pageMaxWidthPx, 1080, 1680, 1280),
 
@@ -465,7 +465,7 @@ export function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
     offlineGrayscale: cfg.offlineGrayscale !== false,
     seoTitle: String(cfg.seoTitle || '').slice(0, 100),
     seoDescription: String(cfg.seoDescription || '').slice(0, 240),
-    themeMetaColor: normalizeColor(cfg.themeMetaColor || cfg.accentColor, '#6C2BD9'),
+    themeMetaColor: normalizeColor(cfg.themeMetaColor || cfg.accentColor, '#7A00FF'),
     customLink1Label: String(cfg.customLink1Label || '').slice(0, 40),
     customLink1Url: sanitizeExternalUrl(cfg.customLink1Url),
     customLink2Label: String(cfg.customLink2Label || '').slice(0, 40),
@@ -724,7 +724,7 @@ export function splitSiteConfigSections(cfg: SiteConfig): SiteConfigSectionPaylo
       announcementLink: clean.announcementLink || '',
     },
     appearance: {
-      secondaryColor: clean.secondaryColor || '#A855F7',
+      secondaryColor: clean.secondaryColor || '#8C00FF',
       defaultTheme: clean.defaultTheme || 'dark',
       defaultLanguage: clean.defaultLanguage || 'ar',
       cardDensity: clean.cardDensity || 'comfortable',
@@ -855,7 +855,7 @@ export function splitSiteConfigSections(cfg: SiteConfig): SiteConfigSectionPaylo
       customCss: clean.customCss || '',
       fontBody: clean.fontBody || 'Tajawal',
       fontScalePct: clean.fontScalePct ?? 100,
-      globalRadiusPx: clean.globalRadiusPx ?? 24,
+      globalRadiusPx: clean.globalRadiusPx ?? 18,
       glassBlurPx: clean.glassBlurPx ?? 20,
       pageMaxWidthPx: clean.pageMaxWidthPx ?? 1280,
     },
@@ -870,7 +870,7 @@ export function splitSiteConfigSections(cfg: SiteConfig): SiteConfigSectionPaylo
       offlineGrayscale: clean.offlineGrayscale !== false,
       seoTitle: clean.seoTitle || '',
       seoDescription: clean.seoDescription || '',
-      themeMetaColor: clean.themeMetaColor || clean.accentColor || '#6C2BD9',
+      themeMetaColor: clean.themeMetaColor || clean.accentColor || '#7A00FF',
       customLink1Label: clean.customLink1Label || '',
       customLink1Url: clean.customLink1Url || '',
       customLink2Label: clean.customLink2Label || '',

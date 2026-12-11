@@ -87,6 +87,34 @@ function getNavigatorConnection(): NavigatorConnectionLike | null {
   return nav.connection || nav.mozConnection || nav.webkitConnection || null;
 }
 
+function isDirectCorsReadyUrl(urlStr: string | null | undefined): boolean {
+  if (!urlStr) return false;
+  try {
+    const host = new URL(urlStr).hostname.toLowerCase();
+    if (host.includes('.playback.live-video.net')) return false;
+    return (
+      host.endsWith('.playlist.live-video.net') ||
+      host.endsWith('.hls.live-video.net') ||
+      host === 'stream.kick.com' ||
+      host.endsWith('.stream.kick.com') ||
+      host === 'clips.kick.com' ||
+      host.endsWith('.clips.kick.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getSortedLevelIndicesAsc(levels: Array<{ bitrate?: number; height?: number }>): number[] {
+  return levels
+    .map((lvl, index) => ({
+      index,
+      score: (lvl.height || 0) * 10_000_000 + (lvl.bitrate || 0),
+    }))
+    .sort((a, b) => a.score - b.score)
+    .map((item) => item.index);
+}
+
 function formatMediaTime(totalSec: number): string {
   if (!Number.isFinite(totalSec) || totalSec < 0) return '0:00';
   const s = Math.floor(totalSec);
@@ -167,12 +195,16 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   pinnedStreamUrlRef.current = pinnedStreamUrl;
   const [overrideHlsUrl, setOverrideHlsUrl] = useState<string | null>(null);
   const [useHlsProxyFallback, setUseHlsProxyFallback] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const [isPlaying, setIsPlaying] = useState(true);
   const userIntentPlayingRef = useRef(true);
   const isInPipRef = useRef(false);
   const resumeRetryTimersRef = useRef<number[]>([]);
   const [isInPip, setIsInPip] = useState(false);
+  const [isBrowserOffline, setIsBrowserOffline] = useState(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  );
 
   // حل الكتم التلقائي: يبدأ البث بالصوت غير مكتوم دائماً إلا إذا طلبت المعاينة الخارجية الكتم
   const [isMuted, setIsMuted] = useState(mutedExternal);
@@ -211,6 +243,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const [showQualityMenu, setShowQualityMenu] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
+  const telemetryOpenRef = useRef(false);
+  telemetryOpenRef.current = telemetryOpen;
+  const compactRef = useRef(compact);
+  compactRef.current = compact;
   const [fsControlsVisible, setFsControlsVisible] = useState(false);
   const [tapSkipFeedback, setTapSkipFeedback] = useState<'back' | 'fwd' | null>(null);
   const [snapshotNotice, setSnapshotNotice] = useState<string | null>(null);
@@ -242,10 +278,18 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     videoTime: 0,
     wallMs: Date.now(),
   });
+  const isFragLoadingRef = useRef<boolean>(false);
+  const fragLoadingStartedAtRef = useRef<number>(0);
+  const lastMediaRecoverRef = useRef<{ ts: number; swapped: boolean }>({ ts: 0, swapped: false });
+  const lastStepDownAtRef = useRef<number>(0);
   const latestBandwidthRef = useRef<number | null>(null);
   latestBandwidthRef.current = bandwidthMbps;
+  const lastBufferPushRef = useRef<number>(0);
+  const fragNetworkErrorCountRef = useRef<number>(0);
+  const waitingDebounceTimerRef = useRef<number | null>(null);
+  const lowLatencyDemotedRef = useRef<boolean>(false);
 
-  const [telemetry, setTelemetry] = useState<StreamTelemetrySnapshot>({
+  const initialTelemetry: StreamTelemetrySnapshot = {
     downloadMbps: null,
     bitrateKbps: null,
     bandwidthHistory: [],
@@ -268,7 +312,9 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     audioState: 'Active',
     adaptationState: 'stable',
     networkProfile: 'auto',
-  });
+  };
+  const telemetryRef = useRef<StreamTelemetrySnapshot>(initialTelemetry);
+  const [telemetry, setTelemetry] = useState<StreamTelemetrySnapshot>(initialTelemetry);
 
   const clearResumeRetryTimers = useCallback(() => {
     if (resumeRetryTimersRef.current.length > 0) {
@@ -568,7 +614,11 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         return;
       }
 
-      if (!useHlsProxyFallback) {
+      const corsReady =
+        useHlsProxyFallback ||
+        isDirectCorsReadyUrl(effectivePlaybackUrl) ||
+        Boolean(effectivePlaybackUrl?.includes('.playback.live-video.net'));
+      if (!corsReady) {
         setUseHlsProxyFallback(true);
       }
 
@@ -624,7 +674,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         // المتصفح لم يسمح بمعالجة الصوت
       }
     },
-    [useHlsProxyFallback]
+    [useHlsProxyFallback, effectivePlaybackUrl]
   );
 
   // تحديث حالة القناة بدون إعادة تحميل البث النشط
@@ -639,8 +689,16 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         setIsChannelLive(res.channel.isLive);
         onViewersUpdate?.(channel.slug, res.channel.viewersCount, res.channel.isLive);
 
-        if (res.channel.playbackUrl && (forceReloadStream || !pinnedStreamUrl)) {
-          setPinnedStreamUrl(res.channel.playbackUrl);
+        if (res.channel.playbackUrl) {
+          if (forceReloadStream) {
+            if (res.channel.playbackUrl === pinnedStreamUrl) {
+              setReloadNonce((n) => n + 1);
+            } else {
+              setPinnedStreamUrl(res.channel.playbackUrl);
+            }
+          } else if (!pinnedStreamUrl) {
+            setPinnedStreamUrl(res.channel.playbackUrl);
+          }
         }
         onChannelRefresh?.({
           ...res.channel,
@@ -690,10 +748,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     return () => clearInterval(timer);
   }, [compact, onTrackWatchMinute, effectivePlaybackUrl, isPlaying]);
 
-  // مزامنة التوقيت وشريط DVR
+  // مزامنة التوقيت وشريط DVR وحالة التخزين المؤقت مع تخفيف وميض الانتظار
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !effectivePlaybackUrl) return;
+
+    const clearWaitingDebounce = () => {
+      if (waitingDebounceTimerRef.current) {
+        window.clearTimeout(waitingDebounceTimerRef.current);
+        waitingDebounceTimerRef.current = null;
+      }
+    };
 
     const syncTimeline = () => {
       const finiteDuration = Number.isFinite(video.duration) && video.duration > 0;
@@ -711,12 +776,29 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           setSeekEnd(end);
         }
       }
+      if (!video.paused && video.readyState >= 3) {
+        clearWaitingDebounce();
+        if (loadingStreamRef.current) setLoadingStream(false);
+      }
     };
 
     const onCanPlayOrFrame = () => {
+      clearWaitingDebounce();
       if (video.readyState >= 2 || video.videoWidth > 0) {
         setHasRenderedFrame(true);
         setLoadingStream(false);
+      }
+    };
+
+    const onWaiting = () => {
+      if (userIntentPlayingRef.current && !video.paused && !video.ended) {
+        clearWaitingDebounce();
+        waitingDebounceTimerRef.current = window.setTimeout(() => {
+          waitingDebounceTimerRef.current = null;
+          if (video.readyState < 3 && userIntentPlayingRef.current && !video.paused && !video.ended) {
+            setLoadingStream(true);
+          }
+        }, 600);
       }
     };
 
@@ -725,16 +807,21 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     video.addEventListener('durationchange', syncTimeline);
     video.addEventListener('loadedmetadata', syncTimeline);
     video.addEventListener('loadeddata', onCanPlayOrFrame);
+    video.addEventListener('canplay', onCanPlayOrFrame);
     video.addEventListener('playing', onCanPlayOrFrame);
+    video.addEventListener('waiting', onWaiting);
     video.addEventListener('seeked', syncTimeline);
 
     return () => {
+      clearWaitingDebounce();
       video.removeEventListener('timeupdate', syncTimeline);
       video.removeEventListener('progress', syncTimeline);
       video.removeEventListener('durationchange', syncTimeline);
       video.removeEventListener('loadedmetadata', syncTimeline);
       video.removeEventListener('loadeddata', onCanPlayOrFrame);
+      video.removeEventListener('canplay', onCanPlayOrFrame);
       video.removeEventListener('playing', onCanPlayOrFrame);
+      video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('seeked', syncTimeline);
     };
   }, [effectivePlaybackUrl]);
@@ -777,7 +864,83 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     );
   }, []);
 
-  // محرك hls.js المصمم من الصفر للشبكات الضعيفة والمتقطعة
+  const networkProfileRef = useRef(networkProfile);
+  networkProfileRef.current = networkProfile;
+  const isConnectionWeakRef = useRef(isConnectionWeak);
+  isConnectionWeakRef.current = isConnectionWeak;
+  const smartContinuityRef = useRef(smartContinuity);
+  smartContinuityRef.current = smartContinuity;
+  const selectedQualityRef = useRef(selectedQuality);
+  selectedQualityRef.current = selectedQuality;
+  const activeQualityRef = useRef(activeQuality);
+  activeQualityRef.current = activeQuality;
+  const isLockedRef = useRef(isLocked);
+  isLockedRef.current = isLocked;
+  const loadingStreamRef = useRef(loadingStream);
+  loadingStreamRef.current = loadingStream;
+  const streamErrorRef = useRef(streamError);
+  streamErrorRef.current = streamError;
+  const reconnectingAttemptRef = useRef(reconnectingAttempt);
+  reconnectingAttemptRef.current = reconnectingAttempt;
+  const adaptationStateRef = useRef(adaptationState);
+  adaptationStateRef.current = adaptationState;
+  const isMutedRef = useRef(isMuted);
+  isMutedRef.current = isMuted;
+  const audioPresetRef = useRef(audioPreset);
+  audioPresetRef.current = audioPreset;
+  const maxReconnectsRef = useRef(maxReconnects);
+  maxReconnectsRef.current = maxReconnects;
+  const isReplayModeRef = useRef(isReplayMode);
+  isReplayModeRef.current = isReplayMode;
+  const lowLatencyCfgRef = useRef(Boolean(siteConfig?.scriptHlsLowLatency));
+  lowLatencyCfgRef.current = Boolean(siteConfig?.scriptHlsLowLatency);
+  const maxBufferCfgRef = useRef(Math.min(90, Math.max(20, Number(siteConfig?.hlsMaxBufferSec ?? 45))));
+  maxBufferCfgRef.current = Math.min(90, Math.max(20, Number(siteConfig?.hlsMaxBufferSec ?? 45)));
+  const attemptUnmutedPlayRef = useRef(attemptUnmutedPlay);
+  attemptUnmutedPlayRef.current = attemptUnmutedPlay;
+  const isBrowserOfflineRef = useRef(isBrowserOffline);
+  isBrowserOfflineRef.current = isBrowserOffline;
+
+  // استعادة تلقائية فور عودة اتصال الإنترنت بعد الانقطاع
+  useEffect(() => {
+    const onOffline = () => {
+      setIsBrowserOffline(true);
+      if (reconnectTimerRef.current) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+    };
+    const onOnline = () => {
+      setIsBrowserOffline(false);
+      reconnectCountRef.current = 0;
+      setReconnectingAttempt(0);
+      setStreamError(null);
+      const hls = hlsRef.current;
+      const video = videoRef.current;
+      if (hls && userIntentPlayingRef.current) {
+        try {
+          const resumePos =
+            video && video.currentTime > 0 && !isReplayModeRef.current
+              ? Math.max(0, video.currentTime)
+              : -1;
+          hls.startLoad(resumePos);
+        } catch {
+          // تجاهل
+        }
+      }
+      if (video && userIntentPlayingRef.current && video.paused && !video.ended) {
+        void video.play().catch(() => {});
+      }
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+
+  // محرك hls.js المصمم من الصفر للشبكات الضعيفة والمتقطعة (بدون إعادة بناء عند تغيير الإعدادات)
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -794,9 +957,16 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
     setLevelOptions([]);
     setBufferSeconds(0);
+    lastBufferPushRef.current = 0;
+    fragNetworkErrorCountRef.current = 0;
+    lowLatencyDemotedRef.current = false;
     setBandwidthMbps(null);
     setStreamError(null);
     setReconnectingAttempt(0);
+    isFragLoadingRef.current = false;
+    fragLoadingStartedAtRef.current = 0;
+    lastMediaRecoverRef.current = { ts: 0, swapped: false };
+    lastStepDownAtRef.current = 0;
     lastPlaybackClockRef.current = { videoTime: 0, wallMs: Date.now() };
 
     if (!effectivePlaybackUrl) {
@@ -807,13 +977,11 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     }
 
     const isDirectMp4 = /\.mp4(\?|$)/i.test(effectivePlaybackUrl);
-    const requiresProxyHost =
-      !isDirectMp4 &&
-      (effectivePlaybackUrl.includes('stream.kick.com') ||
-        effectivePlaybackUrl.includes('clips.kick.com'));
-    const shouldUseProxy = useHlsProxyFallback || requiresProxyHost;
+    const requiresMasterProxy =
+      !isDirectMp4 && effectivePlaybackUrl.includes('.playback.live-video.net');
+    const shouldUseProxy = useHlsProxyFallback || requiresMasterProxy;
     const targetStreamUrl = shouldUseProxy
-      ? `/api/hls-proxy?url=${encodeURIComponent(effectivePlaybackUrl)}`
+      ? `/api/hls-proxy?url=${encodeURIComponent(effectivePlaybackUrl)}${useHlsProxyFallback ? '&proxyAll=1' : ''}`
       : effectivePlaybackUrl;
     setLoadingStream(true);
 
@@ -827,7 +995,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         setActiveQuality('MP4');
         codecHintRef.current = 'MP4 H.264';
         video.playbackRate = playbackRateRef.current;
-        void attemptUnmutedPlay(video);
+        void attemptUnmutedPlayRef.current(video);
       };
       const onMp4Error = () => {
         if (!shouldUseProxy && !useHlsProxyFallback) {
@@ -846,41 +1014,70 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     }
 
     const weakNetMode =
-      networkProfile === 'weak-saver' || (networkProfile === 'auto' && isConnectionWeak);
+      networkProfileRef.current === 'weak-saver' ||
+      (networkProfileRef.current === 'auto' && isConnectionWeakRef.current);
     const lowLatency =
-      networkProfile === 'low-latency' ||
-      (networkProfile === 'auto' && Boolean(siteConfig?.scriptHlsLowLatency) && !isConnectionWeak);
+      networkProfileRef.current === 'low-latency' ||
+      (networkProfileRef.current === 'auto' &&
+        lowLatencyCfgRef.current &&
+        !isConnectionWeakRef.current &&
+        !lowLatencyDemotedRef.current);
 
-    const configuredMaxBuffer = Math.min(90, Math.max(20, Number(siteConfig?.hlsMaxBufferSec ?? 45)));
-    const maxBufferSec = weakNetMode ? Math.max(60, configuredMaxBuffer) : configuredMaxBuffer;
+    const configuredMaxBuffer = maxBufferCfgRef.current;
+    const maxBufferSec = weakNetMode
+      ? Math.max(60, configuredMaxBuffer)
+      : lowLatency
+        ? Math.min(26, configuredMaxBuffer)
+        : configuredMaxBuffer;
 
     if (Hls.isSupported()) {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: lowLatency,
-        startLevel: weakNetMode ? 0 : -1,
-        abrEwmaDefaultEstimate: weakNetMode ? 450_000 : 1_600_000,
-        abrBandWidthFactor: weakNetMode ? 0.7 : 0.9,
-        abrBandWidthUpFactor: weakNetMode ? 0.52 : 0.7,
+        startLevel: 0,
+        abrEwmaDefaultEstimate: 320_000,
+        abrEwmaFastLive: 1.8,
+        abrEwmaSlowLive: 6.0,
+        abrEwmaFastVoD: 2.2,
+        abrEwmaSlowVoD: 7.0,
+        abrBandWidthFactor: weakNetMode ? 0.62 : 0.7,
+        abrBandWidthUpFactor: weakNetMode ? 0.45 : 0.55,
         maxBufferLength: maxBufferSec,
-        maxMaxBufferLength: Math.max(maxBufferSec * 2, 110),
-        backBufferLength: isReplayMode ? 90 : 45,
-        liveSyncDurationCount: lowLatency ? 2 : weakNetMode ? 5 : 4,
-        liveMaxLatencyDurationCount: lowLatency ? 7 : 20,
-        maxBufferHole: weakNetMode ? 0.95 : 0.65,
+        maxMaxBufferLength: Math.max(maxBufferSec * 2, 120),
+        maxBufferSize: 80 * 1000 * 1000,
+        backBufferLength: isReplayModeRef.current ? 90 : 40,
+        liveSyncDurationCount: lowLatency ? 2 : weakNetMode ? 6 : 5,
+        liveMaxLatencyDurationCount: lowLatency ? 10 : weakNetMode ? 28 : 18,
+        liveSyncOnStallIncrease: 1.5,
+        maxBufferHole: 1.5,
         nudgeOffset: 0.25,
-        nudgeMaxRetry: 16,
+        nudgeMaxRetry: 20,
+        maxFragLookUpTolerance: 0.25,
         highBufferWatchdogPeriod: 2,
-        fragLoadingMaxRetry: weakNetMode ? 12 : 9,
-        fragLoadingRetryDelay: weakNetMode ? 600 : 450,
-        fragLoadingMaxRetryTimeout: 32000,
-        fragLoadingTimeOut: weakNetMode ? 28000 : 20000,
-        manifestLoadingMaxRetry: 8,
-        manifestLoadingRetryDelay: 550,
-        manifestLoadingTimeOut: 20000,
-        levelLoadingMaxRetry: 8,
-        levelLoadingRetryDelay: 550,
-        levelLoadingTimeOut: 20000,
+        manifestLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 5500,
+            maxLoadTimeMs: 11000,
+            timeoutRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2200, backoff: 'exponential' },
+            errorRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2200, backoff: 'exponential' },
+          },
+        },
+        playlistLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 5500,
+            maxLoadTimeMs: 11000,
+            timeoutRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2200, backoff: 'exponential' },
+            errorRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2200, backoff: 'exponential' },
+          },
+        },
+        fragLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 5000,
+            maxLoadTimeMs: 11000,
+            timeoutRetry: { maxNumRetry: 3, retryDelayMs: 250, maxRetryDelayMs: 2000, backoff: 'exponential' },
+            errorRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2800, backoff: 'exponential' },
+          },
+        },
         xhrSetup: (xhr) => {
           xhr.withCredentials = false;
         },
@@ -895,6 +1092,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
         reconnectCountRef.current = 0;
+        fragNetworkErrorCountRef.current = 0;
         setReconnectingAttempt(0);
         setLoadingStream(false);
         setProxyError(null);
@@ -908,26 +1106,45 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
               : `Level ${index + 1}`,
             bitrate: lvl.bitrate,
           }))
-          .sort((a, b) => parseInt(b.label, 10) - parseInt(a.label, 10));
+          .sort((a, b) => (b.bitrate || parseInt(b.label, 10) || 0) - (a.bitrate || parseInt(a.label, 10) || 0));
 
         setLevelOptions(mapped);
 
-        if (weakNetMode && mapped.length > 1 && defaultQualityRef.current === 'Auto') {
-          const lowest = mapped[mapped.length - 1];
-          if (lowest) {
-            hls.currentLevel = lowest.index;
-            setActiveQuality(lowest.label);
-            setAdaptationState('step-down');
+        const ascIndices = getSortedLevelIndicesAsc(data.levels);
+        const preferred = defaultQualityRef.current;
+        const weakNow =
+          networkProfileRef.current === 'weak-saver' ||
+          (networkProfileRef.current === 'auto' && isConnectionWeakRef.current);
+
+        if (preferred && preferred !== 'Auto') {
+          const match = mapped.find((m) => m.label === preferred);
+          if (match) {
+            hls.currentLevel = match.index;
+            setSelectedQuality(match.label);
+            setActiveQuality(match.label);
           }
+        } else if (weakNow && ascIndices.length > 0) {
+          // إبقاء ABR نشطاً مع سقف أمان منخفض وبداية فورية من أقل دقة
+          const lowestIdx = ascIndices[0];
+          const safeCapIdx =
+            networkProfileRef.current === 'weak-saver'
+              ? lowestIdx
+              : ascIndices[Math.min(1, ascIndices.length - 1)];
+          hls.currentLevel = -1;
+          hls.autoLevelCapping = safeCapIdx;
+          hls.nextLevel = lowestIdx;
+          const lowestOpt = mapped.find((m) => m.index === lowestIdx);
+          if (lowestOpt) setActiveQuality(lowestOpt.label);
+          setAdaptationState('step-down');
         } else {
-          const preferred = defaultQualityRef.current;
-          if (preferred && preferred !== 'Auto') {
-            const match = mapped.find((m) => m.label === preferred);
-            if (match) {
-              hls.currentLevel = match.index;
-              setSelectedQuality(match.label);
-              setActiveQuality(match.label);
-            }
+          hls.currentLevel = -1;
+          hls.autoLevelCapping = -1;
+          if (ascIndices.length > 0) {
+            // انطلاقة فورية سريعة من أقل جودة ثم تصاعد تلقائي ذكي حسب سرعة الخط
+            const starterIdx = ascIndices[0];
+            hls.nextLevel = starterIdx;
+            const starterOpt = mapped.find((m) => m.index === starterIdx);
+            if (starterOpt) setActiveQuality(starterOpt.label);
           }
         }
 
@@ -936,7 +1153,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           hls.subtitleTrack = -1;
         }
         video.playbackRate = playbackRateRef.current;
-        void attemptUnmutedPlay(video);
+        void attemptUnmutedPlayRef.current(video);
       });
 
       hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
@@ -949,17 +1166,36 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             latestFragBitrateKbpsRef.current = Math.round(lvl.bitrate / 1000);
           }
           if (lvl.videoCodec || lvl.audioCodec) {
-            codecHintRef.current = [lvl.videoCodec?.split('.')[0], lvl.audioCodec?.split('.')[0]]
-              .filter(Boolean)
-              .join(' / ')
-              .toUpperCase() || 'H.264 / AAC';
+            codecHintRef.current =
+              [lvl.videoCodec?.split('.')[0], lvl.audioCodec?.split('.')[0]]
+                .filter(Boolean)
+                .join(' / ')
+                .toUpperCase() || 'H.264 / AAC';
           }
         }
       });
 
+      hls.on(Hls.Events.FRAG_LOADING, () => {
+        isFragLoadingRef.current = true;
+        fragLoadingStartedAtRef.current = Date.now();
+      });
+
+      hls.on(Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED, () => {
+        isFragLoadingRef.current = false;
+        if (selectedQualityRef.current === 'Auto' && !isLockedRef.current && hls.levels.length > 1) {
+          const asc = getSortedLevelIndicesAsc(hls.levels);
+          hls.autoLevelCapping = asc[0];
+          hls.nextLevel = asc[0];
+          setAdaptationState('step-down');
+        }
+      });
+
       hls.on(Hls.Events.FRAG_LOADED, (_e, data) => {
+        isFragLoadingRef.current = false;
         reconnectCountRef.current = 0;
+        fragNetworkErrorCountRef.current = 0;
         setReconnectingAttempt(0);
+        setLoadingStream(false);
         setHasRenderedFrame(true);
         const stats = data.frag?.stats;
         if (stats) {
@@ -967,50 +1203,130 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             dataConsumedBytesRef.current += stats.total;
           }
           if (stats.total && stats.loading.end > stats.loading.start) {
-            const durationSec = Math.max(0.02, (stats.loading.end - stats.loading.start) / 1000);
-            const mbps = (stats.total * 8) / (durationSec * 1_000_000);
+            const downloadSec = Math.max(0.02, (stats.loading.end - stats.loading.start) / 1000);
+            const mbps = (stats.total * 8) / (downloadSec * 1_000_000);
             const rounded = Number(Math.min(120, Math.max(0.1, mbps)).toFixed(2));
             setBandwidthMbps(rounded);
-            if (data.frag?.duration && data.frag.duration > 0) {
-              latestFragBitrateKbpsRef.current = Math.round((stats.total * 8) / (data.frag.duration * 1000));
+            const fragDur = data.frag?.duration || 0;
+            if (fragDur > 0) {
+              latestFragBitrateKbpsRef.current = Math.round((stats.total * 8) / (fragDur * 1000));
+              // إذا استغرق تحميل القطعة وقتاً قريباً من مدتها، نخفّض الجودة استباقياً قبل نفاد المخزن المؤقت
+              const now = Date.now();
+              if (
+                downloadSec > fragDur * 0.88 &&
+                selectedQualityRef.current === 'Auto' &&
+                !isLockedRef.current &&
+                smartContinuityRef.current &&
+                hls.levels.length > 1 &&
+                now - lastStepDownAtRef.current > 5000
+              ) {
+                const asc = getSortedLevelIndicesAsc(hls.levels);
+                const curPos = asc.indexOf(hls.currentLevel);
+                if (curPos > 0) {
+                  const lowerIdx = asc[curPos - 1];
+                  hls.autoLevelCapping = lowerIdx;
+                  hls.nextAutoLevel = lowerIdx;
+                  lastStepDownAtRef.current = now;
+                  setAdaptationState('step-down');
+                }
+              }
             }
           }
         }
       });
 
       hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (!data.fatal) return;
+        if (!data.fatal) {
+          if (
+            data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
+            data.details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL ||
+            data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
+            data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR
+          ) {
+            // تخفيض الكمون المنخفض تلقائياً في وضع التلقائي عند أول تباطؤ لحماية الاستقرار
+            if (networkProfileRef.current === 'auto' && !lowLatencyDemotedRef.current) {
+              lowLatencyDemotedRef.current = true;
+              hls.config.lowLatencyMode = false;
+              hls.config.liveSyncDurationCount = 6;
+              hls.config.liveMaxLatencyDurationCount = 24;
+            }
+            if (selectedQualityRef.current === 'Auto' && !isLockedRef.current && hls.levels.length > 1) {
+              const asc = getSortedLevelIndicesAsc(hls.levels);
+              const curPos = asc.indexOf(hls.currentLevel);
+              const targetIdx = curPos > 0 ? asc[curPos - 1] : asc[0];
+              hls.autoLevelCapping = targetIdx;
+              hls.nextAutoLevel = targetIdx;
+              lastStepDownAtRef.current = Date.now();
+              setAdaptationState('step-down');
+            }
+            if (
+              data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
+              data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
+              data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
+              data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR
+            ) {
+              fragNetworkErrorCountRef.current += 1;
+              if (fragNetworkErrorCountRef.current >= 2 && !useHlsProxyFallback) {
+                fragNetworkErrorCountRef.current = 0;
+                setUseHlsProxyFallback(true);
+              }
+            }
+          }
+          return;
+        }
+
+        isFragLoadingRef.current = false;
 
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          hls.recoverMediaError();
+          const now = Date.now();
+          if (now - lastMediaRecoverRef.current.ts < 4500 && !lastMediaRecoverRef.current.swapped) {
+            lastMediaRecoverRef.current = { ts: now, swapped: true };
+            hls.swapAudioCodec();
+            hls.recoverMediaError();
+          } else {
+            lastMediaRecoverRef.current = { ts: now, swapped: false };
+            hls.recoverMediaError();
+          }
           return;
         }
 
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          if (!shouldUseProxy && !useHlsProxyFallback) {
+          if (isBrowserOfflineRef.current || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+            setIsBrowserOffline(true);
+            setLoadingStream(false);
+            return;
+          }
+
+          if (!useHlsProxyFallback) {
             setUseHlsProxyFallback(true);
             return;
           }
 
-          if (reconnectCountRef.current < maxReconnects) {
+          if (reconnectCountRef.current < maxReconnectsRef.current) {
             reconnectCountRef.current += 1;
             totalReconnectsRef.current += 1;
             const attempt = reconnectCountRef.current;
             setReconnectingAttempt(attempt);
 
-            // تخفيف الدقة تلقائياً أثناء محاولة استعادة الاتصال على الشبكات الضعيفة
-            if (hls.levels.length > 1) {
-              hls.currentLevel = 0;
-              hls.autoLevelCapping = 0;
+            if (hls.levels.length > 1 && selectedQualityRef.current === 'Auto' && !isLockedRef.current) {
+              const asc = getSortedLevelIndicesAsc(hls.levels);
+              hls.autoLevelCapping = asc[0];
+              hls.nextLevel = asc[0];
               setAdaptationState('step-down');
             }
 
-            const delayMs = Math.min(6000, Math.round(500 * Math.pow(1.4, attempt - 1)));
+            const delayMs = Math.min(4500, Math.round(450 * Math.pow(1.35, attempt - 1)));
             reconnectTimerRef.current = window.setTimeout(() => {
-              if (attempt === 4 && !isReplayMode) {
+              if (attempt === 4 && !isReplayModeRef.current) {
                 refreshFnRef.current(true);
               } else {
-                hls.startLoad();
+                const curPos =
+                  video.currentTime > 0 && !isReplayModeRef.current
+                    ? Math.max(0, video.currentTime)
+                    : -1;
+                hls.startLoad(curPos);
               }
             }, delayMs);
             return;
@@ -1036,6 +1352,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           window.clearTimeout(reconnectTimerRef.current);
           reconnectTimerRef.current = null;
         }
+        isFragLoadingRef.current = false;
         hls.destroy();
         hlsRef.current = null;
       };
@@ -1047,10 +1364,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         setProxyError(null);
         codecHintRef.current = 'Apple Native HLS';
         video.playbackRate = playbackRateRef.current;
-        void attemptUnmutedPlay(video);
+        void attemptUnmutedPlayRef.current(video);
       };
       const onError = () => {
-        if (!shouldUseProxy && !useHlsProxyFallback) {
+        if (!useHlsProxyFallback) {
           setUseHlsProxyFallback(true);
           return;
         }
@@ -1067,16 +1384,60 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       setLoadingStream(false);
       setStreamError(langRef.current === 'ar' ? 'المتصفح لا يدعم تشغيل HLS.' : 'HLS playback is not supported in this browser.');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectivePlaybackUrl, useHlsProxyFallback, reloadNonce]);
+
+  // ضبط إعدادات الشبكة والمخزن المؤقت لحظياً دون إتلاف أو إعادة تحميل البث النشط
+  useEffect(() => {
+    const hls = hlsRef.current;
+    if (!hls) return;
+
+    const weakNetMode =
+      networkProfile === 'weak-saver' || (networkProfile === 'auto' && isConnectionWeak);
+    const lowLatency =
+      networkProfile === 'low-latency' ||
+      (networkProfile === 'auto' && Boolean(siteConfig?.scriptHlsLowLatency) && !isConnectionWeak);
+
+    const configuredMaxBuffer = Math.min(90, Math.max(20, Number(siteConfig?.hlsMaxBufferSec ?? 45)));
+    const targetMaxBuffer = weakNetMode
+      ? Math.max(60, configuredMaxBuffer)
+      : lowLatency
+        ? Math.min(26, configuredMaxBuffer)
+        : configuredMaxBuffer;
+
+    hls.config.lowLatencyMode = lowLatency;
+    hls.config.maxBufferLength = targetMaxBuffer;
+    hls.config.maxMaxBufferLength = Math.max(targetMaxBuffer * 2, 120);
+    hls.config.abrBandWidthFactor = weakNetMode ? 0.65 : 0.85;
+    hls.config.abrBandWidthUpFactor = weakNetMode ? 0.45 : 0.68;
+    hls.config.liveSyncDurationCount = lowLatency ? 2 : weakNetMode ? 5 : 4;
+    hls.config.liveMaxLatencyDurationCount = lowLatency ? 8 : 24;
+
+    if (!isLocked && selectedQuality === 'Auto' && hls.levels.length > 1) {
+      const asc = getSortedLevelIndicesAsc(hls.levels);
+      if (networkProfile === 'weak-saver') {
+        hls.currentLevel = -1;
+        hls.autoLevelCapping = asc[0];
+        hls.nextAutoLevel = asc[0];
+        setAdaptationState('step-down');
+      } else if (weakNetMode) {
+        hls.currentLevel = -1;
+        hls.autoLevelCapping = asc[Math.min(1, asc.length - 1)];
+        setAdaptationState('step-down');
+      } else {
+        hls.currentLevel = -1;
+        hls.autoLevelCapping = -1;
+        setAdaptationState('stable');
+      }
+    }
   }, [
-    effectivePlaybackUrl,
-    useHlsProxyFallback,
-    maxReconnects,
     networkProfile,
     isConnectionWeak,
+    smartContinuity,
+    selectedQuality,
+    isLocked,
     siteConfig?.scriptHlsLowLatency,
     siteConfig?.hlsMaxBufferSec,
-    attemptUnmutedPlay,
+    levelOptions,
   ]);
 
   // فرض تشغيل/إغلاق مسارات الترجمة المدمجة (Closed Captions / TextTracks)
@@ -1105,7 +1466,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     };
   }, [effectiveCaptions, effectivePlaybackUrl]);
 
-  // حارس التجمد ومراقب التليميتري اللحظي كل ثانية
+  // حارس التجمد الذكي ومراقب التليميتري اللحظي كل ثانية (مُحسَّن لمنع إعادة التصيير كل ثانية)
   useEffect(() => {
     if (!effectivePlaybackUrl) return;
     const timer = window.setInterval(() => {
@@ -1128,70 +1489,96 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           currentBuffer = Math.max(0, Number((lastEnd - video.currentTime).toFixed(1)));
         }
       }
-      setBufferSeconds(currentBuffer);
 
-      // حارس فك التجمّد التلقائي على الشبكات البطيئة
+      if (
+        Math.abs(currentBuffer - lastBufferPushRef.current) >= 0.5 ||
+        (currentBuffer <= 2.5 && currentBuffer !== lastBufferPushRef.current)
+      ) {
+        lastBufferPushRef.current = currentBuffer;
+        setBufferSeconds(currentBuffer);
+      }
+
+      // حارس فك التجمّد: يتخطى الفجوات المخزنة بلطف ولا يصفّر التخزين عند التحميل النشط
       if (
         video &&
         userIntentPlayingRef.current &&
         !video.paused &&
         !video.ended &&
-        !loadingStream &&
-        !streamError
+        !streamErrorRef.current &&
+        !isBrowserOfflineRef.current
       ) {
         if (Math.abs(video.currentTime - lastPlaybackClockRef.current.videoTime) > 0.05) {
           lastPlaybackClockRef.current = { videoTime: video.currentTime, wallMs: now };
-        } else if (now - lastPlaybackClockRef.current.wallMs > 3500) {
-          // البحث عن أي نطاق مخزن للأمام وتخطي الفجوة فوراً
-          let nudged = false;
-          if (video.buffered.length > 0) {
+        } else {
+          const stuckMs = now - lastPlaybackClockRef.current.wallMs;
+          let jumpedGap = false;
+          if (stuckMs > 1800 && video.buffered.length > 0) {
             for (let i = 0; i < video.buffered.length; i += 1) {
               const s = video.buffered.start(i);
               const e = video.buffered.end(i);
-              if (s > video.currentTime && e > s + 0.5) {
-                video.currentTime = s + 0.1;
-                nudged = true;
+              if (s > video.currentTime + 0.05 && e > s + 0.25) {
+                video.currentTime = s + 0.08;
+                lastPlaybackClockRef.current = { videoTime: s + 0.08, wallMs: now };
+                jumpedGap = true;
                 break;
               }
             }
           }
-          if (!nudged && hls && hls.levels.length > 1 && selectedQuality === 'Auto' && !isLocked) {
-            hls.autoLevelCapping = 0;
-            hls.nextLevel = 0;
-            setAdaptationState('step-down');
-          }
-          if (!nudged && hls && video.readyState < 3) {
-            try {
-              hls.startLoad();
-            } catch {
-              // تجاهل
+
+          if (!jumpedGap && stuckMs > 4500) {
+            const loadingActiveFrag =
+              isFragLoadingRef.current && now - fragLoadingStartedAtRef.current < 10500;
+
+            if (hls && hls.levels.length > 1 && selectedQualityRef.current === 'Auto' && !isLockedRef.current) {
+              const asc = getSortedLevelIndicesAsc(hls.levels);
+              hls.autoLevelCapping = asc[0];
+              hls.nextAutoLevel = asc[0];
+              setAdaptationState('step-down');
             }
+
+            if (!loadingActiveFrag && hls && currentBuffer < 0.25 && video.readyState < 3) {
+              try {
+                const startAt =
+                  stuckMs > 7500 || isReplayModeRef.current || video.currentTime <= 0
+                    ? -1
+                    : Math.max(0, video.currentTime);
+                hls.startLoad(startAt);
+              } catch {
+                // تجاهل
+              }
+            }
+            lastPlaybackClockRef.current = { videoTime: video.currentTime, wallMs: now };
           }
-          lastPlaybackClockRef.current = { videoTime: video.currentTime, wallMs: now };
         }
       }
 
-      // التكيف الذكي التلقائي للعرض الترددي
-      if (isLocked) {
-        setAdaptationState('locked');
-      } else if (smartContinuity && selectedQuality === 'Auto' && hls && levelOptions.length >= 2) {
-        const lowestIdx = levelOptions[levelOptions.length - 1]?.index;
+      // التكيف الذكي التلقائي للعرض الترددي باستخدام ترتيب البت الحقيقي
+      if (isLockedRef.current) {
+        if (adaptationStateRef.current !== 'locked') setAdaptationState('locked');
+      } else if (smartContinuityRef.current && selectedQualityRef.current === 'Auto' && hls && hls.levels.length >= 2) {
+        const asc = getSortedLevelIndicesAsc(hls.levels);
+        const lowestIdx = asc[0];
+        const safeMidIdx = asc[Math.min(1, asc.length - 1)];
         const bw = latestBandwidthRef.current;
-        if (
-          (networkProfile === 'weak-saver' || (currentBuffer > 0 && currentBuffer < 4.5 && bw !== null && bw < 3.5)) &&
-          lowestIdx !== undefined
-        ) {
+
+        if (networkProfileRef.current === 'weak-saver') {
           hls.autoLevelCapping = lowestIdx;
-          setAdaptationState('step-down');
-        } else if (currentBuffer >= 12 && (bw === null || bw >= 7.5) && networkProfile !== 'weak-saver') {
+          if (adaptationStateRef.current !== 'step-down') setAdaptationState('step-down');
+        } else if (currentBuffer < 4.5 && bw !== null && bw < 3.0) {
+          hls.autoLevelCapping = safeMidIdx;
+          if (adaptationStateRef.current !== 'step-down') setAdaptationState('step-down');
+        } else if (
+          currentBuffer >= 14 &&
+          (bw === null || bw >= 6.5) &&
+          !isConnectionWeakRef.current &&
+          now - lastStepDownAtRef.current > 10000
+        ) {
           hls.autoLevelCapping = -1;
-          setAdaptationState('step-up');
-        } else {
-          setAdaptationState('stable');
+          if (adaptationStateRef.current !== 'stable') setAdaptationState('stable');
         }
       }
 
-      // تحديث قراءات FPS وإطارات العرض
+      // تحديث قراءات FPS وإطارات العرض في الذاكرة أولاً
       let fpsVal: number | null = null;
       let totalFrames = 0;
       let droppedFrames = 0;
@@ -1210,7 +1597,6 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       }
       const dropRatePct = totalFrames > 0 ? Number(((droppedFrames / totalFrames) * 100).toFixed(2)) : 0;
 
-      // زمن التأخير عن البث المباشر
       let latencySec: number | null = null;
       if (!isReplayMode && video) {
         if (hls && typeof hls.latency === 'number' && Number.isFinite(hls.latency) && hls.latency > 0) {
@@ -1229,7 +1615,6 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       const networkType = conn?.effectiveType || (navigator.onLine ? 'online' : 'offline');
       const rttMs = typeof conn?.rtt === 'number' && conn.rtt > 0 ? Math.round(conn.rtt) : null;
 
-      // حساب مؤشر ثبات الشبكة من القراءات الحقيقية
       let score = 100;
       if (currentBuffer < 2) score -= 25;
       else if (currentBuffer < 4.5) score -= 12;
@@ -1238,7 +1623,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       if (totalReconnectsRef.current > 0) {
         score -= Math.min(35, totalReconnectsRef.current * 12);
       }
-      if (reconnectingAttempt > 0) score -= 20;
+      if (reconnectingAttemptRef.current > 0) score -= 20;
       const stabilityScore = Math.max(5, Math.min(100, Math.round(score)));
 
       const routeMode: StreamTelemetrySnapshot['routeMode'] = /\.mp4(\?|$)/i.test(effectivePlaybackUrl)
@@ -1252,15 +1637,15 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       const resString =
         video && video.videoWidth > 0 && video.videoHeight > 0
           ? `${video.videoWidth}×${video.videoHeight}`
-          : activeQuality;
+          : activeQualityRef.current;
 
-      const audioDesc = isMuted
+      const audioDesc = isMutedRef.current
         ? isAr
           ? 'مكتوم'
           : 'Muted'
-        : `${Math.round(volume * 100)}%${audioPreset !== 'normal' ? ` · ${audioPreset.toUpperCase()}` : ''}`;
+        : `${Math.round(volumeRef.current * 100)}%${audioPresetRef.current !== 'normal' ? ` · ${audioPresetRef.current.toUpperCase()}` : ''}`;
 
-      setTelemetry({
+      const nextSnapshot: StreamTelemetrySnapshot = {
         downloadMbps: latestBandwidthRef.current,
         bitrateKbps: latestFragBitrateKbpsRef.current,
         bandwidthHistory: bwHist,
@@ -1278,41 +1663,34 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         stabilityScore,
         routeMode,
         reconnectCount: totalReconnectsRef.current,
-        activeQuality,
+        activeQuality: activeQualityRef.current,
         codecHint: codecHintRef.current,
         audioState: audioDesc,
-        adaptationState,
-        networkProfile,
-      });
+        adaptationState: adaptationStateRef.current,
+        networkProfile: networkProfileRef.current,
+      };
+      telemetryRef.current = nextSnapshot;
+
+      if (!compactRef.current && telemetryOpenRef.current) {
+        setTelemetry(nextSnapshot);
+      }
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [
-    effectivePlaybackUrl,
-    loadingStream,
-    streamError,
-    isLocked,
-    smartContinuity,
-    selectedQuality,
-    levelOptions,
-    networkProfile,
-    reconnectingAttempt,
-    useHlsProxyFallback,
-    activeQuality,
-    isMuted,
-    volume,
-    audioPreset,
-    adaptationState,
-    isReplayMode,
-    isAr,
-  ]);
+  }, [effectivePlaybackUrl, useHlsProxyFallback, isReplayMode, isAr]);
+
+  // مزامنة الصوت وسرعة التشغيل دون إعادة استدعاء video.play() عند تحريك شريط الصوت
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = isMuted;
+    video.volume = volume;
+    video.playbackRate = playbackRate;
+  }, [isMuted, volume, playbackRate]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !effectivePlaybackUrl) return;
-    video.muted = isMuted;
-    video.volume = volume;
-    video.playbackRate = playbackRate;
     if (isPlaying) {
       audioCtxRef.current?.resume().catch(() => {});
       video.play().catch(() => {
@@ -1328,7 +1706,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     } else {
       video.pause();
     }
-  }, [isPlaying, isMuted, volume, playbackRate, effectivePlaybackUrl]);
+  }, [isPlaying, effectivePlaybackUrl]);
 
   const handleSeekTo = useCallback(
     (target: number) => {
@@ -1678,7 +2056,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         }
         const objectUrl = URL.createObjectURL(blob);
         const link = document.createElement('a');
-        link.download = `respect-fans-${channel.slug}-${Date.now()}.png`;
+        link.download = `respect-live-${channel.slug}-${Date.now()}.png`;
         link.href = objectUrl;
         link.click();
         scheduleUiTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
@@ -1788,11 +2166,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     if (opt === 'Auto') {
       setSelectedQuality('Auto');
       setIsLocked(false);
-      setAdaptationState('stable');
       if (hlsRef.current) {
-        hlsRef.current.autoLevelCapping = -1;
+        const asc = getSortedLevelIndicesAsc(hlsRef.current.levels);
+        const cap =
+          networkProfile === 'weak-saver' && asc.length > 0 ? asc[0] : -1;
+        hlsRef.current.autoLevelCapping = cap;
         hlsRef.current.currentLevel = -1;
       }
+      setAdaptationState(networkProfile === 'weak-saver' ? 'step-down' : 'stable');
     } else {
       setSelectedQuality(opt.label);
       setActiveQuality(opt.label);
@@ -1829,8 +2210,13 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       setAdaptationState('locked');
     } else {
       setSelectedQuality('Auto');
-      setAdaptationState('stable');
-      if (hlsRef.current) hlsRef.current.currentLevel = -1;
+      if (hlsRef.current) {
+        const asc = getSortedLevelIndicesAsc(hlsRef.current.levels);
+        hlsRef.current.autoLevelCapping =
+          networkProfile === 'weak-saver' && asc.length > 0 ? asc[0] : -1;
+        hlsRef.current.currentLevel = -1;
+      }
+      setAdaptationState(networkProfile === 'weak-saver' ? 'step-down' : 'stable');
     }
   };
 
@@ -1925,7 +2311,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             value={Math.min(seekEnd, Math.max(seekStart, currentTime))}
             onChange={(e) => handleSeekTo(parseFloat(e.target.value))}
             aria-label="Seek timeline"
-            className="rf-range flex-1 accent-[#6C2BD9] cursor-pointer h-1.5 bg-purple-500/25 rounded-full"
+            className="rf-range flex-1 accent-[#8C00FF] cursor-pointer h-1.5 bg-[#7A00FF]/25 rounded-full"
           />
           <span className="min-w-[46px] text-center opacity-70">
             {isVodDuration || isReplayMode
@@ -2021,7 +2407,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                 }
               }}
               aria-label="Volume"
-              className="rf-range w-16 sm:w-20 accent-[#6C2BD9] cursor-pointer hidden sm:block bg-purple-500/25 rounded-full"
+              className="rf-range w-16 sm:w-20 accent-[#8C00FF] cursor-pointer hidden sm:block bg-[#7A00FF]/25 rounded-full"
             />
           )}
 
@@ -2130,7 +2516,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
               </button>
 
               {showToolsMenu && (
-                <div className="absolute bottom-11 end-0 w-64 rounded-2xl bg-[#1A0D36]/95 rf-glass border border-purple-300/25 p-3 shadow-2xl space-y-3 z-40 text-xs text-white">
+                <div className="absolute bottom-11 end-0 w-64 rounded-2xl bg-[#1A191E]/95 rf-glass border border-[#C9A8FF]/25 p-3 shadow-2xl space-y-3 z-40 text-xs text-white">
                   {allowAudioBoost && (
                     <div className="space-y-1.5">
                       <div className="font-bold text-purple-200 flex items-center gap-1.5">
@@ -2153,7 +2539,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                             onClick={() => applyAudioBoostPreset(id)}
                             className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
                               audioPreset === id
-                                ? 'bg-[#6C2BD9] text-white'
+                                ? 'bg-[#7A00FF] text-white'
                                 : 'bg-white/10 hover:bg-white/20 text-purple-100'
                             }`}
                           >
@@ -2181,7 +2567,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                           onClick={() => setVisualPreset(id)}
                           className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
                             visualPreset === id
-                              ? 'bg-[#6C2BD9] text-white'
+                              ? 'bg-[#7A00FF] text-white'
                               : 'bg-white/10 hover:bg-white/20 text-purple-100'
                           }`}
                         >
@@ -2226,7 +2612,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
               </button>
 
               {showQualityMenu && (
-                <div className="absolute bottom-11 end-0 w-56 rounded-2xl bg-[#1A0D36]/95 rf-glass border border-purple-300/25 p-2 shadow-2xl space-y-1 z-40 text-xs text-white">
+                <div className="absolute bottom-11 end-0 w-56 rounded-2xl bg-[#1A191E]/95 rf-glass border border-[#C9A8FF]/25 p-2 shadow-2xl space-y-1 z-40 text-xs text-white">
                   <button
                     type="button"
                     onClick={handleBestQuality}
@@ -2238,7 +2624,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                     type="button"
                     onClick={() => handleSelectQuality('Auto')}
                     className={`w-full text-start px-3 py-1.5 rounded-xl transition-colors ${
-                      selectedQuality === 'Auto' ? 'bg-[#6C2BD9] text-white' : 'hover:bg-white/10'
+                      selectedQuality === 'Auto' ? 'bg-[#7A00FF] text-white' : 'hover:bg-white/10'
                     }`}
                   >
                     {t.qualityAuto}
@@ -2249,7 +2635,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                       type="button"
                       onClick={() => handleSelectQuality(lvl)}
                       className={`w-full text-start px-3 py-1.5 rounded-xl font-tabular transition-colors ${
-                        selectedQuality === lvl.label ? 'bg-[#6C2BD9] text-white' : 'hover:bg-white/10'
+                        selectedQuality === lvl.label ? 'bg-[#7A00FF] text-white' : 'hover:bg-white/10'
                       }`}
                     >
                       {lvl.label}
@@ -2364,7 +2750,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
             {!isReplayMode && showViewers && (
               <span className="inline-flex items-center gap-1.5 font-bold font-tabular text-purple-900 dark:text-purple-100">
-                <EyeIcon className="w-4 h-4 text-[#6C2BD9] dark:text-[#C084FC]" />
+                <EyeIcon className="w-4 h-4 text-[#7A00FF] dark:text-[#C9A8FF]" />
                 <span>{liveViewers.toLocaleString()}</span>
                 <span className="font-normal opacity-75">{t.viewers}</span>
                 {channel.viewerDelta1h !== 0 && (
@@ -2391,7 +2777,13 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             {showTelemetry && effectivePlaybackUrl && (
               <button
                 type="button"
-                onClick={() => setTelemetryOpen((o) => !o)}
+                onClick={() => {
+                  setTelemetryOpen((o) => {
+                    const next = !o;
+                    if (next) setTelemetry(telemetryRef.current);
+                    return next;
+                  });
+                }}
                 className={`px-2.5 py-1 rounded-xl font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
                   telemetryOpen
                     ? 'rf-btn-primary'
@@ -2400,13 +2792,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
               >
                 <SignalIcon className="w-3.5 h-3.5" />
                 <span className="font-tabular">{activeQuality}</span>
-                <span className="hidden sm:inline opacity-75 font-tabular">
-                  · {telemetry.stabilityScore}%
-                </span>
-                {telemetry.fps !== null && (
-                  <span className="hidden md:inline opacity-75 font-tabular">
-                    · {telemetry.fps}fps
-                  </span>
+                {telemetryOpen && (
+                  <>
+                    <span className="hidden sm:inline opacity-80 font-tabular">
+                      · {telemetry.stabilityScore}%
+                    </span>
+                    {telemetry.fps !== null && (
+                      <span className="hidden md:inline opacity-80 font-tabular">
+                        · {telemetry.fps}fps
+                      </span>
+                    )}
+                  </>
                 )}
               </button>
             )}
@@ -2444,12 +2840,19 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         className={`relative w-full aspect-video overflow-hidden bg-black group select-none ${
           isFullscreen
             ? 'rounded-none border-0'
-            : 'rounded-3xl border border-purple-500/20 shadow-2xl bg-[#07030F]'
+            : 'rounded-3xl border border-[#C9A8FF]/20 shadow-2xl bg-[#0D0D0F]'
         }`}
       >
         <video
           ref={videoRef}
-          crossOrigin={useHlsProxyFallback ? 'anonymous' : undefined}
+          crossOrigin={
+            useHlsProxyFallback ||
+            isDirectCorsReadyUrl(effectivePlaybackUrl) ||
+            effectivePlaybackUrl?.includes('.playback.live-video.net')
+              ? 'anonymous'
+              : undefined
+          }
+          preload="auto"
           playsInline
           autoPlay
           muted={isMuted}
@@ -2476,7 +2879,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           <button
             type="button"
             onClick={handleOneTapUnmute}
-            className="absolute top-4 start-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl rf-btn-primary text-xs font-extrabold flex items-center gap-2 shadow-2xl animate-bounce"
+            className="absolute top-4 start-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl rf-btn-primary text-xs font-extrabold flex items-center gap-2 shadow-2xl rs-pulse-glow rf-enter"
           >
             <VolumeIcon className="w-4 h-4" />
             <span>{isAr ? 'اضغط لتفعيل الصوت الكامل' : 'Tap to Unmute Full Audio'}</span>
@@ -2501,27 +2904,43 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           </div>
         )}
 
-        {/* شريط التوصيل العائم غير الحاجز للرؤية عند استعادة البث للشبكات الضعيفة */}
-        {hasRenderedFrame && (loadingStream || reconnectingAttempt > 0) && effectivePlaybackUrl && !streamError && (
-          <div className="absolute top-3 start-3 z-20 px-3 py-1.5 rounded-xl bg-black/75 rf-glass border border-purple-400/35 text-white text-[11px] font-bold flex items-center gap-2 pointer-events-none">
-            <span className="w-3 h-3 rounded-full border-2 border-[#A855F7] border-t-transparent animate-spin" />
+        {/* تنبيه انقطاع الشبكة مع استئناف تلقائي عند العودة */}
+        {isBrowserOffline && effectivePlaybackUrl && (
+          <div className="absolute top-3 start-3 z-20 px-3 py-1.5 rounded-xl bg-amber-500/90 text-slate-950 text-[11px] font-bold flex items-center gap-2 pointer-events-none shadow-lg">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-950 animate-pulse" />
             <span>
-              {reconnectingAttempt > 0
-                ? isAr
-                  ? `استعادة تلقائية (${reconnectingAttempt}/${maxReconnects})...`
-                  : `Auto-reconnecting (${reconnectingAttempt}/${maxReconnects})...`
-                : isAr
-                  ? 'تخزين ذكي للشبكة...'
-                  : 'Smart network buffer...'}
+              {isAr
+                ? 'انقطع اتصال الإنترنت — سيُستأنف البث تلقائياً فور عودة الشبكة'
+                : 'Internet offline — playback will resume automatically'}
             </span>
           </div>
         )}
+
+        {/* شريط التوصيل العائم غير الحاجز للرؤية عند استعادة البث للشبكات الضعيفة */}
+        {hasRenderedFrame &&
+          !isBrowserOffline &&
+          (loadingStream || reconnectingAttempt > 0) &&
+          effectivePlaybackUrl &&
+          !streamError && (
+            <div className="absolute top-3 start-3 z-20 px-3 py-1.5 rounded-xl bg-black/75 rf-glass border border-[#C9A8FF]/30 text-white text-[11px] font-bold flex items-center gap-2 pointer-events-none">
+              <span className="w-3 h-3 rounded-full border-2 border-[#8C00FF] border-t-transparent animate-spin" />
+              <span>
+                {reconnectingAttempt > 0
+                  ? isAr
+                    ? `استعادة تلقائية (${reconnectingAttempt}/${maxReconnects})...`
+                    : `Auto-reconnecting (${reconnectingAttempt}/${maxReconnects})...`
+                  : isAr
+                    ? 'تخزين ذكي للشبكة...'
+                    : 'Smart network buffer...'}
+              </span>
+            </div>
+          )}
 
         {/* واجهة التحميل الأولي أو عدم اتصال القناة */}
         {!effectivePlaybackUrl && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-0 flex flex-col items-center justify-center p-4 sm:p-6 text-center bg-[#100622]"
+            className="absolute inset-0 flex flex-col items-center justify-center p-4 sm:p-6 text-center bg-[#0D0D0F]"
           >
             <img
               src={coverImage}
@@ -2533,9 +2952,9 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                 objectPosition: `${stageBgPosX}% ${stageBgPosY}%`,
                 opacity: stageBgOpacity,
               }}
-              className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+              className="absolute inset-0 w-full h-full object-cover pointer-events-none grayscale-[55%]"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#07030F] via-[#170931]/80 to-[#07030F]/55" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D0F] via-[#170746]/80 to-[#0D0D0F]/65" />
 
             <div className="relative z-10 max-w-md w-full space-y-3.5 text-white">
               <div className="text-lg sm:text-xl font-display-rf font-extrabold text-white drop-shadow">
@@ -2582,11 +3001,11 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                     value={customHlsInput}
                     onChange={(e) => setCustomHlsInput(e.target.value)}
                     placeholder={t.testCustomHlsPlaceholder}
-                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#07030F]/80 border border-purple-300/25 text-xs text-white placeholder:text-purple-200/50 focus:outline-none focus:border-[#C084FC]"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0D0D0F]/85 border border-[#C9A8FF]/25 text-xs text-white placeholder:text-[#A9A3C2]/60 focus:outline-none focus:border-[#8C00FF]"
                   />
                   <button
                     type="submit"
-                    className="px-3.5 py-2 rounded-xl bg-purple-500/35 hover:bg-purple-500/55 border border-purple-300/30 text-xs font-bold whitespace-nowrap transition-colors"
+                    className="px-3.5 py-2 rounded-lg bg-[#7A00FF]/35 hover:bg-[#7A00FF]/55 border border-[#C9A8FF]/30 text-xs font-bold whitespace-nowrap transition-colors"
                   >
                     {t.loadCustomHls}
                   </button>
@@ -2600,7 +3019,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         {streamError && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-0 z-20 bg-[#07030F]/92 rf-glass flex flex-col items-center justify-center gap-3 p-5 text-center text-white"
+            className="absolute inset-0 z-20 bg-[#0D0D0F]/92 rf-glass flex flex-col items-center justify-center gap-3 p-5 text-center text-white"
           >
             <p className="text-xs sm:text-sm text-rose-200 max-w-md">{streamError}</p>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -2612,7 +3031,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                   setProxyError(null);
                   setNetworkProfile('weak-saver');
                   if (isReplayMode && activeReplay) {
-                    setUseHlsProxyFallback(true);
+                    setUseHlsProxyFallback((p) => !p);
+                    setReloadNonce((n) => n + 1);
                   } else {
                     setUseHlsProxyFallback((p) => !p);
                     setOverrideHlsUrl(null);
@@ -2638,9 +3058,9 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
         {/* مؤشر التحميل الأولي قبل ظهور أول إطار */}
         {!hasRenderedFrame && (loadingStream || reconnectingAttempt > 0) && effectivePlaybackUrl && !streamError && (
-          <div className="absolute inset-0 z-20 bg-[#07030F]/75 rf-glass flex flex-col items-center justify-center gap-3 text-white p-6 pointer-events-none">
-            <div className="w-10 h-10 rounded-full border-2 border-[#A855F7] border-t-transparent animate-spin" />
-            <p className="text-xs font-medium text-purple-100 text-center">
+          <div className="absolute inset-0 z-20 bg-[#0D0D0F]/80 rf-glass flex flex-col items-center justify-center gap-3 text-white p-6 pointer-events-none">
+            <div className="w-10 h-10 rounded-full border-2 border-[#8C00FF] border-t-transparent animate-spin" />
+            <p className="text-xs font-medium text-[#C9A8FF] text-center">
               {reconnectingAttempt > 0
                 ? isAr
                   ? `جاري استعادة البث (${reconnectingAttempt}/${maxReconnects})...`
@@ -2648,8 +3068,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                 : t.prebuffering}
             </p>
             <div className="w-48 space-y-1.5 animate-pulse">
-              <div className="h-1.5 rounded-full bg-purple-300/25" />
-              <div className="h-1.5 w-32 mx-auto rounded-full bg-purple-300/15" />
+              <div className="h-1.5 rounded-full bg-[#C9A8FF]/25" />
+              <div className="h-1.5 w-32 mx-auto rounded-full bg-[#C9A8FF]/15" />
             </div>
           </div>
         )}
@@ -2662,10 +3082,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
       {/* شريط الملخص اللحظي السريع أسفل المشغّل */}
       {!compact && !isFullscreen && showTelemetry && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-[11px] text-purple-800/80 dark:text-purple-200/80">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-[11px] text-purple-800/80 dark:text-[#A9A3C2]">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 font-semibold">
-              <SignalIcon className="w-3.5 h-3.5 text-[#6C2BD9] dark:text-[#C084FC]" />
+              <SignalIcon className="w-3.5 h-3.5 text-[#7A00FF] dark:text-[#C9A8FF]" />
               <span>
                 {t.adaptationIndicator}: {adaptationLabel}
               </span>
@@ -2720,7 +3140,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
               onClick={() => setSmartContinuity((v) => !v)}
               className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${
                 smartContinuity
-                  ? 'bg-[#6C2BD9]/15 text-[#6C2BD9] dark:text-[#C4B5FD]'
+                  ? 'bg-[#7A00FF]/18 text-[#7A00FF] dark:text-[#C9A8FF]'
                   : 'opacity-70 hover:opacity-100'
               }`}
             >
@@ -2742,7 +3162,11 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             reconnectCountRef.current = 0;
             setStreamError(null);
             setProxyError(null);
-            refreshChannelStatus(true);
+            if (isReplayMode) {
+              setReloadNonce((n) => n + 1);
+            } else {
+              refreshChannelStatus(true);
+            }
           }}
           onClose={() => setTelemetryOpen(false)}
         />

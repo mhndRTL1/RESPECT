@@ -187,7 +187,7 @@ export const PlayerTelemetryPanel: React.FC<PlayerTelemetryPanelProps> = ({
           <svg viewBox="0 0 160 42" className="w-full h-11 overflow-visible" aria-hidden="true">
             <polyline
               fill="none"
-              stroke="var(--rf-secondary, #A855F7)"
+              stroke="var(--rf-secondary, #8C00FF)"
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"

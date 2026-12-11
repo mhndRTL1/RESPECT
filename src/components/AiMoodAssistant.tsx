@@ -63,11 +63,11 @@ export const AiMoodAssistant: React.FC<AiMoodAssistantProps> = ({
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-purple-700 dark:text-purple-300">
+            <div className="flex items-center gap-2 text-[#7A00FF] dark:text-[#C9A8FF]">
               <SparkIcon className="w-5 h-5 shrink-0" />
-              <h2 className="font-display-rf text-lg font-extrabold">{t.aiMoodTitle}</h2>
+              <h2 className="font-display-rf text-lg font-extrabold text-[#170A2E] dark:text-white leading-snug">{t.aiMoodTitle}</h2>
             </div>
-            <p className="text-xs text-purple-800/75 dark:text-purple-200/75 leading-relaxed">
+            <p className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB] leading-relaxed">
               {t.aiMoodSubtitle}
             </p>
           </div>
@@ -122,8 +122,8 @@ export const AiMoodAssistant: React.FC<AiMoodAssistantProps> = ({
       {/* نتيجة التوصية الذكية */}
       {result && matchedChannel ? (
         <div className="pt-3 border-t border-purple-200/70 dark:border-purple-300/15 space-y-3 rf-enter">
-          <div className="flex items-center justify-between gap-2 text-xs text-purple-700/75 dark:text-purple-200/75">
-            <span className="font-semibold text-purple-700 dark:text-purple-300">
+          <div className="flex items-center justify-between gap-2 text-xs text-[#4B2E7A] dark:text-[#D5C9EB]">
+            <span className="font-semibold text-[#7A00FF] dark:text-[#C9A8FF]">
               {t.aiMoodMatchLabel}
             </span>
             <span>{result.moodMatchTag}</span>
@@ -131,10 +131,10 @@ export const AiMoodAssistant: React.FC<AiMoodAssistantProps> = ({
 
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 space-y-0.5">
-              <div className="font-display-rf text-base font-bold truncate">
+              <div className="font-display-rf text-base font-bold text-[#170A2E] dark:text-white truncate">
                 {matchedChannel.displayName}
               </div>
-              <div className="text-xs text-purple-700/75 dark:text-purple-200/75 truncate">
+              <div className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB] truncate">
                 {matchedChannel.category} ·{' '}
                 <span className="font-tabular">
                   {matchedChannel.viewersCount.toLocaleString()} {t.viewers}
@@ -151,19 +151,19 @@ export const AiMoodAssistant: React.FC<AiMoodAssistantProps> = ({
             </button>
           </div>
 
-          <p className="text-xs text-purple-900/80 dark:text-purple-100/85 leading-relaxed">
+          <p className="text-xs text-[#2E1654] dark:text-[#EAE2FA] leading-relaxed">
             {result.reason}
           </p>
 
           {runnerUps.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-purple-700/75 dark:text-purple-200/75">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#4B2E7A] dark:text-[#D5C9EB]">
               <span>{lang === 'ar' ? 'بدائل أخرى:' : 'Alternatives:'}</span>
               {runnerUps.map((alt) => (
                 <button
                   key={alt.slug}
                   type="button"
                   onClick={() => onWatch(alt)}
-                  className="font-semibold text-purple-700 dark:text-purple-300 hover:underline"
+                  className="font-semibold text-[#7A00FF] dark:text-[#C9A8FF] hover:underline"
                 >
                   {alt.displayName}
                 </button>
@@ -172,7 +172,7 @@ export const AiMoodAssistant: React.FC<AiMoodAssistantProps> = ({
           )}
         </div>
       ) : (
-        <div className="pt-3 border-t border-purple-200/70 dark:border-purple-300/15 text-xs text-purple-700/75 dark:text-purple-200/75">
+        <div className="pt-3 border-t border-purple-200/70 dark:border-purple-300/15 text-xs text-[#4B2E7A] dark:text-[#D5C9EB]">
           {streams.length > 0
             ? lang === 'ar'
               ? `جاهز للمطابقة عبر ${streams.length} قناة حية الآن.`

@@ -24,6 +24,7 @@ import {
   PlayIcon,
   PlusIcon,
   RefreshIcon,
+  RespectLiveLockup,
   SearchIcon,
   SparkIcon,
   UserIcon,
@@ -108,8 +109,8 @@ const ChannelAvatar: React.FC<{
     <div
       className={`relative ${sizeClass} rounded-full p-[2px] shrink-0 ${
         isLive
-          ? 'bg-gradient-to-tr from-emerald-400 via-[#A855F7] to-[#6C2BD9]'
-          : 'bg-purple-400/30 dark:bg-purple-300/20'
+          ? 'bg-gradient-to-tr from-[#2EE6A6] via-[#8C00FF] to-[#7A00FF]'
+          : 'bg-purple-400/30 dark:bg-[#C9A8FF]/20'
       }`}
     >
       {valid && avatarUrl ? (
@@ -214,10 +215,10 @@ const LiveChannelCard = React.memo<LiveChannelCardProps>(
             onWatch(stream);
           }
         }}
-        className="group cursor-pointer rounded-3xl rf-surface rf-glass rf-card-cinematic overflow-hidden hover:border-purple-400/60 flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A855F7]"
+        className="group cursor-pointer rounded-[18px] rf-surface rf-glass rf-card-cinematic overflow-hidden hover:border-[#C9A8FF]/55 flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C00FF]"
       >
         {/* منطقة المعاينة السينمائية المتحكم بإطارها */}
-        <div className={`relative ${aspectClass} bg-[#120726] overflow-hidden`}>
+        <div className={`relative ${aspectClass} bg-[#0D0D0F] overflow-hidden`}>
           <img
             src={previewImg}
             alt={stream.displayName}
@@ -229,9 +230,9 @@ const LiveChannelCard = React.memo<LiveChannelCardProps>(
               objectPosition: `${thumbPosX}% ${thumbPosY}%`,
               filter: thumbBrightness !== 100 ? `brightness(${thumbBrightness}%)` : undefined,
             }}
-            className={`w-full h-full ${thumbFit} transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105`}
+            className={`w-full h-full ${thumbFit} transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] group-hover:scale-105`}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B0516]/90 via-[#0B0516]/15 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D0F]/92 via-[#0D0D0F]/18 to-transparent" />
 
           {watermarkUrl && (
             <img
@@ -244,10 +245,17 @@ const LiveChannelCard = React.memo<LiveChannelCardProps>(
             />
           )}
 
-          {/* مؤشر البث الحي الفعلي */}
-          <div className="absolute top-3 start-3 flex items-center gap-1.5 text-[11px] font-bold text-white px-2.5 py-1 rounded-xl bg-black/65 rf-glass">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>{liveLabel}</span>
+          {/* مؤشر البث الحي الرسمي بـ Kanit Italic + موجة حية */}
+          <div className="absolute top-3 start-3 flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[#0D0D0F]/85 rf-glass border border-[#C9A8FF]/30 shadow-md">
+            <span className="rs-eq-bars" aria-hidden="true">
+              <span className="rs-eq-bar" />
+              <span className="rs-eq-bar" />
+              <span className="rs-eq-bar" />
+            </span>
+            <span className="font-live-kanit text-[11px] text-white tracking-wider">LIVE</span>
+            {isAr && liveLabel && liveLabel !== 'LIVE' && (
+              <span className="text-[10px] font-bold text-[#D5C9EB]">{liveLabel}</span>
+            )}
           </div>
 
           {/* أزرار سريعة (ظاهرة بلطف على الجوال، وعند التحويم في الحاسوب) */}
@@ -260,7 +268,7 @@ const LiveChannelCard = React.memo<LiveChannelCardProps>(
                   e.stopPropagation();
                   onAddToMulti(stream);
                 }}
-                className="min-w-[38px] min-h-[38px] rounded-xl bg-black/70 rf-glass border border-white/15 text-white hover:bg-[#6C2BD9] flex items-center justify-center transition-colors"
+                className="min-w-[38px] min-h-[38px] rounded-xl bg-black/70 rf-glass border border-white/15 text-white hover:bg-[#7A00FF] flex items-center justify-center transition-colors"
               >
                 <MultiViewIcon className="w-4 h-4" />
               </button>
@@ -274,8 +282,8 @@ const LiveChannelCard = React.memo<LiveChannelCardProps>(
               }}
               className={`min-w-[38px] min-h-[38px] rounded-xl rf-glass border flex items-center justify-center transition-colors ${
                 isFav
-                  ? 'rf-btn-primary border-purple-200/50'
-                  : 'bg-black/70 border-white/15 text-white hover:bg-[#6C2BD9]'
+                  ? 'rf-btn-primary border-[#C9A8FF]/50'
+                  : 'bg-black/70 border-white/15 text-white hover:bg-[#7A00FF]'
               }`}
             >
               {isFav ? <CheckIcon className="w-4 h-4" /> : <HeartIcon className="w-4 h-4" />}
@@ -310,36 +318,36 @@ const LiveChannelCard = React.memo<LiveChannelCardProps>(
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <h3 className="font-display-rf text-sm sm:text-base font-extrabold truncate group-hover:text-[#6C2BD9] dark:group-hover:text-[#E9D5FF] transition-colors">
+                  <h3 className="font-display-rf text-sm sm:text-base font-extrabold leading-snug line-clamp-1 text-[#170A2E] dark:text-white group-hover:text-[#7A00FF] dark:group-hover:text-[#C9A8FF] transition-colors">
                     {stream.displayName}
                   </h3>
                   {stream.verified && (
                     <span
                       title={isAr ? 'حساب موثق' : 'Verified'}
-                      className="w-3.5 h-3.5 rounded-full bg-emerald-500/20 text-emerald-400 inline-flex items-center justify-center shrink-0"
+                      className="w-3.5 h-3.5 rounded-full bg-[#2EE6A6]/20 text-[#2EE6A6] inline-flex items-center justify-center shrink-0"
                     >
                       <CheckIcon className="w-2.5 h-2.5" />
                     </span>
                   )}
                 </div>
                 {isPinned && (
-                  <span className="text-[11px] font-extrabold text-amber-400 shrink-0">★</span>
+                  <span className="text-[11px] font-extrabold text-[#FFB020] shrink-0">★</span>
                 )}
               </div>
               {stream.characterName && (
-                <div className="text-xs font-bold text-purple-700 dark:text-purple-300 truncate">
+                <div className="text-xs font-bold text-[#6A00E0] dark:text-[#C9A8FF] truncate">
                   {stream.characterName}
                 </div>
               )}
-              <p className="text-xs text-purple-900/70 dark:text-purple-100/75 line-clamp-1 mt-0.5">
+              <p className="text-xs text-[#3C2266] dark:text-[#D5C9EB] line-clamp-2 mt-0.5 leading-relaxed">
                 {stream.title}
               </p>
             </div>
           </div>
 
           {/* بيانات غير معلبة + زر ملف القناة */}
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-purple-200/40 dark:border-purple-300/10">
-            <span className="text-[11px] font-semibold text-purple-900/65 dark:text-purple-200/70 truncate">
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-purple-200/45 dark:border-[#C9A8FF]/18">
+            <span className="text-[11px] font-semibold text-[#4B2E7A] dark:text-[#C9BEE0] truncate">
               {stream.category}
             </span>
             <button
@@ -392,7 +400,7 @@ const OfflineDirectoryCard = React.memo<OfflineDirectoryCardProps>(
           }
         }}
         style={{ opacity: Math.min(100, Math.max(30, opacityPct)) / 100 }}
-        className={`group cursor-pointer rounded-2xl rf-surface rf-glass rf-card-cinematic p-3.5 sm:p-4 hover:border-purple-400/55 hover:opacity-100 flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A855F7] ${
+        className={`group cursor-pointer rounded-[18px] rf-surface rf-glass rf-card-cinematic p-3.5 sm:p-4 hover:border-[#C9A8FF]/55 hover:opacity-100 flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C00FF] ${
           grayscale ? 'grayscale-[45%] hover:grayscale-0' : ''
         }`}
       >
@@ -406,22 +414,22 @@ const OfflineDirectoryCard = React.memo<OfflineDirectoryCardProps>(
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <h3 className="font-display-rf text-sm sm:text-base font-extrabold truncate group-hover:text-[#6C2BD9] dark:group-hover:text-[#E9D5FF] transition-colors">
+                <h3 className="font-display-rf text-sm sm:text-base font-extrabold leading-snug truncate text-[#170A2E] dark:text-white group-hover:text-[#7A00FF] dark:group-hover:text-[#C9A8FF] transition-colors">
                   {stream.displayName}
                 </h3>
                 {stream.verified && (
                   <span
                     title={isAr ? 'حساب موثق' : 'Verified'}
-                    className="w-3.5 h-3.5 rounded-full bg-emerald-500/20 text-emerald-400 inline-flex items-center justify-center shrink-0"
+                    className="w-3.5 h-3.5 rounded-full bg-[#2EE6A6]/20 text-[#2EE6A6] inline-flex items-center justify-center shrink-0"
                   >
                     <CheckIcon className="w-2.5 h-2.5" />
                   </span>
                 )}
               </div>
-              <div className="text-xs font-bold text-purple-800/80 dark:text-purple-200/80 truncate">
+              <div className="text-xs font-bold text-[#5B0DF5] dark:text-[#C9A8FF] truncate">
                 {stream.characterName || `@${stream.username}`}
               </div>
-              <div className="text-[11px] opacity-60 truncate" dir="ltr">
+              <div className="text-[11px] text-[#4B2E7A] dark:text-[#D5C9EB] truncate" dir="ltr">
                 @{stream.username}
               </div>
             </div>
@@ -444,9 +452,9 @@ const OfflineDirectoryCard = React.memo<OfflineDirectoryCardProps>(
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-purple-200/40 dark:border-purple-300/10 text-[11px]">
-          <span className="text-purple-900/70 dark:text-purple-200/70 truncate flex items-center gap-1">
-            <ClockIcon className="w-3.5 h-3.5 shrink-0 opacity-75" />
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-purple-200/45 dark:border-purple-300/15 text-[11px]">
+          <span className="text-[#4B2E7A] dark:text-[#D5C9EB] truncate flex items-center gap-1">
+            <ClockIcon className="w-3.5 h-3.5 shrink-0 opacity-85" />
             <span className="truncate">{relativeTime}</span>
           </span>
           <button
@@ -749,171 +757,191 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
 
       <CustomPlacedImageSlot placement="above_hero" siteConfig={siteConfig} />
 
-      {/* البانر السينمائي المباشر — نقطة التركيز الرئيسية بدون تشتيت */}
+      {/* حلبة البث الرئيسية Hero Arena Stage (ص 10-11 و 16) */}
       {siteConfig?.showHeroSpotlight !== false && (
-        <section className="rounded-3xl rf-surface overflow-hidden">
-          <div className="relative min-h-[210px] sm:min-h-[280px] flex flex-col justify-end p-4 sm:p-8 overflow-hidden bg-[#07030F]">
-            <img
-              src={heroImageUrl}
-              alt={topLiveSpotlight?.displayName || 'RESPECT COMMUNITY'}
-              referrerPolicy="no-referrer"
-              style={{
-                objectPosition: `${heroPosX}% ${heroPosY}%`,
-                opacity: heroOpacity,
-                transform: heroScale !== 1 ? `scale(${heroScale})` : undefined,
-                filter:
-                  heroBlur > 0 || heroBrightness !== 100
-                    ? `blur(${heroBlur}px) brightness(${heroBrightness}%)`
-                    : undefined,
-              }}
-              className={`absolute inset-0 w-full h-full ${heroFit} ${
-                heroKenBurnsEnabled ? 'rf-ken-burns' : ''
-              }`}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#07030F] via-[#0B0418]/75 to-[#0B0418]/25" />
+        <section className="space-y-4 sm:space-y-5">
+          <div className="rs-arena-stage rs-card-sweep overflow-hidden rf-enter">
+            <div className="relative min-h-[220px] sm:min-h-[290px] flex flex-col justify-end p-5 sm:p-8 overflow-hidden">
+              <img
+                src={heroImageUrl}
+                alt={topLiveSpotlight?.displayName || 'RESPECT LIVE'}
+                referrerPolicy="no-referrer"
+                style={{
+                  objectPosition: `${heroPosX}% ${heroPosY}%`,
+                  opacity: heroOpacity * 0.68,
+                  transform: heroScale !== 1 ? `scale(${heroScale})` : undefined,
+                  filter: `grayscale(100%)${heroBlur > 0 ? ` blur(${heroBlur}px)` : ''} brightness(${Math.min(100, heroBrightness)}%)`,
+                }}
+                className={`absolute inset-0 w-full h-full ${heroFit} ${
+                  heroKenBurnsEnabled ? 'rf-ken-burns' : ''
+                }`}
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'radial-gradient(circle at 50% 30%, rgba(122,0,255,0.32) 0%, rgba(23,7,70,0.74) 55%, rgba(13,13,15,0.95) 100%)',
+                }}
+              />
 
-            <div className="relative z-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
-              <div className="space-y-2 max-w-2xl text-white">
-                {/* نص بيانات نظيف غير معلب */}
-                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-purple-200/90">
+              <div className="relative z-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
+                <div className="space-y-2.5 max-w-2xl text-white">
                   {topLiveSpotlight ? (
-                    <>
-                      <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                        <span>{isAr ? 'الأكثر مشاهدة الآن' : 'Top Live Spotlight'}</span>
+                    <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold text-[#E0CCFF]">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[#0D0D0F]/80 border border-[#C9A8FF]/35">
+                        <span className="rs-eq-bars" aria-hidden="true">
+                          <span className="rs-eq-bar" />
+                          <span className="rs-eq-bar" />
+                          <span className="rs-eq-bar" />
+                        </span>
+                        <span className="font-live-kanit text-white tracking-wider">LIVE</span>
                       </span>
-                      <span aria-hidden="true">·</span>
                       <span>{topLiveSpotlight.category}</span>
                       {siteConfig?.showViewerCounts !== false && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-tabular">
+                          <span className="font-tabular text-white">
                             {topLiveSpotlight.viewersCount.toLocaleString()} {t.viewers}
                           </span>
                         </>
                       )}
-                    </>
+                    </div>
                   ) : (
-                    <span>
-                      {(isAr ? siteConfig?.heroBadgeAr : siteConfig?.heroBadgeEn) ||
-                        'RESPECT COMMUNITY'}
-                    </span>
+                    <RespectLiveLockup
+                      layout="horizontal"
+                      isLive={rosterCounts.live > 0}
+                      subtitleAr={
+                        (isAr ? siteConfig?.heroBadgeAr : siteConfig?.heroBadgeEn) ||
+                        (isAr ? 'بثوث ريسبكت' : 'RESPECT LIVE')
+                      }
+                    />
                   )}
+
+                  <h1
+                    className="font-display-rf text-2xl sm:text-4xl font-extrabold leading-snug tracking-tight text-white drop-shadow"
+                    style={{ textWrap: 'balance' }}
+                  >
+                    {topLiveSpotlight
+                      ? topLiveSpotlight.displayName
+                      : (isAr ? siteConfig?.heroTitleAr : siteConfig?.heroTitleEn) ||
+                        (isAr ? 'بثوث ريسبكت المباشرة' : 'RESPECT LIVE ARENA')}
+                  </h1>
+
+                  <p className="text-xs sm:text-sm text-[#DED4F4] line-clamp-2 max-w-xl leading-[1.8]">
+                    {topLiveSpotlight
+                      ? topLiveSpotlight.title
+                      : (isAr ? siteConfig?.taglineAr : siteConfig?.taglineEn) ||
+                        (isAr
+                          ? 'جميع نجوم وصناع محتوى ريسبكت في حلبة بث واحدة فائقة السلاسة.'
+                          : 'All Respect Community creators in one neon broadcast arena.')}
+                  </p>
                 </div>
 
-                <h1
-                  className="font-display-rf text-2xl sm:text-4xl font-extrabold tracking-tight text-white"
-                  style={{ textWrap: 'balance' }}
-                >
-                  {topLiveSpotlight
-                    ? topLiveSpotlight.displayName
-                    : (isAr ? siteConfig?.heroTitleAr : siteConfig?.heroTitleEn) ||
-                      (isAr ? 'بثــوث ريسبكــت' : 'RESPECT STREAMS')}
-                </h1>
+                {/* إجراء رئيسي واحد مهيمن + أزرار ثانوية هادئة */}
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {topLiveSpotlight ? (
+                    <button
+                      type="button"
+                      onClick={() => onWatch(topLiveSpotlight)}
+                      className="min-h-[46px] px-7 py-2.5 rounded-[12px] rf-btn-primary rs-pulse-glow text-xs sm:text-sm font-extrabold flex items-center gap-2 whitespace-nowrap shrink-0"
+                    >
+                      <PlayIcon className="w-4 h-4" />
+                      <span>{heroCtaText}</span>
+                    </button>
+                  ) : (
+                    siteConfig?.enableMultiView !== false &&
+                    onLaunchMultiRoom && (
+                      <button
+                        type="button"
+                        onClick={onLaunchMultiRoom}
+                        className="min-h-[46px] px-7 py-2.5 rounded-[12px] rf-btn-primary rs-pulse-glow text-xs sm:text-sm font-extrabold flex items-center gap-2 whitespace-nowrap shrink-0"
+                      >
+                        <MultiViewIcon className="w-4 h-4" />
+                        <span>{isAr ? 'غرفة البثوث' : 'Stream Room'}</span>
+                      </button>
+                    )
+                  )}
 
-                <p className="text-xs sm:text-sm text-purple-100/85 line-clamp-2 max-w-xl leading-relaxed">
-                  {topLiveSpotlight
-                    ? topLiveSpotlight.title
-                    : (isAr ? siteConfig?.taglineAr : siteConfig?.taglineEn) ||
-                      (isAr
-                        ? 'جميع ستريمرز ريسبكت في مكان واحد — بث فائق السلاسة بدون تقطيع.'
-                        : 'All Respect Community streamers in one unified live studio.')}
-                </p>
-              </div>
+                  {topLiveSpotlight && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile(topLiveSpotlight)}
+                      className="min-h-[46px] px-4 py-2.5 rounded-[12px] rs-btn-secondary text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <UserIcon className="w-4 h-4" />
+                      <span>{isAr ? 'ملف القناة' : 'Profile'}</span>
+                    </button>
+                  )}
 
-              {/* إجراء رئيسي واحد مهيمن + إجراءات هادئة */}
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                {topLiveSpotlight ? (
-                  <button
-                    type="button"
-                    onClick={() => onWatch(topLiveSpotlight)}
-                    className="min-h-[44px] px-5 py-2.5 rounded-2xl rf-btn-primary text-xs sm:text-sm font-extrabold flex items-center gap-2 whitespace-nowrap shrink-0"
-                  >
-                    <PlayIcon className="w-4 h-4" />
-                    <span>{heroCtaText}</span>
-                  </button>
-                ) : (
-                  siteConfig?.enableMultiView !== false &&
-                  onLaunchMultiRoom && (
+                  {topLiveSpotlight && siteConfig?.enableMultiView !== false && onLaunchMultiRoom && (
                     <button
                       type="button"
                       onClick={onLaunchMultiRoom}
-                      className="min-h-[44px] px-5 py-2.5 rounded-2xl rf-btn-primary text-xs sm:text-sm font-extrabold flex items-center gap-2 whitespace-nowrap shrink-0"
+                      className="min-h-[46px] px-4 py-2.5 rounded-[12px] rs-btn-secondary text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
                       <MultiViewIcon className="w-4 h-4" />
-                      <span>{isAr ? 'غرفة البثوث' : 'Stream Room'}</span>
+                      <span>{isAr ? 'غرفة البثوث' : 'Multi-View'}</span>
                     </button>
-                  )
-                )}
+                  )}
 
-                {topLiveSpotlight && (
                   <button
                     type="button"
-                    onClick={() => onOpenProfile(topLiveSpotlight)}
-                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/12 hover:bg-white/20 text-white rf-glass border border-white/15 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                    onClick={onOpenChannelRequest}
+                    className="min-h-[46px] px-4 py-2.5 rounded-[12px] bg-[#1A191E]/85 hover:bg-[#1A191E] text-white border border-[#C9A8FF]/25 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <UserIcon className="w-4 h-4" />
-                    <span>{isAr ? 'ملف القناة' : 'Profile'}</span>
+                    <PlusIcon className="w-4 h-4 text-[#C9A8FF]" />
+                    <span>
+                      {isAdmin
+                        ? isAr
+                          ? 'إضافة ستريمر'
+                          : 'Add Creator'
+                        : isAr
+                          ? 'طلب قناة'
+                          : 'Request'}
+                    </span>
                   </button>
-                )}
-
-                {topLiveSpotlight && siteConfig?.enableMultiView !== false && onLaunchMultiRoom && (
-                  <button
-                    type="button"
-                    onClick={onLaunchMultiRoom}
-                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/12 hover:bg-white/20 text-white rf-glass border border-white/15 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <MultiViewIcon className="w-4 h-4" />
-                    <span>{isAr ? 'غرفة البثوث' : 'Multi-View'}</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={onOpenChannelRequest}
-                  className="min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/18 text-white/90 rf-glass border border-white/12 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <PlusIcon className="w-4 h-4" />
-                  <span>
-                    {isAdmin
-                      ? isAr
-                        ? 'إضافة ستريمر'
-                        : 'Add Creator'
-                      : isAr
-                        ? 'طلب قناة'
-                        : 'Request'}
-                  </span>
-                </button>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* شريط الإثبات الفوري الموحد أسفل الهيرو (فواصل شعرية بدون صناديق متداخلة) */}
-          <div className="grid grid-cols-3 divide-x divide-purple-200/50 dark:divide-purple-300/10 rtl:divide-x-reverse text-center py-2.5 sm:py-3 px-2 bg-white/60 dark:bg-[#130826]/85">
-            <div className="px-2">
-              <div className="font-display-rf text-base sm:text-lg font-extrabold font-tabular text-emerald-600 dark:text-emerald-300">
-                {rosterCounts.live}
+          {/* عدادات القياس السداسية الرسمية أسفل الهيرو (PDF ص 11 و 16) */}
+          <div className="grid grid-cols-3 gap-3 sm:gap-5 max-w-2xl mx-auto">
+            {[
+              {
+                value: rosterCounts.live,
+                label: isAr ? 'بث مباشر' : 'LIVE',
+                accentClass: 'text-[#2EE6A6]',
+              },
+              {
+                value:
+                  siteConfig?.showViewerCounts !== false
+                    ? formatCompactCount(rosterCounts.totalViewers)
+                    : '—',
+                label: isAr ? 'المشاهدون' : 'VIEWERS',
+                accentClass: 'text-white',
+              },
+              {
+                value: rosterCounts.all,
+                label: isAr ? 'نجوم ريسبكت' : 'CREATORS',
+                accentClass: 'text-[#C9A8FF]',
+              },
+            ].map((metric, idx) => (
+              <div key={idx} className="rs-hex-shell flex flex-col items-center justify-center">
+                <div className="w-28 h-24 sm:w-36 sm:h-28 rs-hex bg-gradient-to-br from-[#8C00FF]/45 via-[#7A00FF]/25 to-[#C9A8FF]/30 p-[1.5px] flex items-center justify-center">
+                  <div className="w-full h-full rs-hex bg-[#1A191E]/95 dark:bg-[#1A191E] flex flex-col items-center justify-center px-2 text-center">
+                    <div
+                      className={`font-display-en text-base sm:text-xl font-black font-tabular tracking-wider ${metric.accentClass}`}
+                    >
+                      {metric.value}
+                    </div>
+                    <div className="text-[10px] sm:text-[11px] font-bold text-[#C9A8FF] mt-0.5 truncate max-w-full">
+                      {metric.label}
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div className="text-[11px] font-bold opacity-70">
-                {isAr ? 'بثوث مباشرة' : 'Live'}
-              </div>
-            </div>
-            <div className="px-2">
-              <div className="font-display-rf text-base sm:text-lg font-extrabold font-tabular text-[#6C2BD9] dark:text-[#E9D5FF]">
-                {siteConfig?.showViewerCounts !== false ? formatCompactCount(rosterCounts.totalViewers) : '—'}
-              </div>
-              <div className="text-[11px] font-bold opacity-70">
-                {isAr ? 'المشاهدون' : 'Viewers'}
-              </div>
-            </div>
-            <div className="px-2">
-              <div className="font-display-rf text-base sm:text-lg font-extrabold font-tabular">
-                {rosterCounts.all}
-              </div>
-              <div className="text-[11px] font-bold opacity-70">
-                {isAr ? 'صناع المحتوى' : 'Creators'}
-              </div>
-            </div>
+            ))}
           </div>
         </section>
       )}
@@ -923,8 +951,8 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
       {/* تابع المشاهدة السريعة */}
       {recentHistoryUnique.length > 0 && onWatchSlug && !searchQuery.trim() && (
         <section className="space-y-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-purple-900/75 dark:text-purple-200/80">
-            <ClockIcon className="w-4 h-4 text-[#6C2BD9] dark:text-[#C084FC]" />
+          <div className="flex items-center gap-2 text-xs font-bold text-purple-900/75 dark:text-[#C9A8FF]">
+            <ClockIcon className="w-4 h-4 text-[#7A00FF] dark:text-[#C9A8FF]" />
             <span>{t.continueWatching}</span>
           </div>
           <div className="flex items-center gap-2 overflow-x-auto rf-scroll-clean pb-1">
@@ -933,9 +961,9 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                 key={h.id}
                 type="button"
                 onClick={() => onWatchSlug(h.channelSlug)}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-2xl rf-surface rf-glass hover:border-purple-400/60 text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                className="min-h-[40px] px-3.5 py-1.5 rounded-[12px] rf-surface rf-glass hover:border-[#C9A8FF]/55 text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
               >
-                <PlayIcon className="w-3.5 h-3.5 text-[#6C2BD9] dark:text-[#C084FC]" />
+                <PlayIcon className="w-3.5 h-3.5 text-[#7A00FF] dark:text-[#C9A8FF]" />
                 <span>{h.channelName}</span>
               </button>
             ))}
@@ -949,15 +977,15 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-baseline gap-2.5">
-            <h2 className="font-display-rf text-lg sm:text-xl font-extrabold">
+            <h2 className="font-display-rf text-lg sm:text-xl font-extrabold text-[#170A2E] dark:text-white leading-snug">
               {isAr ? 'دليل القنوات' : 'Channel Directory'}
             </h2>
-            <span className="text-xs font-tabular font-bold text-purple-700/75 dark:text-purple-200/75">
+            <span className="text-xs font-tabular font-bold text-[#5B0DF5] dark:text-[#D5C9EB]">
               {filteredRoster.length} {isAr ? 'قناة' : 'channels'}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-purple-900/70 dark:text-purple-200/75">
+          <div className="flex items-center gap-2 text-xs text-[#4B2E7A] dark:text-[#D5C9EB]">
             {formattedUpdatedTime && (
               <span className="font-tabular hidden sm:inline">
                 {isAr ? `تحديث · ${formattedUpdatedTime}` : `Updated · ${formattedUpdatedTime}`}
@@ -996,7 +1024,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                   className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                     active
                       ? 'text-white'
-                      : 'text-purple-900/75 dark:text-purple-200/80 hover:bg-purple-500/12'
+                      : 'text-[#3C2266] dark:text-[#D5C9EB] hover:bg-purple-500/12'
                   }`}
                 >
                   {active && (
@@ -1007,7 +1035,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                     />
                   )}
                   <span className="relative z-10">{label}</span>
-                  <span className="relative z-10 font-tabular opacity-85">({count})</span>
+                  <span className="relative z-10 font-tabular opacity-90">({count})</span>
                 </button>
               );
             })}
@@ -1015,17 +1043,17 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
 
           <div className="flex flex-1 items-center gap-2 min-w-0">
             {siteConfig?.enableSearch !== false && (
-              <div className="flex-1 min-w-0 flex items-center rounded-2xl rf-surface rf-glass px-3.5 focus-within:border-purple-400/75 transition-colors">
-                <SearchIcon className="w-4 h-4 text-[#6C2BD9] dark:text-[#C084FC] shrink-0" />
+              <div className="flex-1 min-w-0 flex items-center rounded-[12px] rf-surface rf-glass px-3.5 focus-within:border-[#8C00FF] transition-colors">
+                <SearchIcon className="w-4 h-4 text-[#7A00FF] dark:text-[#C9A8FF] shrink-0" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t.searchPlaceholder}
-                  className="w-full min-h-[44px] px-2.5 py-1.5 bg-transparent text-xs sm:text-sm focus:outline-none placeholder:text-purple-900/45 dark:placeholder:text-purple-200/50"
+                  className="w-full min-h-[44px] px-2.5 py-1.5 bg-transparent text-xs sm:text-sm focus:outline-none placeholder:text-purple-900/45 dark:placeholder:text-[#A9A3C2]/60"
                 />
                 {searchingKick && (
-                  <RefreshIcon className="w-4 h-4 text-purple-500 animate-spin shrink-0 me-1" />
+                  <RefreshIcon className="w-4 h-4 text-[#8C00FF] animate-spin shrink-0 me-1" />
                 )}
                 {searchQuery && (
                   <button
@@ -1046,7 +1074,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
             <button
               type="button"
               onClick={() => setSortBy((s) => (s === 'viewers' ? 'recent' : 'viewers'))}
-              className="min-h-[44px] px-3.5 rounded-2xl rf-surface-soft text-xs font-bold hover:border-purple-400/55 whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[44px] px-3.5 rounded-[12px] rf-surface-soft text-xs font-bold hover:border-[#C9A8FF]/55 whitespace-nowrap shrink-0 transition-colors"
             >
               {sortBy === 'viewers' ? t.sortViewers : t.sortRecent}
             </button>
@@ -1055,12 +1083,12 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAiDrawer((v) => !v)}
-                className={`min-h-[44px] px-3.5 rounded-2xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                  showAiDrawer ? 'rf-btn-primary' : 'rf-surface-soft hover:border-purple-400/55'
+                className={`min-h-[44px] px-3.5 rounded-[12px] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  showAiDrawer ? 'rf-btn-primary' : 'rf-surface-soft hover:border-[#C9A8FF]/55'
                 }`}
                 title={t.aiMoodTitle}
               >
-                <SparkIcon className="w-4 h-4 text-[#A855F7] dark:text-[#E9D5FF]" />
+                <SparkIcon className="w-4 h-4 text-[#8C00FF] dark:text-[#C9A8FF]" />
                 <span className="hidden md:inline">{isAr ? 'اقتراح ذكي' : 'AI Pick'}</span>
               </button>
             )}
@@ -1077,10 +1105,10 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                   key={cat}
                   type="button"
                   onClick={() => setCatFilter(cat)}
-                  className={`min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                  className={`min-h-[36px] px-3.5 py-1 rounded-[10px] text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-[#6C2BD9] text-white dark:bg-[#A855F7]/30 dark:text-[#F3E8FF] border border-purple-400/45'
-                      : 'rf-surface-soft text-purple-900/75 dark:text-purple-200/75 hover:border-purple-400/45'
+                      ? 'bg-[#7A00FF] text-white dark:bg-[#7A00FF]/35 dark:text-white border border-[#C9A8FF]/45'
+                      : 'rf-surface-soft text-purple-900/75 dark:text-[#A9A3C2] hover:border-[#C9A8FF]/45'
                   }`}
                 >
                   {cat === 'all' ? t.filterAllCats : cat}
@@ -1208,16 +1236,20 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
         <section className="space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-              <h3 className="font-display-rf text-base sm:text-lg font-extrabold">
+              <span className="rs-eq-bars" aria-hidden="true">
+                <span className="rs-eq-bar" />
+                <span className="rs-eq-bar" />
+                <span className="rs-eq-bar" />
+              </span>
+              <h3 className="font-display-rf text-base sm:text-lg font-extrabold text-[#170A2E] dark:text-white leading-snug">
                 {isAr ? 'المباشرون الآن' : 'Live Now'}
               </h3>
-              <span className="text-xs font-tabular font-bold text-emerald-600 dark:text-emerald-300">
+              <span className="text-xs font-tabular font-bold text-[#2EE6A6]">
                 ({liveFiltered.length})
               </span>
             </div>
             {!streamFeedOk && hydrating && (
-              <span className="text-xs text-purple-700/75 dark:text-purple-200/75">
+              <span className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB]">
                 {isAr ? 'جاري فحص قنوات ريسبكت...' : 'Syncing Respect channels...'}
               </span>
             )}
@@ -1236,7 +1268,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
               ))}
             </div>
           ) : liveFiltered.length === 0 ? (
-            <div className="rounded-2xl rf-surface-soft p-6 text-center text-xs sm:text-sm text-purple-900/75 dark:text-purple-200/80">
+            <div className="rounded-2xl rf-surface-soft p-6 text-center text-xs sm:text-sm text-[#3C2266] dark:text-[#D5C9EB]">
               {directoryTab === 'favorites'
                 ? isAr
                   ? 'لا يوجد ستريمرز من مفضلتك يبثون الآن.'

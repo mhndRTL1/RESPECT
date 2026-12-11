@@ -167,15 +167,15 @@ export const ChannelRequestModal: React.FC<ChannelRequestModalProps> = ({
       aria-modal="true"
       aria-label={isAdmin ? 'Add Streamer' : 'Request Channel'}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#090314]/80 rf-glass p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D0D0F]/82 rf-glass p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-3xl border border-purple-300/25 bg-white dark:bg-[#190935] text-purple-950 dark:text-white p-6 shadow-2xl shadow-purple-950/70 rf-enter space-y-4"
+        className="w-full max-w-md rounded-[18px] border border-[#C9A8FF]/25 bg-white dark:bg-[#1A191E] text-purple-950 dark:text-white p-6 shadow-2xl shadow-black/75 rf-enter space-y-4"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <PlusIcon className="w-6 h-6 text-[#6C2BD9] dark:text-[#C084FC]" />
+            <PlusIcon className="w-6 h-6 text-[#7A00FF] dark:text-[#C9A8FF]" />
             <div>
               <h3 className="font-display-rf text-lg font-extrabold">
                 {isAdmin
