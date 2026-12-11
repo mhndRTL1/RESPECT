@@ -49,7 +49,7 @@ export interface AiMoodRecommendation {
 }
 
 const SLUG_REGEX = /^[a-zA-Z0-9_-]{1,50}$/;
-const HYDRATED_CACHE_KEY = 'rf_respect_hydrated_v1';
+const HYDRATED_CACHE_KEY = 'rf_respect_hydrated_v2';
 
 interface CachedChannelMeta {
   avatarUrl?: string;
@@ -58,12 +58,20 @@ interface CachedChannelMeta {
   lastBroadcastAt?: string | null;
   thumbnailUrl?: string;
   category?: string;
+  isLive?: boolean;
+  viewersCount?: number;
+  playbackUrl?: string | null;
+  title?: string;
+  startedAt?: string;
+  chatroomId?: number | null;
+  kickChannelId?: number | null;
+  verified?: boolean;
   updatedAt: number;
 }
 
 function readHydratedCache(): Record<string, CachedChannelMeta> {
   try {
-    const raw = localStorage.getItem(HYDRATED_CACHE_KEY);
+    const raw = localStorage.getItem(HYDRATED_CACHE_KEY) || localStorage.getItem('rf_respect_hydrated_v1');
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, CachedChannelMeta>;
       if (parsed && typeof parsed === 'object') return parsed;
@@ -75,7 +83,8 @@ function readHydratedCache(): Record<string, CachedChannelMeta> {
 }
 
 const HYDRATED_CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
-const HYDRATED_CACHE_MAX_ENTRIES = 250;
+const LIVE_SNAPSHOT_FRESH_MS = 4 * 60 * 1000;
+const HYDRATED_CACHE_MAX_ENTRIES = 260;
 
 function writeHydratedCache(items: KickStreamItem[]) {
   try {
@@ -93,8 +102,16 @@ function writeHydratedCache(items: KickStreamItem[]) {
         displayName: s.displayName || prev[key]?.displayName,
         followersCount: s.followersCount ?? prev[key]?.followersCount ?? 0,
         lastBroadcastAt: s.lastBroadcastAt || prev[key]?.lastBroadcastAt || null,
-        thumbnailUrl: (!s.isLive ? s.thumbnailUrl : prev[key]?.thumbnailUrl) || s.avatarUrl || '',
+        thumbnailUrl: s.thumbnailUrl || prev[key]?.thumbnailUrl || s.avatarUrl || '',
         category: s.category || prev[key]?.category || 'Respect RP',
+        isLive: Boolean(s.isLive && s.playbackUrl),
+        viewersCount: s.isLive ? s.viewersCount : 0,
+        playbackUrl: s.isLive ? s.playbackUrl : null,
+        title: s.title || prev[key]?.title,
+        startedAt: s.isLive ? s.startedAt : '',
+        chatroomId: s.chatroomId ?? prev[key]?.chatroomId ?? null,
+        kickChannelId: s.kickChannelId ?? prev[key]?.kickChannelId ?? null,
+        verified: s.verified ?? prev[key]?.verified,
         updatedAt: now,
       };
     }
@@ -445,23 +462,33 @@ export function buildInitialRespectDirectory(
 ): KickStreamItem[] {
   const entries = buildMergedRespectEntries(adminEntries, blockedSlugs);
   const cached = readHydratedCache();
+  const now = Date.now();
   const items = entries.map((entry) => {
     const c = cached[entry.slug.toLowerCase()];
     const item = rosterEntryToStreamItem(entry, c?.avatarUrl);
+    const liveFresh = Boolean(c && now - c.updatedAt < LIVE_SNAPSHOT_FRESH_MS && c.isLive && c.playbackUrl);
     return {
       ...item,
       followersCount: c?.followersCount ?? item.followersCount ?? 0,
       lastBroadcastAt: c?.lastBroadcastAt ?? item.lastBroadcastAt ?? null,
-      thumbnailUrl: c?.thumbnailUrl || item.thumbnailUrl,
+      thumbnailUrl: (liveFresh ? c?.thumbnailUrl : (!c?.isLive ? c?.thumbnailUrl : undefined)) || c?.avatarUrl || item.thumbnailUrl,
       avatarUrl: c?.avatarUrl || item.avatarUrl,
       category: c?.category || item.category,
       categoryAr: c?.category || item.categoryAr,
+      isLive: liveFresh,
+      viewersCount: liveFresh ? (c?.viewersCount ?? 0) : 0,
+      playbackUrl: liveFresh ? (c?.playbackUrl ?? null) : null,
+      title: liveFresh && c?.title ? c.title : item.title,
+      startedAt: liveFresh && c?.startedAt ? c.startedAt : item.startedAt,
+      chatroomId: c?.chatroomId ?? item.chatroomId,
+      kickChannelId: c?.kickChannelId ?? item.kickChannelId,
+      verified: c?.verified ?? item.verified,
     };
   });
   return sortRespectStreams(items);
 }
 
-// تحديث جميع ستريمرز ريسبكت على دفعات منظمة لتجنب حظر Kick 429 ومهل Vercel
+// تحديث جميع ستريمرز ريسبكت دفعة واحدة عبر كاش السيرفر الدافئ، مع fallback متوازي سريع لأي قنوات مضافة يدوياً
 export async function fetchRespectDirectoryBatches(params: {
   entries: RespectStreamerEntry[];
   existingItems: KickStreamItem[];
@@ -488,50 +515,85 @@ export async function fetchRespectDirectoryBatches(params: {
     }
   }
 
-  const allSlugs = params.entries.map((e) => e.slug.toLowerCase());
-  const BATCH_SIZE = 31;
-  let anySuccess = false;
+  const mergeFetched = (fetched: KickStreamItem[]) => {
+    for (const s of fetched) {
+      const key = s.slug.toLowerCase();
+      const entry = entryMap.get(key);
+      if (!entry) continue;
+      const prev = currentMap.get(key);
+      currentMap.set(key, {
+        ...prev,
+        ...s,
+        slug: key,
+        displayName: entry.displayName || s.displayName,
+        characterName: entry.characterName || s.characterName,
+        lastSeenHint: entry.lastSeenHint || prev?.lastSeenHint,
+        avatarUrl: s.avatarUrl || entry.avatarUrl || prev?.avatarUrl || '',
+        thumbnailUrl: s.thumbnailUrl || s.avatarUrl || entry.avatarUrl || prev?.thumbnailUrl || '',
+        isRespectMember: true,
+      });
+    }
+    writeHydratedCache(fetched);
+  };
 
-  for (let i = 0; i < allSlugs.length; i += BATCH_SIZE) {
+  let anySuccess = false;
+  const remainingSet = new Set(params.entries.map((e) => e.slug.toLowerCase()));
+
+  // 1) المسار الفوري: طلب واحد يجلب جميع قنوات ريسبكت من لقطة الخادم الدافئة
+  const warmRes = await fetchJsonSafe('/api/kick/streams?all=1', params.signal);
+  const warmStreams =
+    warmRes.data && Array.isArray(warmRes.data.streams)
+      ? (warmRes.data.streams as KickStreamItem[])
+      : [];
+
+  if (warmStreams.length > 0 && !params.signal?.aborted) {
+    anySuccess = true;
+    mergeFetched(warmStreams);
+    for (const s of warmStreams) {
+      remainingSet.delete(s.slug.toLowerCase());
+    }
+    const isAllResolved = remainingSet.size === 0;
+    const sorted = sortRespectStreams(Array.from(currentMap.values()));
+    params.onBatchUpdate(sorted, true, isAllResolved);
+    if (isAllResolved) {
+      return { ok: true, items: sorted };
+    }
+  }
+
+  // 2) القنوات الإضافية (المضافة من الإدارة أو إذا لم يجهز السيرفر بالكامل) تُجلب على دفعات متوازية بدون تأخير مصطنع
+  const remainingSlugs = Array.from(remainingSet);
+  const BATCH_SIZE = 45;
+  const chunks: string[][] = [];
+  for (let i = 0; i < remainingSlugs.length; i += BATCH_SIZE) {
+    chunks.push(remainingSlugs.slice(i, i + BATCH_SIZE));
+  }
+
+  for (let i = 0; i < chunks.length; i += 2) {
     if (params.signal?.aborted) break;
-    const chunk = allSlugs.slice(i, i + BATCH_SIZE);
-    const serverRes = await fetchJsonSafe(
-      `/api/kick/streams?slugs=${encodeURIComponent(chunk.join(','))}`,
-      params.signal
+    const pair = chunks.slice(i, i + 2);
+    const responses = await Promise.all(
+      pair.map((chunk) =>
+        fetchJsonSafe(`/api/kick/streams?slugs=${encodeURIComponent(chunk.join(','))}`, params.signal)
+      )
     );
 
-    const fetched =
-      serverRes.data && Array.isArray(serverRes.data.streams)
-        ? (serverRes.data.streams as KickStreamItem[])
-        : [];
-
-    if (fetched.length > 0) {
-      anySuccess = true;
-      for (const s of fetched) {
-        const key = s.slug.toLowerCase();
-        const entry = entryMap.get(key);
-        const prev = currentMap.get(key);
-        currentMap.set(key, {
-          ...prev,
-          ...s,
-          slug: key,
-          displayName: entry?.displayName || s.displayName,
-          characterName: entry?.characterName || s.characterName,
-          lastSeenHint: entry?.lastSeenHint || prev?.lastSeenHint,
-          avatarUrl: s.avatarUrl || entry?.avatarUrl || prev?.avatarUrl || '',
-          thumbnailUrl: s.thumbnailUrl || s.avatarUrl || entry?.avatarUrl || prev?.thumbnailUrl || '',
-          isRespectMember: true,
-        });
+    let batchHadHits = false;
+    for (const serverRes of responses) {
+      const fetched =
+        serverRes.data && Array.isArray(serverRes.data.streams)
+          ? (serverRes.data.streams as KickStreamItem[])
+          : [];
+      if (fetched.length > 0) {
+        anySuccess = true;
+        batchHadHits = true;
+        mergeFetched(fetched);
       }
-      writeHydratedCache(fetched);
     }
 
-    const isLast = i + BATCH_SIZE >= allSlugs.length;
-    const sorted = sortRespectStreams(Array.from(currentMap.values()));
-    params.onBatchUpdate(sorted, anySuccess || sorted.some((s) => s.isLive), isLast);
-
-    if (!isLast && !params.signal?.aborted) {
-      await new Promise((r) => setTimeout(r, 320));
+    const isLast = i + 2 >= chunks.length;
+    if (batchHadHits || isLast) {
+      const sorted = sortRespectStreams(Array.from(currentMap.values()));
+      params.onBatchUpdate(sorted, anySuccess || sorted.some((s) => s.isLive), isLast);
     }
   }
 

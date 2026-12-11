@@ -12,8 +12,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const categoryFilter = reqUrl.searchParams.get('category') || 'all';
   const sort = reqUrl.searchParams.get('sort') || 'viewers';
   const liveOnly = reqUrl.searchParams.get('liveOnly') === '1';
+  const all = reqUrl.searchParams.get('all') === '1' || reqUrl.searchParams.get('size') === 'all';
   const batch = Math.max(0, Number(reqUrl.searchParams.get('batch') || '0') || 0);
-  const size = Math.min(40, Math.max(1, Number(reqUrl.searchParams.get('size') || '32') || 32));
+  const size = Math.min(60, Math.max(1, Number(reqUrl.searchParams.get('size') || '32') || 32));
   const slugsRaw = reqUrl.searchParams.get('slugs') || '';
   const slugs = slugsRaw
     ? slugsRaw
@@ -30,6 +31,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     batch,
     size,
     liveOnly,
+    all,
   });
 
   res.statusCode = 200;

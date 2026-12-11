@@ -366,7 +366,7 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
   );
 
   return (
-    <aside className="rf-surface rf-glass rounded-3xl flex flex-col h-[480px] lg:h-[610px] overflow-hidden relative">
+    <aside className="rf-surface rounded-3xl flex flex-col h-[430px] sm:h-[480px] lg:h-[610px] overflow-hidden relative">
       <div className="px-4 py-3 border-b border-purple-200/70 dark:border-purple-300/15 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -384,13 +384,15 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
                 type="button"
                 onClick={() => syncKickLiveChat(true)}
                 title={isAr ? 'تحديث شات Kick' : 'Refresh Kick Chat'}
-                className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-lg rf-surface-soft hover:border-purple-400/50 transition-colors"
+                className="min-h-[34px] inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-xl rf-surface-soft hover:border-purple-400/50 transition-colors"
               >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    kickConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-                  }`}
-                />
+                {kickConnected && (
+                  <span className="rs-eq-bars shrink-0" aria-hidden="true">
+                    <span className="rs-eq-bar" />
+                    <span className="rs-eq-bar" />
+                    <span className="rs-eq-bar" />
+                  </span>
+                )}
                 <span className={kickConnected ? 'text-emerald-600 dark:text-emerald-300' : 'opacity-75'}>
                   {kickConnected ? 'Kick Live' : 'Kick'}
                 </span>
@@ -401,7 +403,7 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
         </div>
 
         {chatEnabled && (
-          <div className="flex items-center gap-1 p-0.5 rounded-xl rf-surface-soft text-[11px] font-semibold">
+          <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft text-[11px] font-semibold">
             {(
               [
                 ['all', isAr ? 'الكل' : 'All'],
@@ -413,7 +415,7 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
                 key={key}
                 type="button"
                 onClick={() => setSourceFilter(key)}
-                className={`flex-1 py-1 px-1.5 rounded-lg transition-colors truncate ${
+                className={`flex-1 min-h-[34px] py-1 px-2 rounded-lg transition-colors truncate ${
                   sourceFilter === key ? 'rf-btn-primary' : 'opacity-75 hover:opacity-100'
                 }`}
               >
@@ -529,7 +531,7 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
                     <button
                       type="button"
                       onClick={() => handleDeleteMsg(m.id)}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-rose-500/20 text-rose-400 transition-opacity shrink-0"
+                      className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg hover:bg-rose-500/20 text-rose-400 transition-opacity shrink-0"
                       aria-label="Delete message"
                     >
                       <TrashIcon className="w-3.5 h-3.5" />
@@ -548,7 +550,7 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
                 setUserScrolledUp(false);
                 bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
               }}
-              className="mx-auto mb-1 px-3 py-1 rounded-full rf-btn-primary text-[11px] font-bold flex items-center gap-1 shadow-lg"
+              className="mx-auto mb-1 px-3 py-1.5 rounded-full rf-btn-primary text-[11px] font-bold flex items-center gap-1 shadow-lg"
             >
               <ArrowDownIcon className="w-3.5 h-3.5" />
               <span>{isAr ? 'أحدث الرسائل' : 'Latest Messages'}</span>
@@ -561,13 +563,13 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
                 <p className="text-[11px] font-semibold text-rose-400 px-1">{chatNotice}</p>
               )}
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto rf-scroll-clean">
                 {QUICK_REACTIONS.map((emoji) => (
                   <button
                     key={emoji}
                     type="button"
                     onClick={() => setText((prev) => `${prev}${emoji}`.slice(0, maxChatLen))}
-                    className="min-w-[32px] min-h-[28px] px-2 rounded-lg rf-surface-soft hover:bg-purple-600/25 text-xs transition-colors"
+                    className="min-w-[38px] min-h-[34px] px-2 rounded-xl rf-surface-soft hover:bg-purple-600/25 text-xs transition-colors shrink-0"
                   >
                     {emoji}
                   </button>

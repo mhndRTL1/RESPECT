@@ -24,6 +24,13 @@ export type KickSource = 'cloudflare-worker' | 'kick-web' | 'unavailable';
 const cacheMap = new Map<string, { expiresAt: number; payload: unknown }>();
 const viewerHistoryMap = new Map<string, Array<{ ts: number; viewers: number }>>();
 
+const WARM_ROSTER_TTL_MS = 45_000;
+let warmRosterStreams: KickStreamItem[] = [];
+let warmRosterSource: KickSource = 'unavailable';
+let warmRosterUpdatedAt = 0;
+let warmRosterPromise: Promise<KickStreamItem[]> | null = null;
+let warmRosterTimer: ReturnType<typeof setInterval> | null = null;
+
 export { RESPECT_ROSTER, RESPECT_ROSTER_MAP };
 
 export function setSecurityHeaders(res: ServerResponse): void {
@@ -312,6 +319,7 @@ export async function verifyAdminBearerToken(
 export function clearSharedCache(): number {
   const count = cacheMap.size;
   cacheMap.clear();
+  warmRosterUpdatedAt = 0;
   return count;
 }
 
@@ -420,7 +428,7 @@ export async function fetchKickV2ThroughProxyOrDirect(
       workerUrl,
       { Accept: 'application/json' },
       `worker:${cachePrefix}:${workerUrl}`,
-      1800
+      1450
     );
     if (
       workerRes.status === 200 &&
@@ -441,7 +449,7 @@ export async function fetchKickV2ThroughProxyOrDirect(
     targetUrl,
     KICK_WEB_HEADERS,
     `direct:${cachePrefix}:${targetUrl}`,
-    2800
+    2000
   );
   return {
     source: directRes.status === 200 ? 'kick-web' : 'unavailable',
@@ -838,35 +846,12 @@ function filterAndSortStreams(
   return result;
 }
 
-export async function fetchKickStreamsReal(options?: {
-  langFilter?: string;
-  categoryFilter?: string;
-  sort?: string;
-  slugs?: string[];
-  batch?: number;
-  size?: number;
-  liveOnly?: boolean;
-}): Promise<{
-  ok: boolean;
-  source: KickSource;
-  errorCode?: string;
-  message?: string;
-  totalRosterCount: number;
-  streams: KickStreamItem[];
+async function hydrateSlugsList(targetSlugs: string[]): Promise<{
+  resolvedSource: KickSource;
+  items: KickStreamItem[];
 }> {
   let resolvedSource: KickSource = 'unavailable';
-
-  let targetSlugs: string[];
-  if (options?.slugs && options.slugs.length > 0) {
-    targetSlugs = options.slugs.slice(0, 40);
-  } else {
-    const batch = Math.max(0, options?.batch ?? 0);
-    const size = Math.min(40, Math.max(1, options?.size ?? 32));
-    const start = batch * size;
-    targetSlugs = RESPECT_ROSTER.slice(start, start + size).map((r) => r.slug);
-  }
-
-  const settled = await runWithConcurrency(targetSlugs, 8, async (slug) => {
+  const settled = await runWithConcurrency(targetSlugs, 14, async (slug) => {
     const target = `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`;
     let res = await fetchKickV2ThroughProxyOrDirect(target, `ch:${slug}`);
     if (res.status === 404 && slug.includes('-')) {
@@ -889,11 +874,128 @@ export async function fetchKickStreamsReal(options?: {
     settled.filter((item): item is KickStreamItem => Boolean(item))
   );
 
+  return { resolvedSource, items: hydrated };
+}
+
+export async function refreshFullRosterSnapshot(force = false): Promise<KickStreamItem[]> {
+  if (!force && warmRosterStreams.length > 0 && Date.now() - warmRosterUpdatedAt < WARM_ROSTER_TTL_MS) {
+    return warmRosterStreams;
+  }
+  if (warmRosterPromise) {
+    return warmRosterPromise;
+  }
+
+  warmRosterPromise = (async () => {
+    try {
+      const allSlugs = RESPECT_ROSTER.map((r) => r.slug);
+      const { resolvedSource, items } = await hydrateSlugsList(allSlugs);
+      if (items.length > 0) {
+        const prevMap = new Map(warmRosterStreams.map((s) => [s.slug.toLowerCase(), s]));
+        const nextMap = new Map<string, KickStreamItem>();
+        for (const [k, v] of prevMap) {
+          nextMap.set(k, v);
+        }
+        for (const item of items) {
+          nextMap.set(item.slug.toLowerCase(), item);
+        }
+        warmRosterStreams = Array.from(nextMap.values());
+        warmRosterSource = resolvedSource !== 'unavailable' ? resolvedSource : warmRosterSource;
+        warmRosterUpdatedAt = Date.now();
+      }
+      return warmRosterStreams;
+    } finally {
+      warmRosterPromise = null;
+    }
+  })();
+
+  return warmRosterPromise;
+}
+
+export function startRosterBackgroundWarming(): void {
+  if (warmRosterTimer) return;
+  void refreshFullRosterSnapshot(false).catch(() => {});
+  warmRosterTimer = setInterval(() => {
+    void refreshFullRosterSnapshot(true).catch(() => {});
+  }, WARM_ROSTER_TTL_MS);
+  if (typeof warmRosterTimer.unref === 'function') {
+    warmRosterTimer.unref();
+  }
+}
+
+export async function fetchKickStreamsReal(options?: {
+  langFilter?: string;
+  categoryFilter?: string;
+  sort?: string;
+  slugs?: string[];
+  batch?: number;
+  size?: number;
+  liveOnly?: boolean;
+  all?: boolean;
+}): Promise<{
+  ok: boolean;
+  source: KickSource;
+  errorCode?: string;
+  message?: string;
+  totalRosterCount: number;
+  snapshotWarm?: boolean;
+  streams: KickStreamItem[];
+}> {
+  if (options?.all) {
+    if (warmRosterStreams.length > 0) {
+      if (Date.now() - warmRosterUpdatedAt > WARM_ROSTER_TTL_MS && !warmRosterPromise) {
+        void refreshFullRosterSnapshot(true).catch(() => {});
+      }
+      return {
+        ok: true,
+        source: warmRosterSource === 'unavailable' ? 'cloudflare-worker' : warmRosterSource,
+        totalRosterCount: RESPECT_ROSTER.length,
+        snapshotWarm: true,
+        streams: filterAndSortStreams(
+          warmRosterStreams,
+          options.langFilter,
+          options.categoryFilter,
+          options.sort,
+          options.liveOnly
+        ),
+      };
+    }
+
+    const warmed = await refreshFullRosterSnapshot(false);
+    if (warmed.length > 0) {
+      return {
+        ok: true,
+        source: warmRosterSource === 'unavailable' ? 'cloudflare-worker' : warmRosterSource,
+        totalRosterCount: RESPECT_ROSTER.length,
+        snapshotWarm: true,
+        streams: filterAndSortStreams(
+          warmed,
+          options.langFilter,
+          options.categoryFilter,
+          options.sort,
+          options.liveOnly
+        ),
+      };
+    }
+  }
+
+  let targetSlugs: string[];
+  if (options?.slugs && options.slugs.length > 0) {
+    targetSlugs = options.slugs.slice(0, 80);
+  } else {
+    const batch = Math.max(0, options?.batch ?? 0);
+    const size = Math.min(60, Math.max(1, options?.size ?? 32));
+    const start = batch * size;
+    targetSlugs = RESPECT_ROSTER.slice(start, start + size).map((r) => r.slug);
+  }
+
+  const { resolvedSource, items: hydrated } = await hydrateSlugsList(targetSlugs);
+
   if (hydrated.length > 0) {
     return {
       ok: true,
       source: resolvedSource,
       totalRosterCount: RESPECT_ROSTER.length,
+      snapshotWarm: false,
       streams: filterAndSortStreams(
         hydrated,
         options?.langFilter,

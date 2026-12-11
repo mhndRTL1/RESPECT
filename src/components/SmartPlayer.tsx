@@ -2290,7 +2290,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                 ? 'opacity-100 translate-y-0 pointer-events-auto'
                 : 'opacity-0 translate-y-3 pointer-events-none'
             }`
-          : 'rf-surface rf-glass rounded-2xl px-3 sm:px-4 py-2.5 space-y-2'
+          : 'rf-surface rounded-2xl px-3 sm:px-4 py-2.5 space-y-2'
       }
     >
       {/* شريط التقديم والتأخير الزمني DVR/VOD */}
@@ -2322,14 +2322,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 sm:gap-1.5">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
               mediaUnlocker.primeVideoElementSync(videoRef.current, volumeRef.current, isMuted);
               setUserPlaying((p) => !p);
             }}
-            className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl transition-colors ${
+            className={`min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl transition-colors ${
               insideFullscreen
                 ? 'bg-white/12 hover:bg-white/22 text-white'
                 : 'rf-btn-primary'
@@ -2345,7 +2345,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                 type="button"
                 onClick={() => handleSkip(-10)}
                 title={t.rewind10}
-                className={`min-h-[36px] px-2.5 rounded-xl text-[11px] font-tabular font-bold transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[42px] sm:min-h-[36px] px-2.5 rounded-xl text-[11px] font-tabular font-bold transition-colors whitespace-nowrap shrink-0 ${
                   insideFullscreen
                     ? 'bg-white/10 hover:bg-white/20 text-white'
                     : 'rf-surface-soft hover:border-purple-400/50'
@@ -2357,7 +2357,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                 type="button"
                 onClick={() => handleSkip(10)}
                 title={t.forward10}
-                className={`min-h-[36px] px-2.5 rounded-xl text-[11px] font-tabular font-bold transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[42px] sm:min-h-[36px] px-2.5 rounded-xl text-[11px] font-tabular font-bold transition-colors whitespace-nowrap shrink-0 ${
                   insideFullscreen
                     ? 'bg-white/10 hover:bg-white/20 text-white'
                     : 'rf-surface-soft hover:border-purple-400/50'
@@ -2379,7 +2379,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                 onUserUnmute?.();
               }
             }}
-            className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl transition-colors ${
+            className={`min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl transition-colors ${
               insideFullscreen
                 ? 'bg-white/10 hover:bg-white/20 text-white'
                 : 'rf-surface-soft hover:border-purple-400/50'
@@ -2725,18 +2725,20 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     <div className="space-y-2.5">
       {/* شريط معلومات البث الفوري + زر لوحة فحص الشبكة */}
       {!compact && !isFullscreen && (
-        <div className="rf-surface rf-glass rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="rf-surface rounded-2xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
             <span className="inline-flex items-center gap-1.5 font-bold">
-              <span
-                className={`w-2.5 h-2.5 rounded-full ${
-                  isReplayMode
-                    ? 'bg-amber-400'
-                    : isChannelLive
-                      ? 'bg-emerald-400 animate-pulse'
-                      : 'bg-purple-400/50'
-                }`}
-              />
+              {isReplayMode ? (
+                <ClockIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              ) : isChannelLive ? (
+                <span className="rs-eq-bars shrink-0" aria-hidden="true">
+                  <span className="rs-eq-bar" />
+                  <span className="rs-eq-bar" />
+                  <span className="rs-eq-bar" />
+                </span>
+              ) : (
+                <ClockIcon className="w-3.5 h-3.5 text-purple-400/70 shrink-0" />
+              )}
               <span>
                 {isReplayMode
                   ? activeReplay?.kind === 'clip'
@@ -2784,7 +2786,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                     return next;
                   });
                 }}
-                className={`px-2.5 py-1 rounded-xl font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                className={`min-h-[38px] px-3 py-1 rounded-xl font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
                   telemetryOpen
                     ? 'rf-btn-primary'
                     : 'rf-surface-soft hover:border-purple-400/50'
@@ -2879,7 +2881,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           <button
             type="button"
             onClick={handleOneTapUnmute}
-            className="absolute top-4 start-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl rf-btn-primary text-xs font-extrabold flex items-center gap-2 shadow-2xl rs-pulse-glow rf-enter"
+            className="absolute top-4 start-1/2 -translate-x-1/2 z-30 min-h-[42px] px-4 py-2 rounded-2xl rf-btn-primary text-xs font-extrabold flex items-center gap-2 shadow-2xl rs-pulse-glow rf-enter"
           >
             <VolumeIcon className="w-4 h-4" />
             <span>{isAr ? 'اضغط لتفعيل الصوت الكامل' : 'Tap to Unmute Full Audio'}</span>
@@ -2907,7 +2909,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         {/* تنبيه انقطاع الشبكة مع استئناف تلقائي عند العودة */}
         {isBrowserOffline && effectivePlaybackUrl && (
           <div className="absolute top-3 start-3 z-20 px-3 py-1.5 rounded-xl bg-amber-500/90 text-slate-950 text-[11px] font-bold flex items-center gap-2 pointer-events-none shadow-lg">
-            <span className="w-2.5 h-2.5 rounded-full bg-slate-950 animate-pulse" />
+            <SignalIcon className="w-3.5 h-3.5 shrink-0" />
             <span>
               {isAr
                 ? 'انقطع اتصال الإنترنت — سيُستأنف البث تلقائياً فور عودة الشبكة'

@@ -99,7 +99,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           {displayed.map((n) => (
             <div
               key={n.id}
-              className={`rounded-2xl border p-4 rf-glass flex flex-wrap items-center justify-between gap-3 transition-colors ${
+              className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 transition-colors ${
                 n.isRead
                   ? 'rf-surface opacity-80'
                   : 'border-purple-400/50 bg-purple-600/15 dark:bg-purple-600/25'
@@ -122,7 +122,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 {n.channelSlug && (
                   <button
                     onClick={() => onWatchSlug(n.channelSlug!)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl rf-btn-primary text-xs font-semibold flex items-center gap-1"
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl rf-btn-primary text-xs font-semibold flex items-center gap-1"
                   >
                     <PlayIcon className="w-3.5 h-3.5" />
                     <span>{t.watchNow}</span>
@@ -131,7 +131,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 {!n.isRead && (
                   <button
                     onClick={() => onMarkRead(n.id)}
-                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl rf-surface-soft hover:bg-emerald-500/20 text-emerald-500"
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl rf-surface-soft hover:bg-emerald-500/20 text-emerald-500"
                     aria-label="Mark read"
                   >
                     <CheckIcon className="w-4 h-4" />
@@ -139,7 +139,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 )}
                 <button
                   onClick={() => onDelete(n.id)}
-                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl hover:bg-rose-500/20 text-rose-500"
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl hover:bg-rose-500/20 text-rose-500"
                   aria-label="Delete"
                 >
                   <TrashIcon className="w-4 h-4" />

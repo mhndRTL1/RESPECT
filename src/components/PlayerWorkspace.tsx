@@ -526,8 +526,8 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
         )}
       </AnimatePresence>
 
-      {/* ترويسة استوديو المشغّل المدمجة والمتجاوبة */}
-      <div className="relative z-30 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+      {/* ترويسة استوديو المشغّل: خفيفة وفائقة التنظيم على الهواتف، وكاملة على سطح المكتب */}
+      <div className="relative z-30 flex items-center justify-between gap-2.5 sm:gap-3">
         <div className="min-w-0 flex items-center gap-2.5 sm:gap-3">
           <div className="relative shrink-0">
             {activeChannel.avatarUrl ? (
@@ -552,7 +552,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
 
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="font-display-rf text-lg sm:text-2xl font-extrabold leading-snug line-clamp-2 text-[#170A2E] dark:text-white">
+              <h1 className="font-display-rf text-base sm:text-2xl font-extrabold leading-snug truncate text-[#170A2E] dark:text-white">
                 {activeChannel.displayName}
               </h1>
               {activeChannel.verified && (
@@ -583,7 +583,42 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        {/* أزرار سريعة مصغرة على الجوال حتى يبقى الفيديو في أعلى الشاشة مباشرة */}
+        <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+          {onToggleFavorite && (
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(activeChannel)}
+              aria-label={isFav ? t.addedToFavorites : t.addStreamer}
+              className={`min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors ${
+                isFav ? 'rf-btn-primary' : 'rf-surface-soft'
+              }`}
+            >
+              {isFav ? <CheckIcon className="w-4 h-4" /> : <HeartIcon className="w-4 h-4" />}
+            </button>
+          )}
+          {multiViewEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsMultiMode((m) => !m);
+                setSpotlightSlug(null);
+                setTheaterMode(false);
+                setCinemaDimmer(false);
+              }}
+              aria-label={t.multiViewMode}
+              className={`min-w-[44px] min-h-[44px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                isMultiMode ? 'rf-btn-primary' : 'rf-surface-soft'
+              }`}
+            >
+              <MultiViewIcon className="w-4 h-4" />
+              <span>{isMultiMode ? t.singleViewMode : t.multiViewMode}</span>
+            </button>
+          )}
+        </div>
+
+        {/* شريط أدوات سطح المكتب الكامل */}
+        <div className="hidden sm:flex flex-wrap items-center gap-2">
           {onOpenProfile && (
             <motion.button
               whileTap={{ scale: 0.94 }}
@@ -592,7 +627,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               className="min-h-[40px] px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:border-purple-400/50 transition-colors whitespace-nowrap shrink-0"
             >
               <UserIcon className="w-4 h-4" />
-              <span className="hidden sm:inline">{lang === 'ar' ? 'ملف القناة' : 'Profile'}</span>
+              <span>{lang === 'ar' ? 'ملف القناة' : 'Profile'}</span>
             </motion.button>
           )}
 
@@ -606,9 +641,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               }`}
             >
               {isFav ? <CheckIcon className="w-4 h-4" /> : <HeartIcon className="w-4 h-4" />}
-              <span className="hidden xs:inline sm:inline">
-                {isFav ? t.addedToFavorites : t.addStreamer}
-              </span>
+              <span>{isFav ? t.addedToFavorites : t.addStreamer}</span>
             </motion.button>
           )}
 
@@ -779,6 +812,70 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               </p>
             )}
 
+            {/* شريط إجراءات الإبهام أسفل المشغّل للهواتف: نسخ الروابط، ملف القناة، وغرفة المشاهدة */}
+            <div className="flex sm:hidden items-center gap-2 overflow-x-auto rf-scroll-clean pb-0.5">
+              {onOpenProfile && (
+                <button
+                  type="button"
+                  onClick={() => onOpenProfile(activeChannel)}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl rf-surface-soft text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <UserIcon className="w-4 h-4" />
+                  <span>{lang === 'ar' ? 'ملف القناة' : 'Profile'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleCopyPlatformLink}
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  copiedTarget === 'platform'
+                    ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                    : 'rf-surface-soft'
+                }`}
+              >
+                {copiedTarget === 'platform' ? (
+                  <CheckIcon className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <ShareIcon className="w-4 h-4" />
+                )}
+                <span>
+                  {copiedTarget === 'platform'
+                    ? lang === 'ar'
+                      ? 'تم النسخ'
+                      : 'Copied'
+                    : lang === 'ar'
+                      ? 'رابط المنصة'
+                      : 'Platform Link'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyKickLink}
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  copiedTarget === 'kick'
+                    ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                    : 'rf-surface-soft'
+                }`}
+              >
+                {copiedTarget === 'kick' ? (
+                  <CheckIcon className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <ShareIcon className="w-4 h-4 text-emerald-400" />
+                )}
+                <span>
+                  {copiedTarget === 'kick'
+                    ? lang === 'ar'
+                      ? 'تم النسخ'
+                      : 'Copied'
+                    : lang === 'ar'
+                      ? 'رابط Kick'
+                      : 'Kick Link'}
+                </span>
+              </button>
+            </div>
+
             {!activeChannel.isLive && !activeReplay && replaysEnabled && latestPlayableVod && (
               <div className="rounded-2xl border border-purple-400/35 bg-purple-600/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
@@ -941,7 +1038,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
             <div
               className={`${
                 mobileCompanionTab !== 'chat' ? 'block' : 'hidden lg:block'
-              } rf-surface rf-glass rounded-3xl p-4 sm:p-5 space-y-4`}
+              } rf-surface rounded-3xl p-4 sm:p-5 space-y-4`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-300/15 pb-3">
                 {/* تبويبات سطح المكتب بتمرير زنبركي (تُخفى على الجوال لأن المرافق فوق يتكفل بها) */}

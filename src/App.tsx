@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
@@ -74,24 +74,11 @@ import {
   VolumeIcon,
 } from './components/icons/CustomIcons';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
-import { AuthModal } from './components/AuthModal';
-import { AddStreamerModal } from './components/AddStreamerModal';
 import { HomeBrowseView } from './components/HomeBrowseView';
 import { PlayerWorkspace } from './components/PlayerWorkspace';
 import { SmartPlayer } from './components/SmartPlayer';
-import { FavoritesView } from './components/FavoritesView';
-import { StatsView } from './components/StatsView';
-import { NotificationsView } from './components/NotificationsView';
-import { ProfileView } from './components/ProfileView';
-import { SettingsView } from './components/SettingsView';
-import { AdminPanelView } from './components/AdminPanelView';
-import { AboutView } from './components/AboutView';
-import { CommandPalette } from './components/CommandPalette';
-import { StreamerProfileModal } from './components/StreamerProfileModal';
-import { ChannelRequestModal } from './components/ChannelRequestModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomPlacedImageSlot } from './components/CustomPlacedImageSlot';
-import { ShowcaseGalleryModal } from './components/ShowcaseGalleryModal';
 import {
   mergeSiteConfigSections,
   normalizeSiteConfigForm,
@@ -102,6 +89,40 @@ import {
   SITE_CONFIG_SECTIONS,
   SiteConfigSectionId,
 } from './components/admin/adminShared';
+
+const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
+const AddStreamerModal = lazy(() =>
+  import('./components/AddStreamerModal').then((m) => ({ default: m.AddStreamerModal }))
+);
+const FavoritesView = lazy(() =>
+  import('./components/FavoritesView').then((m) => ({ default: m.FavoritesView }))
+);
+const StatsView = lazy(() => import('./components/StatsView').then((m) => ({ default: m.StatsView })));
+const NotificationsView = lazy(() =>
+  import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileView').then((m) => ({ default: m.ProfileView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const AdminPanelView = lazy(() =>
+  import('./components/AdminPanelView').then((m) => ({ default: m.AdminPanelView }))
+);
+const AboutView = lazy(() => import('./components/AboutView').then((m) => ({ default: m.AboutView })));
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const StreamerProfileModal = lazy(() =>
+  import('./components/StreamerProfileModal').then((m) => ({ default: m.StreamerProfileModal }))
+);
+const ChannelRequestModal = lazy(() =>
+  import('./components/ChannelRequestModal').then((m) => ({ default: m.ChannelRequestModal }))
+);
+const ShowcaseGalleryModal = lazy(() =>
+  import('./components/ShowcaseGalleryModal').then((m) => ({ default: m.ShowcaseGalleryModal }))
+);
 
 const DEFAULT_SETTINGS: UserSettings = {
   language: 'ar',
@@ -207,6 +228,23 @@ function hasSavedLocalSettings(): boolean {
   } catch {
     return false;
   }
+}
+
+const SITE_CONFIG_CACHE_KEY = 'rf_site_config_v2';
+
+function readCachedSiteConfig(): SiteConfig {
+  try {
+    const raw = localStorage.getItem(SITE_CONFIG_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SiteConfig>;
+      if (parsed && typeof parsed === 'object') {
+        return normalizeSiteConfigForm({ ...DEFAULT_SITE_CONFIG, ...parsed });
+      }
+    }
+  } catch {
+    // القيم الافتراضية
+  }
+  return DEFAULT_SITE_CONFIG;
 }
 
 function readLocalSettings(): UserSettings {
@@ -325,7 +363,7 @@ function RespectFansApp() {
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [featured, setFeatured] = useState<FeaturedStreamer[]>([]);
   const [snapshots, setSnapshots] = useState<StatsSnapshot[]>([]);
-  const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>(readCachedSiteConfig);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -333,13 +371,8 @@ function RespectFansApp() {
   const [profileModalChannel, setProfileModalChannel] = useState<KickStreamItem | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [showcaseOpen, setShowcaseOpen] = useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('showcase') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const showcaseUrlHandledRef = useRef(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const knownLiveRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Set<number>>(new Set());
@@ -351,6 +384,23 @@ function RespectFansApp() {
   useEffect(() => {
     streamsRef.current = streams;
   }, [streams]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setShowcaseOpen(false);
+      return;
+    }
+    if (!showcaseUrlHandledRef.current) {
+      showcaseUrlHandledRef.current = true;
+      try {
+        if (new URLSearchParams(window.location.search).get('showcase') === '1') {
+          setShowcaseOpen(true);
+        }
+      } catch {
+        // تجاهل
+      }
+    }
+  }, [isAdmin]);
 
   useEffect(() => {
     mediaUnlocker.install();
@@ -744,13 +794,15 @@ function RespectFansApp() {
     return unsub;
   }, [ensureUserDoc]);
 
-  // جلب الإعدادات العامة للموقع كاملة لحظياً عبر وثائق الأقسام المدمجة
+  // جلب الإعدادات العامة للموقع كاملة لحظياً عبر وثائق الأقسام المدمجة (مُجمّعة لمنع أي وميض عند التحديث)
   useEffect(() => {
     const sectionsCache: Partial<Record<SiteConfigSectionId, Record<string, unknown>>> = {};
+    let mergeTimer: number | null = null;
 
     const applyMergedSiteConfig = () => {
       const merged = mergeSiteConfigSections(sectionsCache, DEFAULT_SITE_CONFIG);
       setSiteConfig(merged);
+      safeStorageSet(SITE_CONFIG_CACHE_KEY, JSON.stringify(merged));
 
       if (!appliedDefaultViewRef.current && !userNavigatedRef.current && sectionsCache.advanced) {
         appliedDefaultViewRef.current = true;
@@ -769,18 +821,31 @@ function RespectFansApp() {
       }
     };
 
+    const scheduleMergedApply = () => {
+      if (mergeTimer !== null) {
+        window.clearTimeout(mergeTimer);
+      }
+      mergeTimer = window.setTimeout(() => {
+        mergeTimer = null;
+        applyMergedSiteConfig();
+      }, 45);
+    };
+
     const unsubCfgList = SITE_CONFIG_SECTIONS.map((sectionId) =>
       onSnapshot(
         doc(db, 'site_config', sectionId),
         (snap) => {
           sectionsCache[sectionId] = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
-          applyMergedSiteConfig();
+          scheduleMergedApply();
         },
         (err) => logFirestoreError(err, OperationType.GET, `site_config/${sectionId}`)
       )
     );
 
     const unsubCfg = () => {
+      if (mergeTimer !== null) {
+        window.clearTimeout(mergeTimer);
+      }
       unsubCfgList.forEach((unsub) => unsub());
     };
 
@@ -1837,7 +1902,9 @@ function RespectFansApp() {
           : 'rf-light-bg text-[#170A2E]'
       }`}
     >
-      <RespectAmbientLayer disabled={animationsReduced || effectiveTheme === 'light'} />
+      <div className="hidden lg:block">
+        <RespectAmbientLayer disabled={animationsReduced || effectiveTheme === 'light'} />
+      </div>
 
       {/* خلفية الموقع العامة المخصصة من لوحة الإدارة */}
       {pageWallpaperUrl && (
@@ -2128,7 +2195,7 @@ function RespectFansApp() {
                   <SettingsIcon className="w-5 h-5" />
                 )}
                 {isAdmin && (
-                  <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                  <ShieldIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 )}
               </button>
             </div>
@@ -2301,6 +2368,18 @@ function RespectFansApp() {
               )}
             </section>
           ) : (
+            <Suspense
+              fallback={
+                <div className="space-y-4 py-4">
+                  <div className="h-44 rounded-3xl rf-surface rf-shimmer" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="h-36 rounded-2xl rf-surface rf-shimmer" />
+                    <div className="h-36 rounded-2xl rf-surface rf-shimmer hidden sm:block" />
+                    <div className="h-36 rounded-2xl rf-surface rf-shimmer hidden lg:block" />
+                  </div>
+                </div>
+              }
+            >
             <AnimatePresence mode="wait">
             <motion.div
               key={view}
@@ -2483,10 +2562,14 @@ function RespectFansApp() {
               )}
 
               {view === 'about' && (
-                <AboutView lang={lang} onOpenShowcase={() => setShowcaseOpen(true)} />
+                <AboutView
+                  lang={lang}
+                  onOpenShowcase={isAdmin ? () => setShowcaseOpen(true) : undefined}
+                />
               )}
             </motion.div>
             </AnimatePresence>
+            </Suspense>
           )}
         </main>
 
@@ -2541,13 +2624,15 @@ function RespectFansApp() {
               >
                 {isAr ? 'التطبيق والإشعارات' : 'App & Alerts'}
               </button>
-              <button
-                type="button"
-                onClick={() => setShowcaseOpen(true)}
-                className="text-[#7A00FF] dark:text-[#C9A8FF] hover:underline"
-              >
-                {isAr ? 'صور العرض X' : 'X Media Kit'}
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowcaseOpen(true)}
+                  className="text-[#7A00FF] dark:text-[#C9A8FF] hover:underline"
+                >
+                  {isAr ? 'صور العرض X' : 'X Media Kit'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setChannelRequestModalOpen(true)}
@@ -2566,9 +2651,13 @@ function RespectFansApp() {
       {/* المشغّل العائم عند التصفح بعيداً عن صفحة المشغّل */}
       {showFloatingMiniPlayer && activeChannel && (
         <div className="fixed bottom-20 lg:bottom-5 end-4 z-40 w-72 sm:w-80 rounded-2xl rf-surface rf-glass overflow-hidden shadow-2xl shadow-purple-950/70 border border-purple-400/35 rf-enter">
-          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-purple-200/50 dark:border-purple-300/15 bg-black/30 text-xs">
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-purple-200/50 dark:border-purple-300/15 bg-black/30 text-xs">
             <div className="min-w-0 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+              <span className="rs-eq-bars shrink-0" aria-hidden="true">
+                <span className="rs-eq-bar" />
+                <span className="rs-eq-bar" />
+                <span className="rs-eq-bar" />
+              </span>
               <span className="font-bold truncate">{activeChannel.displayName}</span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -2580,27 +2669,27 @@ function RespectFansApp() {
                 }}
                 title={miniMuted ? t.unmute : t.mute}
                 aria-label={miniMuted ? t.unmute : t.mute}
-                className="p-1.5 rounded-lg hover:bg-purple-500/25"
+                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg hover:bg-purple-500/25"
               >
-                {miniMuted ? <MuteIcon className="w-3.5 h-3.5 text-amber-300" /> : <VolumeIcon className="w-3.5 h-3.5 text-emerald-300" />}
+                {miniMuted ? <MuteIcon className="w-4 h-4 text-amber-300" /> : <VolumeIcon className="w-4 h-4 text-emerald-300" />}
               </button>
               <button
                 type="button"
                 onClick={() => openView('player')}
                 title={t.expandSlot}
                 aria-label={t.expandSlot}
-                className="p-1.5 rounded-lg hover:bg-purple-500/25"
+                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg hover:bg-purple-500/25"
               >
-                <FullscreenIcon className="w-3.5 h-3.5" />
+                <FullscreenIcon className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => setMiniPlayerDismissed(true)}
                 title={t.close}
                 aria-label={t.close}
-                className="p-1.5 rounded-lg hover:bg-rose-500/25 text-rose-400"
+                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg hover:bg-rose-500/25 text-rose-400"
               >
-                <CloseIcon className="w-3.5 h-3.5" />
+                <CloseIcon className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -2716,11 +2805,60 @@ function RespectFansApp() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 text-xs font-bold">
+              <div className="grid grid-cols-2 gap-2 text-xs font-bold">
+                {siteConfig.enableStats !== false && (
+                  <button
+                    type="button"
+                    onClick={() => openView('stats')}
+                    className={`min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between gap-2 ${
+                      view === 'stats' ? 'rf-btn-primary' : 'rf-surface-soft'
+                    }`}
+                  >
+                    <span className="truncate">{t.navStats}</span>
+                    <StatsIcon className="w-4 h-4 shrink-0" />
+                  </button>
+                )}
+
+                {siteConfig.enableFavorites !== false && (
+                  <button
+                    type="button"
+                    onClick={() => openView('favorites')}
+                    className={`min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between gap-2 ${
+                      view === 'favorites' ? 'rf-btn-primary' : 'rf-surface-soft'
+                    }`}
+                  >
+                    <span className="truncate">{t.navFavorites}</span>
+                    <HeartIcon className="w-4 h-4 shrink-0" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setChannelRequestModalOpen(true);
+                  }}
+                  className="min-h-[44px] px-3.5 rounded-2xl rf-surface-soft flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">{isAr ? 'طلب قناة' : 'Request'}</span>
+                  <PlayIcon className="w-4 h-4 shrink-0 text-purple-600 dark:text-purple-300" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openView('settings')}
+                  className={`min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between gap-2 ${
+                    view === 'settings' ? 'rf-btn-primary' : 'rf-surface-soft'
+                  }`}
+                >
+                  <span className="truncate">{t.navSettings}</span>
+                  <SettingsIcon className="w-4 h-4 shrink-0" />
+                </button>
+
                 <button
                   type="button"
                   onClick={cycleTheme}
-                  className="min-h-[46px] px-3.5 rounded-2xl rf-surface-soft flex items-center justify-between gap-2"
+                  className="min-h-[44px] px-3.5 rounded-2xl rf-surface-soft flex items-center justify-between gap-2"
                 >
                   <span>{isAr ? 'المظهر' : 'Theme'}</span>
                   {effectiveTheme === 'light' ? (
@@ -2733,36 +2871,27 @@ function RespectFansApp() {
                 <button
                   type="button"
                   onClick={() => handleUpdateSettings({ language: isAr ? 'en' : 'ar' })}
-                  className="min-h-[46px] px-3.5 rounded-2xl rf-surface-soft flex items-center justify-between gap-2"
+                  className="min-h-[44px] px-3.5 rounded-2xl rf-surface-soft flex items-center justify-between gap-2"
                 >
                   <span>{isAr ? 'اللغة' : 'Language'}</span>
                   <span className="text-purple-600 dark:text-purple-300">{isAr ? 'العربية' : 'EN'}</span>
                 </button>
+              </div>
 
-                {siteConfig.enableTranslation !== false && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleUpdateSettings({ translationEnabled: !effectiveTranslationEnabled })
-                    }
-                    className={`min-h-[46px] px-3.5 rounded-2xl flex items-center justify-between gap-2 ${
-                      effectiveTranslationEnabled ? 'rf-btn-primary' : 'rf-surface-soft'
-                    }`}
-                  >
-                    <span>{isAr ? 'الترجمة' : 'Translate'}</span>
-                    <span>{effectiveTranslationEnabled ? 'ON' : 'OFF'}</span>
-                  </button>
-                )}
-
+              {siteConfig.enableTranslation !== false && (
                 <button
                   type="button"
-                  onClick={() => openView('settings')}
-                  className="min-h-[46px] px-3.5 rounded-2xl rf-surface-soft flex items-center justify-between gap-2"
+                  onClick={() =>
+                    handleUpdateSettings({ translationEnabled: !effectiveTranslationEnabled })
+                  }
+                  className={`w-full min-h-[44px] px-4 rounded-2xl flex items-center justify-between gap-2 text-xs font-bold ${
+                    effectiveTranslationEnabled ? 'rf-btn-primary' : 'rf-surface-soft'
+                  }`}
                 >
-                  <span>{t.navSettings}</span>
-                  <SettingsIcon className="w-4 h-4" />
+                  <span>{isAr ? 'ترجمة العناوين التلقائية' : 'Auto Title Translation'}</span>
+                  <span>{effectiveTranslationEnabled ? 'ON' : 'OFF'}</span>
                 </button>
-              </div>
+              )}
 
               <div className="space-y-2 text-xs font-bold">
                 {isAdmin && (
@@ -2779,17 +2908,19 @@ function RespectFansApp() {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setShowcaseOpen(true);
-                  }}
-                  className="w-full min-h-[46px] px-4 rounded-2xl rf-btn-primary flex items-center justify-between gap-2 shadow-md"
-                >
-                  <span>{isAr ? 'صور ومنشور X (معاينة وتنزيل)' : 'X Showcase Images (Download)'}</span>
-                  <span>↓</span>
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setShowcaseOpen(true);
+                    }}
+                    className="w-full min-h-[46px] px-4 rounded-2xl rf-btn-primary flex items-center justify-between gap-2 shadow-md"
+                  >
+                    <span>{isAr ? 'صور ومنشور X (معاينة وتنزيل)' : 'X Showcase Images (Download)'}</span>
+                    <span>↓</span>
+                  </button>
+                )}
 
                 <div className="flex items-center gap-2">
                   {siteConfig.enableAboutPage !== false && (
@@ -2802,7 +2933,7 @@ function RespectFansApp() {
                       <span>{t.navAbout}</span>
                     </button>
                   )}
-                  <PWAInstallButton lang={lang} />
+                  <PWAInstallButton lang={lang} showLabel />
                 </div>
               </div>
             </motion.div>
@@ -2831,70 +2962,84 @@ function RespectFansApp() {
 
       <OfflineIndicator lang={lang} />
 
-      <CommandPalette
-        open={commandOpen}
-        lang={lang}
-        theme={settings.theme}
-        streams={streams}
-        isAdmin={isAdmin}
-        onClose={() => setCommandOpen(false)}
-        onNavigate={openView}
-        onWatchChannel={handleWatchChannel}
-        onWatchSlug={handleWatchBySlug}
-        onToggleLanguage={() =>
-          handleUpdateSettings({ language: isAr ? 'en' : 'ar' })
-        }
-        onCycleTheme={cycleTheme}
-        onOpenManualAdd={() => setAddModalOpen(true)}
-      />
+      <Suspense fallback={null}>
+        {commandOpen && (
+          <CommandPalette
+            open={commandOpen}
+            lang={lang}
+            theme={settings.theme}
+            streams={streams}
+            isAdmin={isAdmin}
+            onClose={() => setCommandOpen(false)}
+            onNavigate={openView}
+            onWatchChannel={handleWatchChannel}
+            onWatchSlug={handleWatchBySlug}
+            onToggleLanguage={() =>
+              handleUpdateSettings({ language: isAr ? 'en' : 'ar' })
+            }
+            onCycleTheme={cycleTheme}
+            onOpenManualAdd={() => setAddModalOpen(true)}
+          />
+        )}
 
-      <AuthModal
-        open={authModalOpen}
-        lang={lang}
-        allowRegistration={siteConfig.allowRegistration !== false}
-        onClose={() => setAuthModalOpen(false)}
-        onSuccess={() =>
-          showToast(
-            isAr ? 'أهلاً بك في RESPECT LIVE' : 'Welcome to RESPECT LIVE',
-            isAr ? 'تم تسجيل دخولك بنجاح.' : 'Signed in successfully.'
-          )
-        }
-      />
+        {authModalOpen && (
+          <AuthModal
+            open={authModalOpen}
+            lang={lang}
+            allowRegistration={siteConfig.allowRegistration !== false}
+            onClose={() => setAuthModalOpen(false)}
+            onSuccess={() =>
+              showToast(
+                isAr ? 'أهلاً بك في RESPECT LIVE' : 'Welcome to RESPECT LIVE',
+                isAr ? 'تم تسجيل دخولك بنجاح.' : 'Signed in successfully.'
+              )
+            }
+          />
+        )}
 
-      <AddStreamerModal
-        open={addModalOpen}
-        lang={lang}
-        onClose={() => setAddModalOpen(false)}
-        onAdd={handleAddStreamer}
-      />
+        {addModalOpen && (
+          <AddStreamerModal
+            open={addModalOpen}
+            lang={lang}
+            onClose={() => setAddModalOpen(false)}
+            onAdd={handleAddStreamer}
+          />
+        )}
 
-      <StreamerProfileModal
-        channel={profileModalChannel}
-        allStreams={streams}
-        isFav={Boolean(profileModalChannel && favoriteSlugs.has(profileModalChannel.slug))}
-        lang={lang}
-        onClose={() => setProfileModalChannel(null)}
-        onWatch={handleWatchChannel}
-        onWatchReplay={handleWatchReplay}
-        onToggleFavorite={handleToggleFavorite}
-      />
+        {profileModalChannel && (
+          <StreamerProfileModal
+            channel={profileModalChannel}
+            allStreams={streams}
+            isFav={Boolean(profileModalChannel && favoriteSlugs.has(profileModalChannel.slug))}
+            lang={lang}
+            onClose={() => setProfileModalChannel(null)}
+            onWatch={handleWatchChannel}
+            onWatchReplay={handleWatchReplay}
+            onToggleFavorite={handleToggleFavorite}
+          />
+        )}
 
-      <ChannelRequestModal
-        open={channelRequestModalOpen}
-        lang={lang}
-        user={user}
-        userDisplayName={userProfile?.displayName || user?.displayName || ''}
-        isAdmin={isAdmin}
-        onClose={() => setChannelRequestModalOpen(false)}
-        onRequireSignIn={() => setAuthModalOpen(true)}
-        onSuccess={(title, body) => showToast(title, body)}
-      />
+        {channelRequestModalOpen && (
+          <ChannelRequestModal
+            open={channelRequestModalOpen}
+            lang={lang}
+            user={user}
+            userDisplayName={userProfile?.displayName || user?.displayName || ''}
+            isAdmin={isAdmin}
+            onClose={() => setChannelRequestModalOpen(false)}
+            onRequireSignIn={() => setAuthModalOpen(true)}
+            onSuccess={(title, body) => showToast(title, body)}
+          />
+        )}
 
-      <ShowcaseGalleryModal
-        open={showcaseOpen}
-        lang={lang}
-        onClose={() => setShowcaseOpen(false)}
-      />
+        {isAdmin && showcaseOpen && (
+          <ShowcaseGalleryModal
+            open={showcaseOpen}
+            lang={lang}
+            onClose={() => setShowcaseOpen(false)}
+          />
+        )}
+      </Suspense>
     </div>
     </MotionConfig>
   );

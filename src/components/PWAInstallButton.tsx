@@ -4,7 +4,10 @@ import { Language } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { CloseIcon, DownloadIcon } from './icons/CustomIcons';
 
-export const PWAInstallButton: React.FC<{ lang: Language }> = ({ lang }) => {
+export const PWAInstallButton: React.FC<{ lang: Language; showLabel?: boolean }> = ({
+  lang,
+  showLabel = false,
+}) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const t = TRANSLATIONS[lang];
@@ -15,10 +18,12 @@ export const PWAInstallButton: React.FC<{ lang: Language }> = ({ lang }) => {
     return (
       <button
         onClick={install}
-        className="min-h-[38px] px-3.5 py-2 rounded-xl rf-surface-soft hover:bg-purple-600/25 text-xs font-semibold text-purple-800 dark:text-white flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+        className={`min-h-[42px] px-3.5 py-2 rounded-xl rf-surface-soft hover:bg-purple-600/25 text-xs font-semibold text-purple-800 dark:text-white flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+          showLabel ? 'flex-1' : ''
+        }`}
       >
         <DownloadIcon className="w-4 h-4" />
-        <span className="hidden sm:inline">{t.installApp}</span>
+        <span className={showLabel ? 'inline' : 'hidden sm:inline'}>{t.installApp}</span>
       </button>
     );
   }

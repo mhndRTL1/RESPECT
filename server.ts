@@ -23,6 +23,7 @@ import {
   sanitizeSlug,
   searchKickChannelsReal,
   setSecurityHeaders,
+  startRosterBackgroundWarming,
   verifyAdminBearerToken,
 } from './api/_lib/kickShared';
 
@@ -109,11 +110,14 @@ async function startServer() {
     });
   });
 
+  startRosterBackgroundWarming();
+
   app.get('/api/kick/streams', async (req, res) => {
     const lang = typeof req.query.lang === 'string' ? req.query.lang : 'all';
     const category = typeof req.query.category === 'string' ? req.query.category : 'all';
     const sort = typeof req.query.sort === 'string' ? req.query.sort : 'viewers';
     const liveOnly = req.query.liveOnly === '1';
+    const all = req.query.all === '1' || req.query.size === 'all';
     const batch = typeof req.query.batch === 'string' ? Number(req.query.batch) || 0 : 0;
     const size = typeof req.query.size === 'string' ? Number(req.query.size) || 32 : 32;
     const slugsRaw = typeof req.query.slugs === 'string' ? req.query.slugs : '';
@@ -132,6 +136,7 @@ async function startServer() {
       batch,
       size,
       liveOnly,
+      all,
     });
     res.json(data);
   });

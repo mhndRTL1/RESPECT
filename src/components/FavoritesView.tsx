@@ -195,7 +195,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                     setDragIndex(null);
                   }
                 }}
-                className="rf-surface rf-glass rounded-2xl p-3.5 md:p-4 flex flex-wrap items-center justify-between gap-3 cursor-grab active:cursor-grabbing hover:border-purple-400/50 transition-colors"
+                className="rf-surface rounded-2xl p-3.5 md:p-4 flex flex-wrap items-center justify-between gap-3 cursor-grab active:cursor-grabbing hover:border-purple-400/50 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   {!liveOnly && (
@@ -210,7 +210,11 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                       </span>
                       {liveInfo?.isLive && (
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300 font-tabular">
-                          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                          <span className="rs-eq-bars shrink-0" aria-hidden="true">
+                            <span className="rs-eq-bar" />
+                            <span className="rs-eq-bar" />
+                            <span className="rs-eq-bar" />
+                          </span>
                           {liveInfo.viewersCount.toLocaleString()}
                         </span>
                       )}
@@ -221,13 +225,13 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {!liveOnly && (
                     <>
                       <button
                         onClick={() => moveItem(idx, idx - 1)}
                         disabled={idx === 0}
-                        className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl rf-surface-soft disabled:opacity-30"
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl rf-surface-soft disabled:opacity-30"
                         aria-label="Move up"
                       >
                         <ArrowUpIcon className="w-4 h-4" />
@@ -235,7 +239,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                       <button
                         onClick={() => moveItem(idx, idx + 1)}
                         disabled={idx === favorites.length - 1}
-                        className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl rf-surface-soft disabled:opacity-30"
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl rf-surface-soft disabled:opacity-30"
                         aria-label="Move down"
                       >
                         <ArrowDownIcon className="w-4 h-4" />
@@ -246,7 +250,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                     <button
                       onClick={() => onAddToMulti(liveInfo)}
                       title={t.addToMultiView}
-                      className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl rf-surface-soft hover:border-purple-400/50 transition-colors"
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl rf-surface-soft hover:border-purple-400/50 transition-colors"
                     >
                       <MultiViewIcon className="w-4 h-4" />
                     </button>
@@ -254,7 +258,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                   <button
                     onClick={() => onToggleNotify(fav)}
                     title={t.notifyOnLive}
-                    className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border transition-colors ${
+                    className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border transition-colors ${
                       fav.notifyOnLive
                         ? 'bg-purple-600/25 border-purple-400/50 text-purple-700 dark:text-purple-200'
                         : 'border-purple-200/70 dark:border-purple-300/15 text-purple-400'
@@ -264,7 +268,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                   </button>
                   <button
                     onClick={() => onWatchSlug(fav.id)}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl rf-btn-primary text-xs font-semibold flex items-center gap-1.5"
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl rf-btn-primary text-xs font-semibold flex items-center gap-1.5"
                   >
                     <PlayIcon className="w-4 h-4" />
                     <span>{t.watchNow}</span>
@@ -272,7 +276,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                   <button
                     onClick={() => onRemoveFavorite(fav.id)}
                     aria-label="Remove"
-                    className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl hover:bg-rose-500/20 text-rose-500 transition-colors"
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl hover:bg-rose-500/20 text-rose-500 transition-colors"
                   >
                     <TrashIcon className="w-4 h-4" />
                   </button>
@@ -293,7 +297,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
               <button
                 key={h.id}
                 onClick={() => onWatchSlug(h.channelSlug)}
-                className="rf-surface rf-glass text-start rounded-2xl p-3.5 hover:border-purple-400/50 transition-colors flex items-center justify-between gap-2"
+                className="rf-surface text-start rounded-2xl p-3.5 hover:border-purple-400/50 transition-colors flex items-center justify-between gap-2 min-h-[52px]"
               >
                 <div className="min-w-0">
                   <div className="text-sm font-bold truncate">{h.channelName}</div>

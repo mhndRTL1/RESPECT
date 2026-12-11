@@ -569,7 +569,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
             key={id}
             type="button"
             onClick={() => setActiveTab(id)}
-            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+            className={`min-h-[42px] px-4 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
               activeTab === id
                 ? 'rf-btn-primary'
                 : 'text-[#2E1654] dark:text-[#EAE2FA] hover:bg-purple-500/15'
@@ -583,39 +583,39 @@ export const StatsView: React.FC<StatsViewProps> = ({
       {/* التبويب 1: النظرة الحية */}
       {activeTab === 'overview' && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
-              <div className="text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="rounded-2xl sm:rounded-3xl rf-surface p-3.5 sm:p-5 space-y-1.5 sm:space-y-2">
+              <div className="text-[11px] sm:text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
                 {t.totalViewersKpi}
               </div>
-              <div className="font-tabular text-3xl font-extrabold text-[#7A00FF] dark:text-white">
+              <div className="font-tabular text-2xl sm:text-3xl font-extrabold text-[#7A00FF] dark:text-white">
                 {totalViewers.toLocaleString()}
               </div>
-              <div className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB] font-tabular">
+              <div className="text-[11px] sm:text-xs text-[#4B2E7A] dark:text-[#D5C9EB] font-tabular">
                 {isAr
-                  ? `متوسط ${avgViewers.toLocaleString()} مشاهد لكل بث`
-                  : `Avg ${avgViewers.toLocaleString()} viewers per stream`}
+                  ? `متوسط ${avgViewers.toLocaleString()} مشاهد`
+                  : `Avg ${avgViewers.toLocaleString()} / stream`}
               </div>
             </div>
 
-            <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
-              <div className="text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
+            <div className="rounded-2xl sm:rounded-3xl rf-surface p-3.5 sm:p-5 space-y-1.5 sm:space-y-2">
+              <div className="text-[11px] sm:text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
                 {t.activeStreamersKpi}
               </div>
-              <div className="font-tabular text-3xl font-extrabold text-[#170A2E] dark:text-white">
+              <div className="font-tabular text-2xl sm:text-3xl font-extrabold text-[#170A2E] dark:text-white">
                 {liveStreams.length}
-                <span className="text-sm font-bold text-[#4B2E7A] dark:text-[#D5C9EB] ms-1.5">/ {streams.length}</span>
+                <span className="text-xs sm:text-sm font-bold text-[#4B2E7A] dark:text-[#D5C9EB] ms-1.5">/ {streams.length}</span>
               </div>
-              <div className="text-xs text-[#4B2E7A] dark:text-[#D5C9EB]">
+              <div className="text-[11px] sm:text-xs text-[#4B2E7A] dark:text-[#D5C9EB]">
                 {isAr
-                  ? `${arabicCount} بث عربي · ${Math.max(0, liveStreams.length - arabicCount)} عالمي`
+                  ? `${arabicCount} عربي · ${Math.max(0, liveStreams.length - arabicCount)} عالمي`
                   : `${arabicCount} Arabic · ${Math.max(0, liveStreams.length - arabicCount)} Global`}
               </div>
             </div>
 
-            <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
+            <div className="rounded-2xl sm:rounded-3xl rf-surface p-3.5 sm:p-5 space-y-1.5 sm:space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
+                <span className="text-[11px] sm:text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
                   {t.topChannelKpi}
                 </span>
                 {topChannel && onOpenProfile && (
@@ -632,31 +632,31 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 type="button"
                 onClick={() => topChannel && onWatch(topChannel)}
                 disabled={!topChannel}
-                className="block w-full text-start font-display-rf text-2xl font-extrabold truncate text-[#6D28D9] dark:text-[#E9D5FF] hover:underline disabled:no-underline"
+                className="block w-full text-start font-display-rf text-lg sm:text-2xl font-extrabold truncate text-[#6D28D9] dark:text-[#E9D5FF] hover:underline disabled:no-underline"
               >
                 {topChannel?.displayName || '—'}
               </button>
-              <div className="text-xs text-purple-900/65 dark:text-purple-200/70 font-tabular">
+              <div className="text-[11px] sm:text-xs text-purple-900/65 dark:text-purple-200/70 font-tabular truncate">
                 {topChannel
                   ? `${topChannel.viewersCount.toLocaleString()} ${t.viewers} (${totalViewers > 0 ? Math.round((topChannel.viewersCount / totalViewers) * 100) : 0}%)`
                   : '—'}
               </div>
             </div>
 
-            <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
-              <div className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
-                {isAr ? 'إجمالي قاعدة المتابعين' : 'Combined Audience Reach'}
+            <div className="rounded-2xl sm:rounded-3xl rf-surface p-3.5 sm:p-5 space-y-1.5 sm:space-y-2">
+              <div className="text-[11px] sm:text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
+                {isAr ? 'إجمالي المتابعين' : 'Combined Audience Reach'}
               </div>
-              <div className="font-tabular text-3xl font-extrabold text-amber-600 dark:text-amber-300">
+              <div className="font-tabular text-2xl sm:text-3xl font-extrabold text-amber-600 dark:text-amber-300">
                 {formatCompactNum(totalFollowersTracked)}
               </div>
-              <div className="text-xs text-purple-900/65 dark:text-purple-200/70 truncate">
+              <div className="text-[11px] sm:text-xs text-purple-900/65 dark:text-purple-200/70 truncate">
                 {topCategory
                   ? isAr
                     ? `الأبرز: ${topCategory.label} (${topCategoryShare}%)`
                     : `Top: ${topCategory.label} (${topCategoryShare}%)`
                   : isAr
-                    ? 'متابعين مرصودين في Kick'
+                    ? 'متابعين في Kick'
                     : 'Tracked Kick followers'}
               </div>
             </div>

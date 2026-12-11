@@ -91,6 +91,13 @@ html[data-smooth-scroll="off"] {
   -webkit-backdrop-filter: blur(var(--rf-blur, 20px));
 }
 
+@media (max-width: 767px) {
+  .rf-glass {
+    backdrop-filter: blur(min(var(--rf-blur, 12px), 12px));
+    -webkit-backdrop-filter: blur(min(var(--rf-blur, 12px), 12px));
+  }
+}
+
 html[data-glass="off"] .rf-glass {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -218,21 +225,22 @@ html[data-animations="off"] *::after {
   filter: drop-shadow(0 0 32px color-mix(in srgb, var(--rs-violet-hi) 64%, transparent));
 }
 
-/* بطاقات سينمائية بحركة سلسة بالمعالج الرسومي GPU */
+/* بطاقات سينمائية بحركة سلسة دون استنزاف ذاكرة المعالج الرسومي */
 .rf-card-cinematic {
   transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 200ms ease,
-    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.rf-card-cinematic:hover {
-  transform: translateY(-4px);
-  border-color: color-mix(in srgb, var(--rs-lilac) 56%, rgba(255, 255, 255, 0.22));
-  box-shadow:
-    var(--rs-glow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+@media (hover: hover) {
+  .rf-card-cinematic:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--rs-lilac) 56%, rgba(255, 255, 255, 0.22));
+    box-shadow:
+      var(--rs-glow),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
 }
 
 .rf-card-cinematic:active {
