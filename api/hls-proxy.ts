@@ -3,6 +3,7 @@ import {
   fetchAllowedHlsUpstream,
   isAllowedHlsUrl,
   isDangerousUpstreamMime,
+  resolveHlsMediaContentType,
   resolveSignedHlsUri,
   setSecurityHeaders,
 } from './_lib/kickShared';
@@ -66,7 +67,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
 
     res.statusCode = upstreamRes.status;
-    res.setHeader('Content-Type', isPlaylist ? 'application/vnd.apple.mpegurl' : rawContentType);
+    res.setHeader(
+      'Content-Type',
+      resolveHlsMediaContentType(rawContentType, finalUrl.pathname, isPlaylist)
+    );
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
 
     const acceptRanges = upstreamRes.headers.get('accept-ranges');

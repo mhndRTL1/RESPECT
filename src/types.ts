@@ -14,6 +14,25 @@ export type AppView =
   | 'admin'
   | 'about';
 
+export interface KickSocialLinks {
+  instagram?: string;
+  twitter?: string;
+  youtube?: string;
+  discord?: string;
+  tiktok?: string;
+  facebook?: string;
+}
+
+export interface KickPreviousBroadcastSummary {
+  id: string;
+  title: string;
+  views: number;
+  durationSec: number;
+  createdAt: string;
+  category?: string;
+  thumbnailUrl?: string;
+}
+
 export interface KickStreamItem {
   slug: string;
   username: string;
@@ -29,7 +48,15 @@ export interface KickStreamItem {
   followersCount?: number;
   thumbnailUrl: string;
   avatarUrl?: string;
+  bannerUrl?: string;
+  bio?: string;
+  verified?: boolean;
+  subscriberBadgesCount?: number;
+  recentCategories?: string[];
+  socialLinks?: KickSocialLinks;
+  previousBroadcasts?: KickPreviousBroadcastSummary[];
   playbackUrl: string | null;
+  kickChannelId?: number | null;
   chatroomId: number | null;
   startedAt: string;
   lastBroadcastAt?: string | null;
@@ -37,6 +64,31 @@ export interface KickStreamItem {
   isRespectMember?: boolean;
   qualities: string[];
   accentTheme: string;
+}
+
+export interface StreamTelemetrySnapshot {
+  downloadMbps: number | null;
+  bitrateKbps: number | null;
+  bandwidthHistory: number[];
+  bufferHistory: number[];
+  resolution: string;
+  fps: number | null;
+  droppedFrames: number;
+  totalFrames: number;
+  dropRatePct: number;
+  bufferSeconds: number;
+  latencySec: number | null;
+  dataConsumedBytes: number;
+  networkType: string;
+  rttMs: number | null;
+  stabilityScore: number;
+  routeMode: 'direct' | 'proxy' | 'native' | 'mp4';
+  reconnectCount: number;
+  activeQuality: string;
+  codecHint: string;
+  audioState: string;
+  adaptationState: 'stable' | 'step-down' | 'step-up' | 'locked';
+  networkProfile: 'auto' | 'weak-saver' | 'low-latency';
 }
 
 export interface RespectStreamerEntry {
@@ -353,6 +405,8 @@ export interface ChatMessage {
   channelSlug: string;
   authorUid: string;
   authorName: string;
+  authorColor?: string;
+  badgeLabel?: string;
   text: string;
   isAdminBadge: boolean;
   createdAt: string;
@@ -372,6 +426,7 @@ export interface KickReplayItem {
   externalUrl: string;
   createdAt: string;
   creatorName?: string;
+  subOnly?: boolean;
 }
 
 export interface LivePoll {

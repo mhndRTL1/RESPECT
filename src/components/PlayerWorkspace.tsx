@@ -28,6 +28,7 @@ import { TRANSLATIONS } from '../i18n/translations';
 import { SmartPlayer } from './SmartPlayer';
 import { ChannelChat } from './ChannelChat';
 import { CustomPlacedImageSlot } from './CustomPlacedImageSlot';
+import { mediaUnlocker } from '../lib/mediaUnlocker';
 import {
   ChatIcon,
   CheckIcon,
@@ -36,12 +37,14 @@ import {
   FilmIcon,
   HeartIcon,
   MultiViewIcon,
+  MuteIcon,
   PlayIcon,
   PlusIcon,
   ShareIcon,
   SparkIcon,
   TheaterIcon,
   TrashIcon,
+  UserIcon,
   VolumeIcon,
 } from './icons/CustomIcons';
 
@@ -62,14 +65,17 @@ interface PlayerWorkspaceProps {
   defaultQuality: string;
   smartContinuity: boolean;
   captionsEnabled?: boolean;
+  incomingReplay?: { channelSlug: string; replay: KickReplayItem; nonce: number } | null;
   onToggleCaptions?: (next: boolean) => void;
   onSelectActive: (channel: KickStreamItem) => void;
+  onOpenProfile?: (channel: KickStreamItem) => void;
   onToggleFavorite?: (channel: KickStreamItem) => void;
   onAddToMulti: (channel: KickStreamItem) => void;
   onRemoveFromMulti: (slug: string) => void;
   onRequireSignIn: () => void;
   onOpenManualAdd: () => void;
   onTrackWatchMinute?: () => void;
+  onReplayChange?: (replay: KickReplayItem | null) => void;
 }
 
 const BOOKMARKS_KEY = 'rf_bookmarks_v1';
@@ -117,14 +123,17 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   defaultQuality,
   smartContinuity,
   captionsEnabled,
+  incomingReplay,
   onToggleCaptions,
   onSelectActive,
+  onOpenProfile,
   onToggleFavorite,
   onAddToMulti,
   onRemoveFromMulti,
   onRequireSignIn,
   onOpenManualAdd,
   onTrackWatchMinute,
+  onReplayChange,
 }) => {
   const t = TRANSLATIONS[lang];
   const [isMultiMode, setIsMultiMode] = useState(multiChannels.length > 1);
@@ -133,9 +142,12 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   const [cinemaDimmer, setCinemaDimmer] = useState(false);
   const [unmutedSlug, setUnmutedSlug] = useState<string>(activeChannel?.slug || '');
   const [spotlightSlug, setSpotlightSlug] = useState<string | null>(null);
-  const [copiedShare, setCopiedShare] = useState(false);
+  const [copiedTarget, setCopiedTarget] = useState<'platform' | 'kick' | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const checkedPollVotesRef = useRef<Set<string>>(new Set());
+  const autoVodTabSlugRef = useRef<string>('');
+  const onReplayChangeRef = useRef(onReplayChange);
+  onReplayChangeRef.current = onReplayChange;
 
   useEffect(() => {
     return () => {
@@ -174,9 +186,27 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   const channelSlug = activeChannel?.slug || '';
   const maxMultiSlots = Math.max(2, Math.min(4, siteConfig?.maxMultiViewSlots ?? 4));
 
+  const appliedReplayNonceRef = useRef<number | null>(null);
+
   useEffect(() => {
+    if (incomingReplay && incomingReplay.channelSlug === channelSlug) {
+      if (appliedReplayNonceRef.current !== incomingReplay.nonce) {
+        appliedReplayNonceRef.current = incomingReplay.nonce;
+        setActiveReplay(incomingReplay.replay);
+        setIsMultiMode(false);
+        setStudioTab('replays');
+        setReplayTab(incomingReplay.replay.kind === 'clip' ? 'clips' : 'vods');
+      }
+      return;
+    }
     setActiveReplay(null);
-  }, [channelSlug]);
+  }, [channelSlug, incomingReplay]);
+
+  useEffect(() => {
+    if (channelSlug && !multiChannels.some((m) => m.slug === unmutedSlug)) {
+      setUnmutedSlug(channelSlug);
+    }
+  }, [channelSlug, multiChannels, unmutedSlug]);
 
   useEffect(() => {
     if (!replaysEnabled && studioTab === 'replays') {
@@ -194,6 +224,10 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   }, [chatEnabled, replaysEnabled, pollsEnabled, mobileCompanionTab]);
 
   useEffect(() => {
+    onReplayChangeRef.current?.(activeReplay);
+  }, [activeReplay]);
+
+  useEffect(() => {
     if (!channelSlug || !replaysEnabled) {
       setVods([]);
       setClips([]);
@@ -206,6 +240,15 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
         if (cancelled) return;
         setVods(res.vods);
         setClips(res.clips);
+        if (
+          autoVodTabSlugRef.current !== channelSlug &&
+          !activeChannel?.isLive &&
+          !incomingReplay &&
+          res.vods.length > 0
+        ) {
+          autoVodTabSlugRef.current = channelSlug;
+          setReplayTab('vods');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingReplays(false);
@@ -213,7 +256,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [channelSlug, replaySort, replaysEnabled]);
+  }, [channelSlug, replaySort, replaysEnabled, activeChannel?.isLive, incomingReplay]);
 
   useEffect(() => {
     if (!pollsEnabled) {
@@ -424,34 +467,47 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
     }
   };
 
-  const handleShareChannel = async () => {
-    const shareUrl = activeReplay?.externalUrl || `https://kick.com/${activeChannel.slug}`;
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: `${activeChannel.displayName} — ${siteConfig?.siteName || 'RESPECT FANS'}`,
-          text: activeReplay?.title || activeChannel.title,
-          url: shareUrl,
-        });
-        return;
-      } catch {
-        // متابعة
-      }
-    }
+  const copyWithFeedback = async (url: string, target: 'platform' | 'kick') => {
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopiedShare(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopiedShare(false);
-      }, 1800);
+      await navigator.clipboard.writeText(url);
     } catch {
-      // تجاهل
+      const textarea = document.createElement('textarea');
+      textarea.value = url;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        // ignore fallback copy failure
+      }
+      document.body.removeChild(textarea);
     }
+    setCopiedTarget(target);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedTarget(null);
+    }, 2000);
   };
+
+  const handleCopyPlatformLink = async () => {
+    const replayParam = activeReplay ? `&replay=${encodeURIComponent(activeReplay.id)}` : '';
+    const platformUrl = `${window.location.origin}/?channel=${encodeURIComponent(activeChannel.slug)}${replayParam}`;
+    await copyWithFeedback(platformUrl, 'platform');
+  };
+
+  const handleCopyKickLink = async () => {
+    const kickUrl =
+      activeReplay?.externalUrl ||
+      `https://kick.com/${encodeURIComponent(activeChannel.username || activeChannel.slug)}`;
+    await copyWithFeedback(kickUrl, 'kick');
+  };
+
+  const latestPlayableVod = vods.find((v) => Boolean(v.playbackUrl)) || null;
 
   return (
     <section className="space-y-3.5 sm:space-y-4 relative">
@@ -499,6 +555,14 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               <h1 className="font-display-rf text-lg sm:text-2xl font-bold truncate leading-tight">
                 {activeChannel.displayName}
               </h1>
+              {activeChannel.verified && (
+                <span
+                  title={lang === 'ar' ? 'حساب موثق على Kick' : 'Verified on Kick'}
+                  className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-400 inline-flex items-center justify-center shrink-0"
+                >
+                  <CheckIcon className="w-3 h-3" />
+                </span>
+              )}
               {activeChannel.isLive && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 whitespace-nowrap shrink-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -516,6 +580,18 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {onOpenProfile && (
+            <motion.button
+              whileTap={{ scale: 0.94 }}
+              type="button"
+              onClick={() => onOpenProfile(activeChannel)}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:border-purple-400/50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <UserIcon className="w-4 h-4" />
+              <span className="hidden sm:inline">{lang === 'ar' ? 'ملف القناة' : 'Profile'}</span>
+            </motion.button>
+          )}
+
           {onToggleFavorite && (
             <motion.button
               whileTap={{ scale: 0.94 }}
@@ -535,11 +611,55 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
           <motion.button
             whileTap={{ scale: 0.94 }}
             type="button"
-            onClick={handleShareChannel}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:border-purple-400/50 transition-colors whitespace-nowrap shrink-0"
+            onClick={handleCopyPlatformLink}
+            title={lang === 'ar' ? 'نسخ رابط الستريمر داخل المنصة' : 'Copy platform link'}
+            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              copiedTarget === 'platform'
+                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                : 'rf-surface-soft hover:border-purple-400/50'
+            }`}
           >
-            {copiedShare ? <CheckIcon className="w-4 h-4 text-emerald-400" /> : <ShareIcon className="w-4 h-4" />}
-            <span>{copiedShare ? (lang === 'ar' ? 'تم النسخ' : 'Copied') : lang === 'ar' ? 'مشاركة' : 'Share'}</span>
+            {copiedTarget === 'platform' ? (
+              <CheckIcon className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <ShareIcon className="w-4 h-4" />
+            )}
+            <span>
+              {copiedTarget === 'platform'
+                ? lang === 'ar'
+                  ? 'تم نسخ رابط المنصة'
+                  : 'Platform Link Copied'
+                : lang === 'ar'
+                  ? 'نسخ رابط المنصة'
+                  : 'Platform Link'}
+            </span>
+          </motion.button>
+
+          <motion.button
+            whileTap={{ scale: 0.94 }}
+            type="button"
+            onClick={handleCopyKickLink}
+            title={lang === 'ar' ? 'نسخ رابط القناة على Kick' : 'Copy Kick.com link'}
+            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              copiedTarget === 'kick'
+                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                : 'rf-surface-soft hover:border-emerald-400/50'
+            }`}
+          >
+            {copiedTarget === 'kick' ? (
+              <CheckIcon className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <ShareIcon className="w-4 h-4 text-emerald-400" />
+            )}
+            <span>
+              {copiedTarget === 'kick'
+                ? lang === 'ar'
+                  ? 'تم نسخ رابط Kick'
+                  : 'Kick Link Copied'
+                : lang === 'ar'
+                  ? 'نسخ رابط Kick'
+                  : 'Kick Link'}
+            </span>
           </motion.button>
 
           {!isMultiMode && (
@@ -653,6 +773,37 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               <p className="text-xs sm:text-sm font-medium text-purple-800/85 dark:text-purple-100/90 px-0.5 line-clamp-2 sm:truncate">
                 {activeReplay ? activeReplay.title : activeChannel.title}
               </p>
+            )}
+
+            {!activeChannel.isLive && !activeReplay && replaysEnabled && latestPlayableVod && (
+              <div className="rounded-2xl border border-purple-400/35 bg-purple-600/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-extrabold text-purple-900 dark:text-purple-100 flex items-center gap-2">
+                    <FilmIcon className="w-4 h-4 text-[#A855F7] shrink-0" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'البث مغلق حالياً — يتوفر بث مسجل جاهز للتشغيل'
+                        : 'Stream is offline — recorded VOD ready to play'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-purple-800/75 dark:text-purple-200/80 truncate">
+                    {latestPlayableVod.title} · {formatDurationBadge(latestPlayableVod.durationSec)}
+                  </p>
+                </div>
+                <motion.button
+                  whileTap={{ scale: 0.96 }}
+                  type="button"
+                  onClick={() => {
+                    setReplayTab('vods');
+                    setStudioTab('replays');
+                    setActiveReplay(latestPlayableVod);
+                  }}
+                  className="min-h-[38px] px-4 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <PlayIcon className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'تشغيل آخر بث مسجل' : 'Play Latest VOD'}</span>
+                </motion.button>
+              </div>
             )}
 
             {/* شريط تبديل سريع انسيابي بين القنوات الحية */}
@@ -935,7 +1086,14 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                                 : 'border-purple-200/80 dark:border-purple-300/15 bg-purple-50/60 dark:bg-[#1B0F33] hover:border-purple-400/55'
                             }`}
                           >
-                            <div className="relative aspect-video bg-[#100622] overflow-hidden">
+                            <div
+                              onClick={() => {
+                                if (item.playbackUrl) setActiveReplay(item);
+                              }}
+                              className={`relative aspect-video bg-[#100622] overflow-hidden ${
+                                item.playbackUrl ? 'cursor-pointer' : ''
+                              }`}
+                            >
                               {item.thumbnailUrl && (
                                 <img
                                   src={item.thumbnailUrl}
@@ -946,6 +1104,18 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                                 />
                               )}
                               <div className="absolute inset-0 bg-gradient-to-t from-[#0B0418]/75 via-transparent to-transparent" />
+                              {item.playbackUrl && (
+                                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/25">
+                                  <span className="w-11 h-11 rounded-full rf-btn-primary flex items-center justify-center shadow-lg">
+                                    <PlayIcon className="w-5 h-5" />
+                                  </span>
+                                </div>
+                              )}
+                              {item.subOnly && !item.playbackUrl && (
+                                <span className="absolute top-2 start-2 px-2 py-0.5 rounded-lg bg-amber-500/90 text-purple-950 text-[10px] font-extrabold">
+                                  {lang === 'ar' ? 'للمشتركين' : 'SUB ONLY'}
+                                </span>
+                              )}
                               <span className="absolute bottom-2 end-2 px-2 py-0.5 rounded-lg bg-black/80 text-white text-[11px] font-tabular font-semibold">
                                 {formatDurationBadge(item.durationSec)}
                               </span>
@@ -968,8 +1138,8 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                                         ? 'يُعرض الآن'
                                         : 'Playing Now'
                                       : lang === 'ar'
-                                        ? 'تشغيل الإعادة'
-                                        : 'Play Replay'}
+                                        ? 'تشغيل داخل المنصة'
+                                        : 'Play In-App'}
                                   </span>
                                 </button>
                               ) : (
@@ -980,7 +1150,15 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                                   className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-purple-300/35 hover:bg-purple-500/15 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                                 >
                                   <PlayIcon className="w-3.5 h-3.5" />
-                                  <span>{lang === 'ar' ? 'فتح على Kick' : 'Watch on Kick'}</span>
+                                  <span>
+                                    {item.subOnly
+                                      ? lang === 'ar'
+                                        ? 'للمشتركين فقط على Kick'
+                                        : 'Sub-Only on Kick'
+                                      : lang === 'ar'
+                                        ? 'فتح على Kick'
+                                        : 'Watch on Kick'}
+                                  </span>
                                 </a>
                               )}
                             </div>
@@ -1235,6 +1413,22 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                         )}
                       </button>
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            mediaUnlocker.markUnlocked();
+                            setUnmutedSlug(ch.slug);
+                          }}
+                          title={isAudioActive ? t.mute : t.unmute}
+                          aria-label={isAudioActive ? t.mute : t.unmute}
+                          className={`min-h-[32px] px-2 py-1 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 ${
+                            isAudioActive
+                              ? 'rf-btn-primary'
+                              : 'rf-surface-soft hover:bg-purple-500/20'
+                          }`}
+                        >
+                          {isAudioActive ? <VolumeIcon className="w-3.5 h-3.5" /> : <MuteIcon className="w-3.5 h-3.5" />}
+                        </button>
                         <button
                           type="button"
                           onClick={() =>

@@ -301,7 +301,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               step={0.05}
               value={settings.soundVolume}
               onChange={(e) => onUpdateSettings({ soundVolume: Number(e.target.value) })}
-              className="w-36 sm:w-40 accent-purple-600"
+              className="rf-range w-36 sm:w-40"
             />
           </div>
         </div>

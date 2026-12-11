@@ -309,9 +309,19 @@ const LiveChannelCard = React.memo<LiveChannelCardProps>(
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-1.5">
-                <h3 className="font-display-rf text-sm sm:text-base font-extrabold truncate group-hover:text-[#6C2BD9] dark:group-hover:text-[#E9D5FF] transition-colors">
-                  {stream.displayName}
-                </h3>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="font-display-rf text-sm sm:text-base font-extrabold truncate group-hover:text-[#6C2BD9] dark:group-hover:text-[#E9D5FF] transition-colors">
+                    {stream.displayName}
+                  </h3>
+                  {stream.verified && (
+                    <span
+                      title={isAr ? 'حساب موثق' : 'Verified'}
+                      className="w-3.5 h-3.5 rounded-full bg-emerald-500/20 text-emerald-400 inline-flex items-center justify-center shrink-0"
+                    >
+                      <CheckIcon className="w-2.5 h-2.5" />
+                    </span>
+                  )}
+                </div>
                 {isPinned && (
                   <span className="text-[11px] font-extrabold text-amber-400 shrink-0">★</span>
                 )}
@@ -395,9 +405,19 @@ const OfflineDirectoryCard = React.memo<OfflineDirectoryCardProps>(
               sizeClass="w-11 h-11"
             />
             <div className="min-w-0">
-              <h3 className="font-display-rf text-sm sm:text-base font-extrabold truncate group-hover:text-[#6C2BD9] dark:group-hover:text-[#E9D5FF] transition-colors">
-                {stream.displayName}
-              </h3>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-display-rf text-sm sm:text-base font-extrabold truncate group-hover:text-[#6C2BD9] dark:group-hover:text-[#E9D5FF] transition-colors">
+                  {stream.displayName}
+                </h3>
+                {stream.verified && (
+                  <span
+                    title={isAr ? 'حساب موثق' : 'Verified'}
+                    className="w-3.5 h-3.5 rounded-full bg-emerald-500/20 text-emerald-400 inline-flex items-center justify-center shrink-0"
+                  >
+                    <CheckIcon className="w-2.5 h-2.5" />
+                  </span>
+                )}
+              </div>
               <div className="text-xs font-bold text-purple-800/80 dark:text-purple-200/80 truncate">
                 {stream.characterName || `@${stream.username}`}
               </div>
@@ -732,7 +752,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
       {/* البانر السينمائي المباشر — نقطة التركيز الرئيسية بدون تشتيت */}
       {siteConfig?.showHeroSpotlight !== false && (
         <section className="rounded-3xl rf-surface overflow-hidden">
-          <div className="relative min-h-[210px] sm:min-h-[280px] flex flex-col justify-end p-4 sm:p-8 overflow-hidden bg-[#0D061B]">
+          <div className="relative min-h-[210px] sm:min-h-[280px] flex flex-col justify-end p-4 sm:p-8 overflow-hidden bg-[#07030F]">
             <img
               src={heroImageUrl}
               alt={topLiveSpotlight?.displayName || 'RESPECT COMMUNITY'}
@@ -750,7 +770,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                 heroKenBurnsEnabled ? 'rf-ken-burns' : ''
               }`}
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#090413] via-[#0D061B]/75 to-[#0D061B]/30" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#07030F] via-[#0B0418]/75 to-[#0B0418]/25" />
 
             <div className="relative z-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
               <div className="space-y-2 max-w-2xl text-white">
@@ -824,6 +844,17 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                       <span>{isAr ? 'غرفة البثوث' : 'Stream Room'}</span>
                     </button>
                   )
+                )}
+
+                {topLiveSpotlight && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProfile(topLiveSpotlight)}
+                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/12 hover:bg-white/20 text-white rf-glass border border-white/15 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <UserIcon className="w-4 h-4" />
+                    <span>{isAr ? 'ملف القناة' : 'Profile'}</span>
+                  </button>
                 )}
 
                 {topLiveSpotlight && siteConfig?.enableMultiView !== false && onLaunchMultiRoom && (
@@ -1131,6 +1162,14 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenProfile(hit)}
+                        aria-label={isAr ? 'ملف القناة' : 'Profile'}
+                        className="min-h-[36px] min-w-[36px] px-2.5 py-1.5 rounded-xl rf-surface-soft hover:border-purple-400/60 font-bold flex items-center justify-center"
+                      >
+                        <UserIcon className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => (onWatchSlug ? onWatchSlug(hit.slug) : onWatch(hit))}

@@ -14,6 +14,7 @@
   --rf-secondary: #A855F7;
   --rf-primary-deep: #4C1D95;
   --rf-gold: #F59E0B;
+  --rf-emerald: #10B981;
   --rf-font-display: "AlRaiMedia-Bold", "Cairo", "Tajawal", system-ui, sans-serif;
   --rf-font-body: "Tajawal", "Cairo", system-ui, sans-serif;
   --rf-font-mono: "IBM Plex Mono", ui-monospace, monospace;
@@ -71,22 +72,22 @@ html[data-animations="off"] *::after {
   display: none;
 }
 
-/* خلفيات 60-30-10 بنفسجية ملكية دقيقة مع عمق سينمائي */
+/* الهوية البصرية الجديدة: 60% حجر السبج الداكن، 30% مخمل بنفسجي ملكي، 10% وميض إمبراطوري وزمردي */
 .rf-royal-bg {
-  background-color: #0B0516;
+  background-color: #07030F;
   background-image:
-    radial-gradient(ellipse 75% 44% at 15% 0%, color-mix(in srgb, var(--rf-primary) 26%, transparent), transparent 62%),
-    radial-gradient(ellipse 56% 38% at 88% 8%, color-mix(in srgb, var(--rf-secondary) 16%, transparent), transparent 58%),
-    radial-gradient(ellipse 68% 48% at 50% 100%, color-mix(in srgb, var(--rf-primary) 18%, transparent), transparent 68%),
-    linear-gradient(172deg, #0B0516 0%, #140A29 52%, #090413 100%);
+    radial-gradient(ellipse 72% 40% at 14% -4%, color-mix(in srgb, var(--rf-primary) 28%, transparent), transparent 62%),
+    radial-gradient(ellipse 52% 34% at 88% 6%, color-mix(in srgb, var(--rf-secondary) 16%, transparent), transparent 58%),
+    radial-gradient(ellipse 65% 42% at 50% 104%, color-mix(in srgb, var(--rf-primary) 16%, transparent), transparent 66%),
+    linear-gradient(174deg, #07030F 0%, #100622 48%, #06020D 100%);
 }
 
 .rf-light-bg {
-  background-color: #F8F6FF;
+  background-color: #F7F4FF;
   background-image:
-    radial-gradient(ellipse 68% 42% at 10% 0%, color-mix(in srgb, var(--rf-primary) 10%, transparent), transparent 60%),
-    radial-gradient(ellipse 55% 42% at 92% 85%, color-mix(in srgb, var(--rf-secondary) 8%, transparent), transparent 58%),
-    linear-gradient(170deg, #FAF8FF 0%, #F1ECFF 55%, #F8F6FF 100%);
+    radial-gradient(ellipse 68% 40% at 12% 0%, color-mix(in srgb, var(--rf-primary) 10%, transparent), transparent 60%),
+    radial-gradient(ellipse 52% 38% at 90% 88%, color-mix(in srgb, var(--rf-secondary) 8%, transparent), transparent 58%),
+    linear-gradient(172deg, #FCF9FF 0%, #EFE9FF 52%, #F7F4FF 100%);
 }
 
 /* شريط التنقل الجانبي الثابت لسطح المكتب */
@@ -96,32 +97,34 @@ html[data-animations="off"] *::after {
 }
 
 .dark .rf-studio-rail {
-  background: rgba(14, 7, 29, 0.88);
-  border-color: rgba(196, 181, 253, 0.11);
+  background: linear-gradient(180deg, rgba(14, 7, 30, 0.92) 0%, rgba(9, 4, 20, 0.94) 100%);
+  border-color: rgba(196, 181, 253, 0.12);
 }
 
-/* السطح الأساسي والسطح الثانوي بتباين نظيف (ارتفاع أحادي المستوى) */
+/* السطح الأساسي والسطح الثانوي بتباين نظيف وحد علوي مضيء */
 .rf-surface {
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(108, 43, 217, 0.12);
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(108, 43, 217, 0.13);
   border-radius: var(--rf-radius, 24px);
-  box-shadow: 0 12px 30px -18px rgba(76, 29, 149, 0.12);
+  box-shadow: 0 14px 34px -18px rgba(76, 29, 149, 0.14);
 }
 
 .dark .rf-surface {
-  background: linear-gradient(162deg, rgba(28, 16, 54, 0.92) 0%, rgba(18, 10, 36, 0.95) 100%);
-  border: 1px solid rgba(196, 181, 253, 0.13);
-  box-shadow: 0 18px 44px -22px rgba(4, 1, 12, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: linear-gradient(164deg, rgba(25, 13, 50, 0.92) 0%, rgba(14, 7, 29, 0.96) 100%);
+  border: 1px solid rgba(196, 181, 253, 0.14);
+  box-shadow:
+    0 20px 46px -22px rgba(2, 0, 8, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .rf-surface-soft {
-  background: rgba(244, 239, 255, 0.84);
-  border: 1px solid rgba(108, 43, 217, 0.09);
+  background: rgba(242, 236, 255, 0.85);
+  border: 1px solid rgba(108, 43, 217, 0.10);
 }
 
 .dark .rf-surface-soft {
-  background: rgba(38, 22, 72, 0.56);
-  border: 1px solid rgba(196, 181, 253, 0.10);
+  background: rgba(34, 18, 66, 0.60);
+  border: 1px solid rgba(196, 181, 253, 0.12);
 }
 
 /* بطاقات سينمائية بحركة سلسة بالمعالج الرسومي GPU */
@@ -135,7 +138,8 @@ html[data-animations="off"] *::after {
 
 .rf-card-cinematic:hover {
   transform: translateY(-4px);
-  box-shadow: 0 22px 44px -20px color-mix(in srgb, var(--rf-primary) 42%, rgba(0, 0, 0, 0.65));
+  border-color: color-mix(in srgb, var(--rf-secondary) 48%, rgba(255, 255, 255, 0.18));
+  box-shadow: 0 24px 48px -20px color-mix(in srgb, var(--rf-primary) 46%, rgba(0, 0, 0, 0.72));
 }
 
 .rf-card-cinematic:active {
@@ -146,7 +150,9 @@ html[data-animations="off"] *::after {
 .rf-btn-primary {
   background: linear-gradient(135deg, var(--rf-primary, #6C2BD9) 0%, var(--rf-secondary, #A855F7) 100%);
   color: #FFFFFF;
-  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--rf-primary) 68%, transparent);
+  box-shadow:
+    0 10px 26px -10px color-mix(in srgb, var(--rf-primary) 72%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
   transition:
     transform 160ms var(--rf-ease-out),
     filter 160ms ease,
@@ -154,12 +160,41 @@ html[data-animations="off"] *::after {
 }
 
 .rf-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-  box-shadow: 0 14px 28px -10px color-mix(in srgb, var(--rf-secondary) 75%, transparent);
+  filter: brightness(1.09);
+  box-shadow:
+    0 14px 30px -10px color-mix(in srgb, var(--rf-secondary) 78%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .rf-btn-primary:active:not(:disabled) {
   transform: scale(0.96);
+}
+
+/* شريط التمرير السمعي والبصري للمشغّل */
+input[type="range"].rf-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].rf-range::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 9999px;
+}
+input[type="range"].rf-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid var(--rf-secondary, #A855F7);
+  margin-top: -4.5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease;
+}
+input[type="range"].rf-range:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
 }
 
 /* شعار العلامة التجارية */

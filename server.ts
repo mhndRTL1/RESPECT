@@ -9,13 +9,14 @@ import {
   RESPECT_ROSTER,
   RESPECT_ROSTER_MAP,
   clearSharedCache,
-  extractThumbnailUrl,
   fetchAllowedHlsUpstream,
-  fetchKickAnyThroughProxyOrDirect,
+  fetchKickChannelChatReal,
   fetchKickChannelReal,
+  fetchKickReplaysReal,
   fetchKickStreamsReal,
   isAllowedHlsUrl,
   isDangerousUpstreamMime,
+  resolveHlsMediaContentType,
   resolveSignedHlsUri,
   sanitizeSlug,
   searchKickChannelsReal,
@@ -206,87 +207,21 @@ async function startServer() {
     }
 
     const sortParam = req.query.sort === 'date' ? 'date' : 'view';
-    const videosUrl = `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}/videos`;
-    const clipsUrl = `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}/clips?cursor=0&sort=${sortParam}&time=all`;
+    const result = await fetchKickReplaysReal(slug, sortParam);
+    res.json(result);
+  });
 
-    const [videosData, clipsData] = await Promise.all([
-      fetchKickAnyThroughProxyOrDirect(videosUrl, `vods:${slug}`),
-      fetchKickAnyThroughProxyOrDirect(clipsUrl, `clips:${slug}:${sortParam}`),
-    ]);
-
-    const rawVideos = Array.isArray(videosData) ? (videosData as Array<Record<string, unknown>>) : [];
-    const vods = rawVideos
-      .filter((v) => !v.is_live)
-      .slice(0, 18)
-      .map((v) => {
-        const videoObj = (v.video && typeof v.video === 'object' ? v.video : {}) as Record<string, unknown>;
-        const uuid = typeof videoObj.uuid === 'string' ? videoObj.uuid : String(v.id || '');
-        const cats = Array.isArray(v.categories) ? (v.categories as Array<Record<string, unknown>>) : [];
-        const thumbUrl = extractThumbnailUrl(v.thumbnail);
-        const rawSource =
-          typeof v.source === 'string' && v.source.startsWith('https://')
-            ? v.source
-            : typeof videoObj.s3 === 'string' && videoObj.s3.startsWith('https://')
-              ? videoObj.s3
-              : null;
-        const durationMs = typeof v.duration === 'number' ? v.duration : 0;
-        const durationSec = durationMs > 10000 ? Math.round(durationMs / 1000) : Math.round(durationMs);
-
-        return {
-          id: uuid || String(v.id || ''),
-          kind: 'vod' as const,
-          channelSlug: slug,
-          title: typeof v.session_title === 'string' && v.session_title.trim() ? v.session_title : slug,
-          category: typeof cats[0]?.name === 'string' ? cats[0].name : 'Live Replay',
-          durationSec,
-          views: typeof v.views === 'number' ? v.views : typeof videoObj.views === 'number' ? videoObj.views : 0,
-          thumbnailUrl: thumbUrl,
-          playbackUrl: rawSource,
-          externalUrl: uuid ? `https://kick.com/${slug}/videos/${uuid}` : `https://kick.com/${slug}/videos`,
-          createdAt: typeof v.created_at === 'string' ? v.created_at : new Date().toISOString(),
-        };
-      });
-
-    const clipsPayload = (clipsData && typeof clipsData === 'object' ? clipsData : {}) as {
-      clips?: Array<Record<string, unknown>>;
-    };
-    const rawClips = Array.isArray(clipsPayload.clips) ? clipsPayload.clips : [];
-    const clips = rawClips.slice(0, 20).map((c) => {
-      const catObj = (c.category && typeof c.category === 'object' ? c.category : null) as Record<
-        string,
-        unknown
-      > | null;
-      const creatorObj = (c.creator && typeof c.creator === 'object' ? c.creator : null) as Record<
-        string,
-        unknown
-      > | null;
-      const playbackUrl =
-        (typeof c.video_url === 'string' && c.video_url.startsWith('https://') ? c.video_url : null) ||
-        (typeof c.clip_url === 'string' && c.clip_url.startsWith('https://') ? c.clip_url : null);
-      const id = typeof c.id === 'string' ? c.id : String(c.id || '');
-
-      return {
-        id,
-        kind: 'clip' as const,
-        channelSlug: slug,
-        title: typeof c.title === 'string' && c.title.trim() ? c.title : slug,
-        category: typeof catObj?.name === 'string' ? catObj.name : 'Clip',
-        durationSec: typeof c.duration === 'number' ? Math.round(c.duration) : 30,
-        views:
-          typeof c.view_count === 'number'
-            ? c.view_count
-            : typeof c.views === 'number'
-              ? c.views
-              : 0,
-        thumbnailUrl: typeof c.thumbnail_url === 'string' ? c.thumbnail_url : '',
-        playbackUrl,
-        externalUrl: `https://kick.com/${slug}/clips/${id}`,
-        createdAt: typeof c.created_at === 'string' ? c.created_at : new Date().toISOString(),
-        creatorName: typeof creatorObj?.username === 'string' ? creatorObj.username : undefined,
-      };
-    });
-
-    res.json({ ok: true, vods, clips });
+  app.get('/api/kick/channel/:username/chat', async (req, res) => {
+    const slug = sanitizeSlug(req.params.username || '');
+    if (!slug) {
+      res.status(400).json({ ok: false, error: 'اسم المستخدم غير صالح', messages: [] });
+      return;
+    }
+    const rawChannelId = typeof req.query.channelId === 'string' ? Number(req.query.channelId) : 0;
+    const channelIdHint = Number.isFinite(rawChannelId) && rawChannelId > 0 ? rawChannelId : null;
+    const result = await fetchKickChannelChatReal(slug, channelIdHint);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(result.ok ? 200 : 502).json(result);
   });
 
   app.post('/api/ai/suggest-streamer', aiRateLimiter, async (req, res) => {
@@ -514,7 +449,10 @@ async function startServer() {
       }
 
       res.status(upstreamRes.status);
-      res.setHeader('Content-Type', isPlaylist ? 'application/vnd.apple.mpegurl' : rawContentType);
+      res.setHeader(
+        'Content-Type',
+        resolveHlsMediaContentType(rawContentType, finalUrl.pathname, isPlaylist)
+      );
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
 
       const acceptRanges = upstreamRes.headers.get('accept-ranges');

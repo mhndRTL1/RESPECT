@@ -31,13 +31,16 @@ import {
   buildInitialRespectDirectory,
   buildMergedRespectEntries,
   fetchKickChannel,
+  fetchKickReplays,
   fetchRespectDirectoryBatches,
 } from './lib/kickApi';
+import { mediaUnlocker } from './lib/mediaUnlocker';
 import {
   AppView,
   AvatarPreset,
   FavoriteStreamer,
   FeaturedStreamer,
+  KickReplayItem,
   KickStreamItem,
   RespectStreamerEntry,
   SiteConfig,
@@ -58,6 +61,7 @@ import {
   HomeIcon,
   InfoIcon,
   MoonIcon,
+  MuteIcon,
   PlayIcon,
   SearchIcon,
   SettingsIcon,
@@ -66,6 +70,7 @@ import {
   SunIcon,
   UserAvatar,
   UserIcon,
+  VolumeIcon,
 } from './components/icons/CustomIcons';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { AuthModal } from './components/AuthModal';
@@ -304,6 +309,13 @@ function RespectFansApp() {
   const [multiChannels, setMultiChannels] = useState<KickStreamItem[]>([]);
   const [miniPlayerEligible, setMiniPlayerEligible] = useState(false);
   const [miniPlayerDismissed, setMiniPlayerDismissed] = useState(false);
+  const [miniMuted, setMiniMuted] = useState(false);
+  const [incomingReplay, setIncomingReplay] = useState<{
+    channelSlug: string;
+    replay: KickReplayItem;
+    nonce: number;
+  } | null>(null);
+  const [activeReplayId, setActiveReplayId] = useState<string | null>(null);
 
   const [favorites, setFavorites] = useState<FavoriteStreamer[]>([]);
   const [history, setHistory] = useState<WatchHistoryEntry[]>([]);
@@ -323,12 +335,15 @@ function RespectFansApp() {
   const toastTimersRef = useRef<Set<number>>(new Set());
   const appliedDefaultViewRef = useRef(false);
   const userNavigatedRef = useRef(false);
+  const deepLinkReadyRef = useRef(false);
+  const deepLinkHandledRef = useRef(false);
 
   useEffect(() => {
     streamsRef.current = streams;
   }, [streams]);
 
   useEffect(() => {
+    mediaUnlocker.install();
     const timers = toastTimersRef.current;
     return () => {
       timers.forEach((id) => window.clearTimeout(id));
@@ -1202,9 +1217,12 @@ function RespectFansApp() {
 
   const handleWatchChannel = useCallback(
     (ch: KickStreamItem) => {
+      mediaUnlocker.markUnlocked();
       userNavigatedRef.current = true;
       setMiniPlayerEligible(true);
       setMiniPlayerDismissed(false);
+      setIncomingReplay(null);
+      setActiveReplayId(null);
       setActiveChannel(ch);
       setMultiChannels((prev) => {
         if (prev.some((p) => p.slug === ch.slug)) return prev;
@@ -1216,12 +1234,153 @@ function RespectFansApp() {
     [recordWatchHistory, maxSlots]
   );
 
+  const handleWatchReplay = useCallback(
+    (ch: KickStreamItem, replay: KickReplayItem) => {
+      mediaUnlocker.markUnlocked();
+      userNavigatedRef.current = true;
+      setProfileModalChannel(null);
+      setMiniPlayerEligible(true);
+      setMiniPlayerDismissed(false);
+      setActiveChannel(ch);
+      setActiveReplayId(replay.id);
+      setMultiChannels((prev) => {
+        if (prev.some((p) => p.slug === ch.slug)) return prev;
+        return [ch, ...prev].slice(0, maxSlots);
+      });
+      setIncomingReplay({
+        channelSlug: ch.slug,
+        replay,
+        nonce: Date.now(),
+      });
+      setView('player');
+      recordWatchHistory(ch);
+    },
+    [recordWatchHistory, maxSlots]
+  );
+
+  const handlePlayerReplayChange = useCallback((replay: KickReplayItem | null) => {
+    setActiveReplayId(replay?.id ?? null);
+  }, []);
+
+  // معالجة الروابط المباشرة عند فتح المنصة (?channel=slug&replay=id أو ?view=...)
+  useEffect(() => {
+    if (deepLinkHandledRef.current) return;
+    deepLinkHandledRef.current = true;
+
+    const params = new URLSearchParams(window.location.search);
+    const paramChannel = (params.get('channel') || '').trim().replace(/^@/, '').toLowerCase();
+    const paramReplay = (params.get('replay') || '').trim();
+    const paramView = (params.get('view') || '').trim() as AppView;
+
+    if (paramChannel) {
+      userNavigatedRef.current = true;
+      const localFound = streamsRef.current.find((s) => s.slug.toLowerCase() === paramChannel);
+      if (localFound) {
+        setActiveChannel(localFound);
+        setView('player');
+      }
+
+      (async () => {
+        try {
+          let resolvedChannel = localFound || null;
+          try {
+            const { channel: fetched } = await fetchKickChannel(paramChannel);
+            resolvedChannel = localFound ? { ...localFound, ...fetched } : fetched;
+          } catch {
+            // الاحتفاظ بالنسخة المحلية إن وجدت
+          }
+
+          if (!resolvedChannel) {
+            deepLinkReadyRef.current = true;
+            return;
+          }
+
+          if (paramReplay) {
+            let matched: KickReplayItem | undefined;
+            const viewRes = await fetchKickReplays(resolvedChannel.slug, 'view').catch(() => ({
+              ok: false,
+              vods: [],
+              clips: [],
+            }));
+            matched = [...viewRes.vods, ...viewRes.clips].find((r) => r.id === paramReplay);
+            if (!matched) {
+              const dateRes = await fetchKickReplays(resolvedChannel.slug, 'date').catch(() => ({
+                ok: false,
+                vods: [],
+                clips: [],
+              }));
+              matched = [...dateRes.vods, ...dateRes.clips].find((r) => r.id === paramReplay);
+            }
+            if (matched) {
+              handleWatchReplay(resolvedChannel, matched);
+              deepLinkReadyRef.current = true;
+              return;
+            }
+          }
+
+          handleWatchChannel(resolvedChannel);
+        } finally {
+          deepLinkReadyRef.current = true;
+        }
+      })();
+      return;
+    }
+
+    const allowedViews: AppView[] = [
+      'home',
+      'player',
+      'favorites',
+      'stats',
+      'notifications',
+      'profile',
+      'settings',
+      'about',
+    ];
+    if (paramView && allowedViews.includes(paramView)) {
+      userNavigatedRef.current = true;
+      setView(paramView);
+    }
+    deepLinkReadyRef.current = true;
+  }, [handleWatchChannel, handleWatchReplay]);
+
+  // مزامنة الرابط في شريط العنوان لتسهيل النسخ والمشاركة المباشرة
+  useEffect(() => {
+    if (!deepLinkReadyRef.current) return;
+    const url = new URL(window.location.href);
+    if (view === 'player' && activeChannel) {
+      url.searchParams.delete('view');
+      url.searchParams.set('channel', activeChannel.slug);
+      if (activeReplayId) {
+        url.searchParams.set('replay', activeReplayId);
+      } else {
+        url.searchParams.delete('replay');
+      }
+    } else {
+      url.searchParams.delete('channel');
+      url.searchParams.delete('replay');
+      if (view === 'home' || view === 'admin') {
+        url.searchParams.delete('view');
+      } else {
+        url.searchParams.set('view', view);
+      }
+    }
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [view, activeChannel, activeReplayId]);
+
   const handleLaunchMultiChannels = useCallback(
     (channels: KickStreamItem[]) => {
       if (channels.length === 0) return;
+      mediaUnlocker.markUnlocked();
+      userNavigatedRef.current = true;
       const sliced = channels.slice(0, maxSlots);
       setMiniPlayerEligible(true);
       setMiniPlayerDismissed(false);
+      setIncomingReplay(null);
+      setActiveReplayId(null);
       setActiveChannel(sliced[0]);
       setMultiChannels(sliced);
       setView('player');
@@ -1231,6 +1390,7 @@ function RespectFansApp() {
 
   const handleWatchBySlug = useCallback(
     async (slug: string) => {
+      mediaUnlocker.markUnlocked();
       const clean = slug.trim().toLowerCase();
       const found = streams.find((s) => s.slug.toLowerCase() === clean);
       if (found && found.playbackUrl) {
@@ -1847,7 +2007,7 @@ function RespectFansApp() {
           </div>
         )}
 
-        <header className="sticky top-0 z-30 border-b border-purple-200/75 dark:border-purple-300/12 bg-[#F8F6FF]/88 dark:bg-[#0B0516]/88 rf-glass">
+        <header className="sticky top-0 z-30 border-b border-purple-200/75 dark:border-purple-300/12 bg-[#F7F4FF]/90 dark:bg-[#07030F]/90 rf-glass">
           <div
             style={{ maxWidth: 'var(--rf-max-width, 1280px)' }}
             className="mx-auto px-3.5 sm:px-6 h-14 lg:h-16 flex items-center justify-between gap-2.5"
@@ -2187,18 +2347,24 @@ function RespectFansApp() {
                     defaultQuality={settings.defaultQuality || siteConfig.playerDefaultQuality || 'Auto'}
                     smartContinuity={settings.smartContinuity}
                     captionsEnabled={effectiveCaptionsEnabled}
+                    incomingReplay={incomingReplay}
                     onToggleCaptions={(next) => handleUpdateSettings({ captionsEnabled: next })}
                     onSelectActive={(ch) => {
+                      mediaUnlocker.markUnlocked();
                       setMiniPlayerEligible(true);
                       setMiniPlayerDismissed(false);
+                      setIncomingReplay(null);
+                      setActiveReplayId(null);
                       setActiveChannel(ch);
                     }}
+                    onOpenProfile={(ch) => setProfileModalChannel(ch)}
                     onToggleFavorite={handleToggleFavorite}
                     onAddToMulti={handleAddToMulti}
                     onRemoveFromMulti={handleRemoveFromMulti}
                     onRequireSignIn={handleRequireSignIn}
                     onOpenManualAdd={handleOpenManualAdd}
                     onTrackWatchMinute={handleTrackWatchMinute}
+                    onReplayChange={handlePlayerReplayChange}
                   />
                 )
               )}
@@ -2231,6 +2397,7 @@ function RespectFansApp() {
                   onCaptureSnapshot={handleCaptureSnapshot}
                   onWatch={handleWatchChannel}
                   onWatchSlug={handleWatchBySlug}
+                  onOpenProfile={(ch) => setProfileModalChannel(ch)}
                 />
               )}
 
@@ -2364,12 +2531,24 @@ function RespectFansApp() {
       {/* المشغّل العائم عند التصفح بعيداً عن صفحة المشغّل */}
       {showFloatingMiniPlayer && activeChannel && (
         <div className="fixed bottom-20 lg:bottom-5 end-4 z-40 w-72 sm:w-80 rounded-2xl rf-surface rf-glass overflow-hidden shadow-2xl shadow-purple-950/70 border border-purple-400/35 rf-enter">
-          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-purple-200/50 dark:border-purple-300/15 bg-black/25 text-xs">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-purple-200/50 dark:border-purple-300/15 bg-black/30 text-xs">
             <div className="min-w-0 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
               <span className="font-bold truncate">{activeChannel.displayName}</span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  mediaUnlocker.markUnlocked();
+                  setMiniMuted((m) => !m);
+                }}
+                title={miniMuted ? t.unmute : t.mute}
+                aria-label={miniMuted ? t.unmute : t.mute}
+                className="p-1.5 rounded-lg hover:bg-purple-500/25"
+              >
+                {miniMuted ? <MuteIcon className="w-3.5 h-3.5 text-amber-300" /> : <VolumeIcon className="w-3.5 h-3.5 text-emerald-300" />}
+              </button>
               <button
                 type="button"
                 onClick={() => openView('player')}
@@ -2393,6 +2572,7 @@ function RespectFansApp() {
           <SmartPlayer
             channel={activeChannel}
             lang={lang}
+            mutedExternal={miniMuted}
             defaultQuality={settings.defaultQuality || siteConfig.playerDefaultQuality || 'Auto'}
             smartContinuityDefault={settings.smartContinuity}
             captionsEnabled={effectiveCaptionsEnabled}
@@ -2405,7 +2585,7 @@ function RespectFansApp() {
       )}
 
       {/* شريط تنقل سفلي مضغوط ومريح للإبهام (<=15% sticky cap) */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[60px] pb-[env(safe-area-inset-bottom)] border-t border-purple-200/80 dark:border-purple-300/15 bg-[#F8F6FF]/94 dark:bg-[#0B0516]/94 rf-glass grid grid-cols-5 items-center px-1">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[60px] pb-[env(safe-area-inset-bottom)] border-t border-purple-200/80 dark:border-purple-300/15 bg-[#F7F4FF]/95 dark:bg-[#07030F]/95 rf-glass grid grid-cols-5 items-center px-1">
         {mobileTabs.map((tabItem) => {
           const IconComp = tabItem.icon;
           const active = view === tabItem.id;
@@ -2648,6 +2828,7 @@ function RespectFansApp() {
         lang={lang}
         onClose={() => setProfileModalChannel(null)}
         onWatch={handleWatchChannel}
+        onWatchReplay={handleWatchReplay}
         onToggleFavorite={handleToggleFavorite}
       />
 

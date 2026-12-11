@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { RESPECT_ROSTER, RESPECT_ROSTER_MAP } from '../../src/data/respectRoster';
-import type { KickStreamItem } from '../../src/types';
+import type {
+  KickPreviousBroadcastSummary,
+  KickSocialLinks,
+  KickStreamItem,
+} from '../../src/types';
 
 export const PROXY_URL = 'https://kick-proxy.mhnd-respect.workers.dev';
 export const ADMIN_EMAIL = 'respect.mhnd@gmail.com';
@@ -112,6 +116,25 @@ export function isDangerousUpstreamMime(contentType: string): boolean {
     lower.includes('application/javascript') ||
     lower.includes('application/ecmascript')
   );
+}
+
+export function resolveHlsMediaContentType(rawContentType: string, pathname: string, isPlaylist: boolean): string {
+  if (isPlaylist) return 'application/vnd.apple.mpegurl';
+  const lowerPath = pathname.toLowerCase();
+  const lowerMime = rawContentType.toLowerCase();
+  if (lowerPath.endsWith('.mp4') || lowerPath.endsWith('.m4v')) {
+    return lowerMime.startsWith('video/') ? rawContentType : 'video/mp4';
+  }
+  if (lowerPath.endsWith('.m4s') || lowerPath.endsWith('.m4a')) {
+    return lowerMime.startsWith('video/') || lowerMime.startsWith('audio/') ? rawContentType : 'video/iso.segment';
+  }
+  if (lowerPath.endsWith('.ts')) {
+    return 'video/mp2t';
+  }
+  if (lowerPath.endsWith('.vtt')) {
+    return 'text/vtt; charset=utf-8';
+  }
+  return rawContentType;
 }
 
 export function resolveSignedHlsUri(uri: string, base: URL, parentUrl: URL): string | null {
@@ -231,7 +254,7 @@ export function clearSharedCache(): number {
   return count;
 }
 
-function setBoundedCache(key: string, payload: unknown) {
+function setBoundedCache(key: string, payload: unknown, ttlMs = CACHE_TTL_MS) {
   const now = Date.now();
   if (cacheMap.size >= MAX_CACHE_ENTRIES) {
     for (const [k, v] of cacheMap) {
@@ -243,7 +266,7 @@ function setBoundedCache(key: string, payload: unknown) {
       cacheMap.delete(oldestKey);
     }
   }
-  cacheMap.set(key, { expiresAt: now + CACHE_TTL_MS, payload });
+  cacheMap.set(key, { expiresAt: now + ttlMs, payload });
 }
 
 function trackAndComputeViewerDelta1h(streams: KickStreamItem[]): KickStreamItem[] {
@@ -273,7 +296,8 @@ async function fetchJsonWithTimeout(
   url: string,
   headers: Record<string, string>,
   cacheKey?: string,
-  timeoutMs = 3000
+  timeoutMs = 3000,
+  ttlMs = CACHE_TTL_MS
 ): Promise<{ status: number; data: unknown | null; isJson: boolean }> {
   if (cacheKey) {
     const cached = cacheMap.get(cacheKey);
@@ -304,8 +328,8 @@ async function fetchJsonWithTimeout(
     if (!trimmed || !isJson) {
       return { status: res.status === 200 ? 502 : res.status, data: null, isJson: false };
     }
-    if (cacheKey) {
-      setBoundedCache(cacheKey, parsed);
+    if (cacheKey && ttlMs > 0) {
+      setBoundedCache(cacheKey, parsed, ttlMs);
     }
     return { status: res.status, data: parsed, isJson: true };
   } catch {
@@ -371,7 +395,8 @@ export async function fetchKickV2ThroughProxyOrDirect(
 
 export async function fetchKickAnyThroughProxyOrDirect(
   targetUrl: string,
-  cachePrefix: string
+  cachePrefix: string,
+  ttlMs = CACHE_TTL_MS
 ): Promise<unknown | null> {
   const parsed = new URL(targetUrl);
   const workerCandidates = [
@@ -382,8 +407,9 @@ export async function fetchKickAnyThroughProxyOrDirect(
     const wRes = await fetchJsonWithTimeout(
       wUrl,
       { Accept: 'application/json' },
-      `worker:${cachePrefix}:${wUrl}`,
-      1800
+      ttlMs > 0 ? `worker:${cachePrefix}:${wUrl}` : undefined,
+      1800,
+      ttlMs
     );
     if (wRes.status === 200 && wRes.isJson && wRes.data !== null) {
       return wRes.data;
@@ -392,8 +418,9 @@ export async function fetchKickAnyThroughProxyOrDirect(
   const direct = await fetchJsonWithTimeout(
     targetUrl,
     KICK_WEB_HEADERS,
-    `direct:${cachePrefix}:${targetUrl}`,
-    2800
+    ttlMs > 0 ? `direct:${cachePrefix}:${targetUrl}` : undefined,
+    3000,
+    ttlMs
   );
   return direct.status === 200 && direct.isJson ? direct.data : null;
 }
@@ -406,6 +433,37 @@ export function extractThumbnailUrl(rawThumb: unknown, fallback = ''): string {
     if (typeof obj.url === 'string' && obj.url.startsWith('https://')) return obj.url;
   }
   return fallback;
+}
+
+export function normalizeSocialUrl(
+  platform: keyof KickSocialLinks,
+  rawValue: unknown
+): string | undefined {
+  if (typeof rawValue !== 'string') return undefined;
+  const trimmed = rawValue.trim();
+  if (!trimmed) return undefined;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const cleanHandle = trimmed.replace(/^@/, '');
+  switch (platform) {
+    case 'twitter':
+      return `https://x.com/${cleanHandle}`;
+    case 'instagram':
+      return `https://instagram.com/${cleanHandle}`;
+    case 'youtube':
+      return trimmed.includes('youtube.com') || trimmed.includes('youtu.be')
+        ? `https://${trimmed}`
+        : `https://youtube.com/@${cleanHandle}`;
+    case 'tiktok':
+      return `https://tiktok.com/@${cleanHandle}`;
+    case 'facebook':
+      return `https://facebook.com/${cleanHandle}`;
+    case 'discord':
+      return trimmed.includes('discord')
+        ? `https://${trimmed}`
+        : `https://discord.gg/${cleanHandle}`;
+    default:
+      return undefined;
+  }
 }
 
 export function mapKickWebChannel(
@@ -438,20 +496,42 @@ export function mapKickWebChannel(
     : Array.isArray(raw.recent_categories)
       ? (raw.recent_categories as Array<Record<string, unknown>>)
       : [];
+  const recentCatsRaw = Array.isArray(raw.recent_categories)
+    ? (raw.recent_categories as Array<Record<string, unknown>>)
+    : cats;
+  const recentCategories = Array.from(
+    new Set(
+      recentCatsRaw
+        .map((c) => (typeof c?.name === 'string' ? c.name.trim() : ''))
+        .filter(Boolean)
+    )
+  ).slice(0, 6);
+
   const categoryName =
     typeof cats[0]?.name === 'string' ? cats[0].name : rosterEntry?.category || 'Respect RP';
   const thumbObj = (ls?.thumbnail && typeof ls.thumbnail === 'object' ? ls.thumbnail : null) as Record<
     string,
     unknown
   > | null;
-  const bannerObj = (raw.offline_banner_image && typeof raw.offline_banner_image === 'object'
+  const offlineBannerObj = (raw.offline_banner_image && typeof raw.offline_banner_image === 'object'
     ? raw.offline_banner_image
     : null) as Record<string, unknown> | null;
+  const mainBannerObj = (raw.banner_image && typeof raw.banner_image === 'object'
+    ? raw.banner_image
+    : null) as Record<string, unknown> | null;
   const avatarUrl = typeof userObj.profile_pic === 'string' ? userObj.profile_pic : '';
+  const bannerUrl =
+    (typeof mainBannerObj?.url === 'string' ? mainBannerObj.url : undefined) ||
+    (typeof mainBannerObj?.src === 'string' ? mainBannerObj.src : undefined) ||
+    (typeof offlineBannerObj?.src === 'string' ? offlineBannerObj.src : undefined) ||
+    (typeof offlineBannerObj?.url === 'string' ? offlineBannerObj.url : undefined) ||
+    undefined;
+
   const thumbUrl =
     (typeof thumbObj?.url === 'string' ? thumbObj.url : null) ||
     (typeof thumbObj?.src === 'string' ? thumbObj.src : null) ||
-    (typeof bannerObj?.src === 'string' ? bannerObj.src : null) ||
+    (typeof offlineBannerObj?.src === 'string' ? offlineBannerObj.src : null) ||
+    bannerUrl ||
     avatarUrl ||
     '';
   const viewers = typeof ls?.viewer_count === 'number' ? ls.viewer_count : 0;
@@ -465,6 +545,39 @@ export function mapKickWebChannel(
     (typeof ls?.created_at === 'string' ? ls.created_at : null) ||
     (typeof prevStreams[0]?.created_at === 'string' ? prevStreams[0].created_at : null) ||
     null;
+
+  const socialLinks: KickSocialLinks = {};
+  const ig = normalizeSocialUrl('instagram', userObj.instagram);
+  const tw = normalizeSocialUrl('twitter', userObj.twitter);
+  const yt = normalizeSocialUrl('youtube', userObj.youtube);
+  const dc = normalizeSocialUrl('discord', userObj.discord);
+  const tt = normalizeSocialUrl('tiktok', userObj.tiktok);
+  const fb = normalizeSocialUrl('facebook', userObj.facebook);
+  if (ig) socialLinks.instagram = ig;
+  if (tw) socialLinks.twitter = tw;
+  if (yt) socialLinks.youtube = yt;
+  if (dc) socialLinks.discord = dc;
+  if (tt) socialLinks.tiktok = tt;
+  if (fb) socialLinks.facebook = fb;
+
+  const previousBroadcasts: KickPreviousBroadcastSummary[] = prevStreams.slice(0, 8).map((pv) => {
+    const pCats = Array.isArray(pv.categories) ? (pv.categories as Array<Record<string, unknown>>) : [];
+    const durationRaw = typeof pv.duration === 'number' ? pv.duration : 0;
+    const durationSec = durationRaw > 10000 ? Math.round(durationRaw / 1000) : Math.round(durationRaw);
+    return {
+      id: String(pv.id || pv.slug || pv.created_at || ''),
+      title: typeof pv.session_title === 'string' && pv.session_title.trim() ? pv.session_title : slug,
+      views: typeof pv.views === 'number' ? pv.views : 0,
+      durationSec,
+      createdAt: typeof pv.created_at === 'string' ? pv.created_at : '',
+      category: typeof pCats[0]?.name === 'string' ? pCats[0].name : undefined,
+      thumbnailUrl: extractThumbnailUrl(pv.thumbnail) || undefined,
+    };
+  });
+
+  const bio = typeof userObj.bio === 'string' && userObj.bio.trim() ? userObj.bio.trim() : undefined;
+  const verified = Boolean(raw.verified);
+  const subscriberBadgesCount = Array.isArray(raw.subscriber_badges) ? raw.subscriber_badges.length : 0;
 
   return {
     slug,
@@ -485,10 +598,18 @@ export function mapKickWebChannel(
     isLive,
     viewersCount: isLive ? viewers : 0,
     viewerDelta1h: 0,
-    followersCount: typeof raw.followers_count === 'number' ? raw.followers_count : 0,
+    followersCount: Number(raw.followers_count) || 0,
     thumbnailUrl: thumbUrl,
     avatarUrl,
+    bannerUrl,
+    bio,
+    verified,
+    subscriberBadgesCount,
+    recentCategories,
+    socialLinks: Object.keys(socialLinks).length > 0 ? socialLinks : undefined,
+    previousBroadcasts: previousBroadcasts.length > 0 ? previousBroadcasts : undefined,
     playbackUrl: isLive ? playbackUrl : null,
+    kickChannelId: typeof raw.id === 'number' ? raw.id : Number(raw.id) || null,
     chatroomId: typeof chatroom?.id === 'number' ? chatroom.id : null,
     startedAt: typeof ls?.created_at === 'string' ? ls.created_at : '',
     lastBroadcastAt,
@@ -812,10 +933,18 @@ export async function fetchKickChannelReal(slug: string): Promise<{
       displayName: rosterEntry?.displayName || chMapped?.displayName || lsMapped?.displayName || slug,
       characterName: rosterEntry?.characterName || chMapped?.characterName,
       avatarUrl: chMapped?.avatarUrl || '',
+      bannerUrl: chMapped?.bannerUrl,
+      bio: chMapped?.bio,
+      verified: chMapped?.verified,
+      subscriberBadgesCount: chMapped?.subscriberBadgesCount,
+      recentCategories: chMapped?.recentCategories,
+      socialLinks: chMapped?.socialLinks,
+      previousBroadcasts: chMapped?.previousBroadcasts,
       followersCount: chMapped?.followersCount || 0,
       lastBroadcastAt: chMapped?.lastBroadcastAt || (isLive ? lsMapped?.startedAt : null) || null,
       lastSeenHint: rosterEntry?.lastSeenHint,
       isRespectMember: Boolean(rosterEntry),
+      kickChannelId: chMapped?.kickChannelId ?? null,
       chatroomId: chMapped?.chatroomId ?? null,
     };
 
@@ -899,5 +1028,374 @@ export async function searchKickChannelsReal(rawQ: string): Promise<{
     ok: sortedResults.length > 0,
     source,
     results: sortedResults,
+  };
+}
+
+export interface KickReplayEntryServer {
+  id: string;
+  kind: 'vod' | 'clip';
+  channelSlug: string;
+  title: string;
+  category: string;
+  durationSec: number;
+  views: number;
+  thumbnailUrl: string;
+  playbackUrl: string | null;
+  externalUrl: string;
+  createdAt: string;
+  creatorName?: string;
+  subOnly?: boolean;
+}
+
+export async function fetchKickReplaysReal(
+  slug: string,
+  sortParam: 'view' | 'date' = 'view'
+): Promise<{
+  ok: boolean;
+  vods: KickReplayEntryServer[];
+  clips: KickReplayEntryServer[];
+}> {
+  const channelRes = await fetchKickChannelReal(slug).catch(() => null);
+  const channelId = channelRes?.channel?.kickChannelId ?? null;
+  const apiSlug = channelRes?.channel?.username || slug;
+
+  const [webVideosData, v2VideosData, v2ClipsData, webClipsData] = await Promise.all([
+    channelId
+      ? fetchJsonWithTimeout(
+          `https://web.kick.com/api/v1/channels/${channelId}/videos`,
+          KICK_WEB_HEADERS,
+          `webvods:${channelId}`,
+          3200,
+          60_000
+        ).then((r) => (r.status === 200 ? r.data : null))
+      : Promise.resolve(null),
+    fetchKickAnyThroughProxyOrDirect(
+      `https://kick.com/api/v2/channels/${encodeURIComponent(apiSlug)}/videos`,
+      `vods:${apiSlug}`,
+      60_000
+    ),
+    fetchKickAnyThroughProxyOrDirect(
+      `https://kick.com/api/v2/channels/${encodeURIComponent(apiSlug)}/clips?cursor=0&sort=${sortParam}&time=all`,
+      `clips:${apiSlug}:${sortParam}`,
+      60_000
+    ),
+    channelId
+      ? fetchJsonWithTimeout(
+          `https://web.kick.com/api/v1/channels/${channelId}/clips`,
+          KICK_WEB_HEADERS,
+          `webclips:${channelId}`,
+          3200,
+          60_000
+        ).then((r) => (r.status === 200 ? r.data : null))
+      : Promise.resolve(null),
+  ]);
+
+  const v2List = Array.isArray(v2VideosData) ? (v2VideosData as Array<Record<string, unknown>>) : [];
+  const v2ByTitleOrDate = new Map<string, { uuid: string; source: string | null; subOnly: boolean }>();
+  for (const v of v2List) {
+    const videoObj = (v.video && typeof v.video === 'object' ? v.video : {}) as Record<string, unknown>;
+    const uuid = typeof videoObj.uuid === 'string' ? videoObj.uuid : '';
+    const src =
+      typeof v.source === 'string' && v.source.startsWith('https://')
+        ? v.source
+        : typeof videoObj.s3 === 'string' && videoObj.s3.startsWith('https://')
+          ? videoObj.s3
+          : null;
+    const subOnly =
+      videoObj.status === 'subscriber_only' ||
+      videoObj.status === 'sub_only' ||
+      videoObj.is_private === true;
+    const titleKey = typeof v.session_title === 'string' ? v.session_title.trim() : '';
+    if (titleKey) {
+      v2ByTitleOrDate.set(titleKey, { uuid, source: src, subOnly });
+    }
+  }
+
+  const webVideosArr =
+    webVideosData &&
+    typeof webVideosData === 'object' &&
+    Array.isArray((webVideosData as { data?: unknown }).data)
+      ? ((webVideosData as { data: Array<Record<string, unknown>> }).data)
+      : [];
+
+  let vods: KickReplayEntryServer[] = [];
+
+  if (webVideosArr.length > 0 && channelId) {
+    const candidates = webVideosArr.filter((v) => !v.is_live).slice(0, 18);
+    const publicNeedResolve = candidates
+      .filter((v) => {
+        const st = typeof v.status === 'string' ? v.status : 'public';
+        const rec = typeof v.recording_url === 'string' ? v.recording_url : '';
+        return st === 'public' && !rec.startsWith('https://');
+      })
+      .slice(0, 12);
+
+    const recordingMap = new Map<string, string>();
+    await runWithConcurrency(publicNeedResolve, 6, async (v) => {
+      const vidId = String(v.id || '');
+      if (!vidId) return;
+      const detailRes = await fetchJsonWithTimeout(
+        `https://web.kick.com/api/v1/channels/${channelId}/videos/${encodeURIComponent(vidId)}`,
+        KICK_WEB_HEADERS,
+        `vod_rec:${channelId}:${vidId}`,
+        3200,
+        10 * 60_000
+      );
+      if (detailRes.status === 200 && detailRes.data && typeof detailRes.data === 'object') {
+        const inner = (detailRes.data as { data?: Record<string, unknown> }).data;
+        const recUrl = typeof inner?.recording_url === 'string' ? inner.recording_url.trim() : '';
+        if (recUrl.startsWith('https://')) {
+          recordingMap.set(vidId, recUrl);
+        }
+      }
+    });
+
+    vods = candidates.map((v) => {
+      const vidId = String(v.id || '');
+      const title = typeof v.title === 'string' && v.title.trim() ? v.title.trim() : slug;
+      const catObj = (v.category && typeof v.category === 'object' ? v.category : null) as Record<
+        string,
+        unknown
+      > | null;
+      const status = typeof v.status === 'string' ? v.status : 'public';
+      const subOnly = status === 'sub_only' || status === 'subscriber_only';
+      const v2Match = v2ByTitleOrDate.get(title);
+      const rawRec =
+        (typeof v.recording_url === 'string' && v.recording_url.startsWith('https://')
+          ? v.recording_url
+          : null) ||
+        recordingMap.get(vidId) ||
+        v2Match?.source ||
+        null;
+      const durationVal = typeof v.duration === 'number' ? v.duration : 0;
+      const durationSec = durationVal > 86400 ? Math.round(durationVal / 1000) : Math.round(durationVal);
+      const extUuid = v2Match?.uuid || vidId;
+
+      return {
+        id: vidId,
+        kind: 'vod',
+        channelSlug: slug,
+        title,
+        category: typeof catObj?.name === 'string' ? catObj.name : 'Live Replay',
+        durationSec,
+        views: typeof v.viewer_count === 'number' ? v.viewer_count : 0,
+        thumbnailUrl: extractThumbnailUrl(v.thumbnail),
+        playbackUrl: rawRec,
+        externalUrl: extUuid ? `https://kick.com/${slug}/videos/${extUuid}` : `https://kick.com/${slug}/videos`,
+        createdAt: typeof v.start_time === 'string' ? v.start_time : new Date().toISOString(),
+        subOnly,
+      };
+    });
+  } else {
+    vods = v2List
+      .filter((v) => !v.is_live)
+      .slice(0, 18)
+      .map((v) => {
+        const videoObj = (v.video && typeof v.video === 'object' ? v.video : {}) as Record<string, unknown>;
+        const uuid = typeof videoObj.uuid === 'string' ? videoObj.uuid : String(v.id || '');
+        const cats = Array.isArray(v.categories) ? (v.categories as Array<Record<string, unknown>>) : [];
+        const rawSource =
+          typeof v.source === 'string' && v.source.startsWith('https://')
+            ? v.source
+            : typeof videoObj.s3 === 'string' && videoObj.s3.startsWith('https://')
+              ? videoObj.s3
+              : null;
+        const durationMs = typeof v.duration === 'number' ? v.duration : 0;
+        const durationSec = durationMs > 10000 ? Math.round(durationMs / 1000) : Math.round(durationMs);
+        const subOnly =
+          videoObj.status === 'subscriber_only' ||
+          videoObj.status === 'sub_only' ||
+          videoObj.is_private === true;
+
+        return {
+          id: uuid || String(v.id || ''),
+          kind: 'vod',
+          channelSlug: slug,
+          title: typeof v.session_title === 'string' && v.session_title.trim() ? v.session_title : slug,
+          category: typeof cats[0]?.name === 'string' ? cats[0].name : 'Live Replay',
+          durationSec,
+          views: typeof v.views === 'number' ? v.views : typeof videoObj.views === 'number' ? videoObj.views : 0,
+          thumbnailUrl: extractThumbnailUrl(v.thumbnail),
+          playbackUrl: rawSource,
+          externalUrl: uuid ? `https://kick.com/${slug}/videos/${uuid}` : `https://kick.com/${slug}/videos`,
+          createdAt: typeof v.created_at === 'string' ? v.created_at : new Date().toISOString(),
+          subOnly,
+        };
+      });
+  }
+
+  if (sortParam === 'view') {
+    vods.sort((a, b) => (b.views || 0) - (a.views || 0));
+  } else {
+    vods.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  const clipsObj = (v2ClipsData && typeof v2ClipsData === 'object' && !Array.isArray(v2ClipsData)
+    ? v2ClipsData
+    : {}) as {
+    clips?: Array<Record<string, unknown>>;
+  };
+  const webClipsInner =
+    webClipsData && typeof webClipsData === 'object'
+      ? ((webClipsData as { data?: { clips?: Array<Record<string, unknown>> } }).data ?? {})
+      : {};
+  const rawClips =
+    Array.isArray(clipsObj.clips) && clipsObj.clips.length > 0
+      ? clipsObj.clips
+      : Array.isArray(webClipsInner.clips)
+        ? webClipsInner.clips
+        : [];
+
+  const clips: KickReplayEntryServer[] = rawClips.slice(0, 20).map((c) => {
+    const catObj = (c.category && typeof c.category === 'object' ? c.category : null) as Record<string, unknown> | null;
+    const creatorObj = (c.creator && typeof c.creator === 'object' ? c.creator : null) as Record<string, unknown> | null;
+    const playbackUrl =
+      (typeof c.video_url === 'string' && c.video_url.startsWith('https://') ? c.video_url : null) ||
+      (typeof c.clip_url === 'string' && c.clip_url.startsWith('https://') ? c.clip_url : null) ||
+      (typeof c.playback_url === 'string' && c.playback_url.startsWith('https://') ? c.playback_url : null);
+    const id = typeof c.id === 'string' ? c.id : String(c.id || '');
+    return {
+      id,
+      kind: 'clip',
+      channelSlug: slug,
+      title: typeof c.title === 'string' && c.title.trim() ? c.title : slug,
+      category: typeof catObj?.name === 'string' ? catObj.name : 'Clip',
+      durationSec: typeof c.duration === 'number' ? Math.round(c.duration) : 30,
+      views:
+        typeof c.view_count === 'number'
+          ? c.view_count
+          : typeof c.views_count === 'number'
+            ? c.views_count
+            : typeof c.views === 'number'
+              ? c.views
+              : 0,
+      thumbnailUrl: typeof c.thumbnail_url === 'string' ? c.thumbnail_url : '',
+      playbackUrl,
+      externalUrl: `https://kick.com/${slug}/clips/${id}`,
+      createdAt: typeof c.created_at === 'string' ? c.created_at : new Date().toISOString(),
+      creatorName: typeof creatorObj?.username === 'string' ? creatorObj.username : undefined,
+    };
+  });
+
+  return { ok: true, vods, clips };
+}
+
+export interface KickLiveChatMessageServer {
+  id: string;
+  authorName: string;
+  authorColor?: string;
+  badgeLabel?: string;
+  text: string;
+  createdAt: string;
+}
+
+export async function fetchKickChannelChatReal(
+  slug: string,
+  channelIdHint?: number | null
+): Promise<{
+  ok: boolean;
+  channelId: number | null;
+  chatroomId: number | null;
+  messages: KickLiveChatMessageServer[];
+  pinnedMessage?: { authorName: string; text: string } | null;
+}> {
+  let channelId = typeof channelIdHint === 'number' && channelIdHint > 0 ? channelIdHint : null;
+  let chatroomId: number | null = null;
+
+  if (!channelId) {
+    const chRes = await fetchKickChannelReal(slug).catch(() => null);
+    channelId = chRes?.channel?.kickChannelId ?? null;
+    chatroomId = chRes?.channel?.chatroomId ?? null;
+  }
+
+  if (!channelId) {
+    return { ok: false, channelId: null, chatroomId, messages: [] };
+  }
+
+  let payload = await fetchJsonWithTimeout(
+    `https://web.kick.com/api/v1/chat/${channelId}/history`,
+    KICK_WEB_HEADERS,
+    `chat_hist:${channelId}`,
+    2500,
+    2500
+  ).then((r) => (r.status === 200 ? r.data : null));
+
+  if (!payload) {
+    payload = await fetchKickAnyThroughProxyOrDirect(
+      `https://kick.com/api/v2/channels/${channelId}/messages`,
+      `chat_v2:${channelId}`,
+      2500
+    );
+  }
+
+  const dataObj =
+    payload && typeof payload === 'object' && (payload as { data?: unknown }).data
+      ? ((payload as { data: Record<string, unknown> }).data)
+      : {};
+  const rawMsgs = Array.isArray(dataObj.messages)
+    ? (dataObj.messages as Array<Record<string, unknown>>)
+    : [];
+
+  const messages: KickLiveChatMessageServer[] = rawMsgs
+    .map((m) => {
+      const sender = (m.sender && typeof m.sender === 'object' ? m.sender : {}) as Record<
+        string,
+        unknown
+      >;
+      const identity = (sender.identity && typeof sender.identity === 'object'
+        ? sender.identity
+        : {}) as Record<string, unknown>;
+      const badges = Array.isArray(identity.badges)
+        ? (identity.badges as Array<Record<string, unknown>>)
+        : [];
+      const topBadge = badges.find((b) => typeof b?.text === 'string' && b.text) || badges[0];
+      const badgeLabel =
+        typeof topBadge?.text === 'string' && topBadge.text.trim()
+          ? topBadge.text.trim()
+          : typeof topBadge?.type === 'string' && topBadge.type !== 'subscriber'
+            ? topBadge.type
+            : undefined;
+      const content = typeof m.content === 'string' ? m.content.trim() : '';
+      return {
+        id: String(m.id || ''),
+        authorName: typeof sender.username === 'string' && sender.username ? sender.username : 'KickUser',
+        authorColor:
+          typeof identity.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(identity.color)
+            ? identity.color
+            : undefined,
+        badgeLabel,
+        text: content.slice(0, 400),
+        createdAt: typeof m.created_at === 'string' ? m.created_at : new Date().toISOString(),
+      };
+    })
+    .filter((m) => Boolean(m.id && m.text))
+    .reverse();
+
+  let pinnedMessage: { authorName: string; text: string } | null = null;
+  const pinnedRaw =
+    dataObj.pinned_message && typeof dataObj.pinned_message === 'object'
+      ? (dataObj.pinned_message as Record<string, unknown>)
+      : null;
+  if (pinnedRaw && pinnedRaw.message && typeof pinnedRaw.message === 'object') {
+    const pm = pinnedRaw.message as Record<string, unknown>;
+    const pSender = (pm.sender && typeof pm.sender === 'object' ? pm.sender : {}) as Record<
+      string,
+      unknown
+    >;
+    const pText = typeof pm.content === 'string' ? pm.content.trim() : '';
+    if (pText) {
+      pinnedMessage = {
+        authorName: typeof pSender.username === 'string' ? pSender.username : 'Kick',
+        text: pText.slice(0, 300),
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    channelId,
+    chatroomId,
+    messages,
+    pinnedMessage,
   };
 }

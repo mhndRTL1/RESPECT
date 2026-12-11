@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
+  CheckIcon,
   ClockIcon,
   HeartIcon,
   PlayIcon,
@@ -15,6 +16,7 @@ import {
   ShareIcon,
   SparkIcon,
   StatsIcon,
+  UserIcon,
 } from './icons/CustomIcons';
 
 interface StatsViewProps {
@@ -28,11 +30,13 @@ interface StatsViewProps {
   onCaptureSnapshot: () => Promise<void>;
   onWatch: (channel: KickStreamItem) => void;
   onWatchSlug?: (slug: string) => void;
+  onOpenProfile?: (channel: KickStreamItem) => void;
 }
 
 type SnapshotRange = 'recent' | 'day' | 'all';
-type StatsTab = 'live' | 'personal';
-type LeaderboardSort = 'viewers' | 'trending';
+type StatsTab = 'overview' | 'compare' | 'directory' | 'personal';
+type DirectoryStatusFilter = 'all' | 'live' | 'offline' | 'ar';
+type DirectorySortKey = 'viewers' | 'followers' | 'delta';
 
 const CHART_PALETTE = ['#A855F7', '#38BDF8', '#F59E0B', '#10B981', '#EC4899'];
 
@@ -67,6 +71,24 @@ function buildSmoothBezierPath(points: { x: number; y: number }[]): string {
   return d;
 }
 
+function formatShortSeen(iso: string | null | undefined, hint: string | undefined, lang: Language): string {
+  if (iso) {
+    const ts = new Date(iso).getTime();
+    if (!Number.isNaN(ts)) {
+      const diffHr = Math.floor((Date.now() - ts) / 3_600_000);
+      if (diffHr < 1) return lang === 'ar' ? 'منذ أقل من ساعة' : '< 1h ago';
+      if (diffHr < 24) return lang === 'ar' ? `منذ ${diffHr} س` : `${diffHr}h ago`;
+      const days = Math.floor(diffHr / 24);
+      if (days < 30) return lang === 'ar' ? `منذ ${days} ي` : `${days}d ago`;
+      return new Date(ts).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US', {
+        month: 'short',
+        day: 'numeric',
+      });
+    }
+  }
+  return hint || (lang === 'ar' ? 'غير متاح' : 'N/A');
+}
+
 export const StatsView: React.FC<StatsViewProps> = ({
   streams,
   snapshots,
@@ -78,25 +100,71 @@ export const StatsView: React.FC<StatsViewProps> = ({
   onCaptureSnapshot,
   onWatch,
   onWatchSlug,
+  onOpenProfile,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
 
-  const [activeTab, setActiveTab] = useState<StatsTab>('live');
+  const [activeTab, setActiveTab] = useState<StatsTab>('overview');
   const [snapshotRange, setSnapshotRange] = useState<SnapshotRange>('day');
   const [chartType, setChartType] = useState<'line' | 'bar'>('line');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [hoveredCat, setHoveredCat] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
-  const [boardFilter, setBoardFilter] = useState<'all' | 'ar'>('all');
-  const [boardSort, setBoardSort] = useState<LeaderboardSort>('viewers');
-  const [boardSearch, setBoardSearch] = useState('');
+
+  // فلاتر وفرز الدليل الكامل
+  const [dirStatusFilter, setDirStatusFilter] = useState<DirectoryStatusFilter>('all');
+  const [dirSortKey, setDirSortKey] = useState<DirectorySortKey>('viewers');
+  const [dirSearch, setDirSearch] = useState('');
+
+  // استوديو المقارنة (حتى 3 صناع محتوى)
+  const sortedByImpact = useMemo(
+    () =>
+      [...streams].sort((a, b) => {
+        if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+        if (b.viewersCount !== a.viewersCount) return b.viewersCount - a.viewersCount;
+        return (b.followersCount || 0) - (a.followersCount || 0);
+      }),
+    [streams]
+  );
+
+  const [compareSlugA, setCompareSlugA] = useState<string>('');
+  const [compareSlugB, setCompareSlugB] = useState<string>('');
+  const [compareSlugC, setCompareSlugC] = useState<string>('');
+
+  const resolvedCompareSlugs = useMemo(() => {
+    const fallbackA = sortedByImpact[0]?.slug || '';
+    const fallbackB = sortedByImpact[1]?.slug || '';
+    const slugA = streams.some((s) => s.slug === compareSlugA) ? compareSlugA : fallbackA;
+    const slugB =
+      streams.some((s) => s.slug === compareSlugB) && compareSlugB !== slugA
+        ? compareSlugB
+        : sortedByImpact.find((s) => s.slug !== slugA)?.slug || fallbackB;
+    const slugC =
+      compareSlugC && streams.some((s) => s.slug === compareSlugC) && compareSlugC !== slugA && compareSlugC !== slugB
+        ? compareSlugC
+        : '';
+    return [slugA, slugB, slugC].filter(Boolean);
+  }, [streams, sortedByImpact, compareSlugA, compareSlugB, compareSlugC]);
+
+  const compareChannels = useMemo(
+    () =>
+      resolvedCompareSlugs
+        .map((slug) => streams.find((s) => s.slug === slug))
+        .filter((s): s is KickStreamItem => Boolean(s)),
+    [resolvedCompareSlugs, streams]
+  );
 
   const liveStreams = useMemo(() => streams.filter((s) => s.isLive), [streams]);
 
   const totalViewers = useMemo(
     () => liveStreams.reduce((acc, s) => acc + s.viewersCount, 0),
     [liveStreams]
+  );
+
+  const totalFollowersTracked = useMemo(
+    () => streams.reduce((acc, s) => acc + (s.followersCount || 0), 0),
+    [streams]
   );
 
   const avgViewers = useMemo(
@@ -115,7 +183,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   );
 
   const topChannelsBarData = useMemo(() => {
-    const sorted = [...liveStreams].sort((a, b) => b.viewersCount - a.viewersCount).slice(0, 8);
+    const sorted = [...liveStreams].sort((a, b) => b.viewersCount - a.viewersCount).slice(0, 10);
     const maxV = Math.max(1, sorted[0]?.viewersCount || 1);
     return sorted.map((ch, idx) => ({
       ...ch,
@@ -174,13 +242,18 @@ export const StatsView: React.FC<StatsViewProps> = ({
       .slice(0, 5);
   }, [liveStreams]);
 
-  const filteredLeaderboard = useMemo(() => {
-    let list = [...liveStreams];
-    if (boardFilter === 'ar') {
+  const filteredDirectory = useMemo(() => {
+    let list = [...streams];
+    if (dirStatusFilter === 'live') {
+      list = list.filter((s) => s.isLive);
+    } else if (dirStatusFilter === 'offline') {
+      list = list.filter((s) => !s.isLive);
+    } else if (dirStatusFilter === 'ar') {
       list = list.filter((s) => s.language.toLowerCase() === 'ar');
     }
-    if (boardSearch.trim()) {
-      const q = boardSearch.trim().toLowerCase();
+
+    if (dirSearch.trim()) {
+      const q = dirSearch.trim().toLowerCase();
       list = list.filter(
         (s) =>
           s.displayName.toLowerCase().includes(q) ||
@@ -189,16 +262,21 @@ export const StatsView: React.FC<StatsViewProps> = ({
           s.category.toLowerCase().includes(q)
       );
     }
-    if (boardSort === 'trending') {
-      list.sort((a, b) => {
+
+    list.sort((a, b) => {
+      if (dirSortKey === 'followers') {
+        const diff = (b.followersCount || 0) - (a.followersCount || 0);
+        if (diff !== 0) return diff;
+      } else if (dirSortKey === 'delta') {
         if (b.viewerDelta1h !== a.viewerDelta1h) return b.viewerDelta1h - a.viewerDelta1h;
-        return b.viewersCount - a.viewersCount;
-      });
-    } else {
-      list.sort((a, b) => b.viewersCount - a.viewersCount);
-    }
+      }
+      if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+      if (b.viewersCount !== a.viewersCount) return b.viewersCount - a.viewersCount;
+      return (b.followersCount || 0) - (a.followersCount || 0);
+    });
+
     return list;
-  }, [liveStreams, boardFilter, boardSearch, boardSort]);
+  }, [streams, dirStatusFilter, dirSearch, dirSortKey]);
 
   const personalStats = useMemo(() => {
     const liveSlugs = new Set(liveStreams.map((s) => s.slug));
@@ -241,7 +319,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
         .sort((a, b) => b[1] - a[1])
         .slice(0, 5),
     };
-  }, [streams, favorites, history, watchMinutes]);
+  }, [liveStreams, favorites, history, watchMinutes]);
 
   const hasHistoricalSeries = snapshots.length >= 2;
 
@@ -268,7 +346,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
     return { peak, avg, latest };
   }, [snapshotSeries]);
 
-  // حساب إحداثيات المنحنى التاريخي مع مقياس Y واضح بدءاً من الصفر أو أقل قيمة مضبوطة
   const maxSeriesVal = Math.max(...snapshotSeries.map((p) => p.value), 10);
   const yCeiling = Math.ceil(maxSeriesVal * 1.15);
   const yTicks = [
@@ -300,7 +377,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
       ? `${smoothLinePath} L ${coords[coords.length - 1].x} ${padTop + plotH} L ${coords[0].x} ${padTop + plotH} Z`
       : '';
 
-  // توزيع الفئات في مخطط الدونات
   const categoryDonutTotal = Math.max(
     1,
     categoryBreakdown.reduce((acc, c) => acc + c.viewers, 0)
@@ -330,13 +406,13 @@ export const StatsView: React.FC<StatsViewProps> = ({
     if (!ctx) return;
 
     const grad = ctx.createLinearGradient(0, 0, 1200, 680);
-    grad.addColorStop(0, '#1B093B');
-    grad.addColorStop(0.55, '#35166E');
-    grad.addColorStop(1, '#1E0A42');
+    grad.addColorStop(0, '#13072B');
+    grad.addColorStop(0.55, '#2E1065');
+    grad.addColorStop(1, '#120628');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 1200, 680);
 
-    ctx.strokeStyle = 'rgba(192, 132, 252, 0.4)';
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.45)';
     ctx.lineWidth = 2;
     ctx.strokeRect(36, 36, 1128, 608);
 
@@ -347,7 +423,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
     ctx.fillStyle = '#E9D5FF';
     ctx.font = '600 20px Cairo, sans-serif';
     ctx.fillText(
-      `Viewers: ${totalViewers.toLocaleString()}   |   Channels: ${liveStreams.length}   |   Top: ${topChannel?.displayName || '-'}`,
+      `Viewers: ${totalViewers.toLocaleString()}   |   Live: ${liveStreams.length}   |   Top: ${topChannel?.displayName || '-'}`,
       72,
       142
     );
@@ -384,7 +460,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
           await navigator.share({ title: 'RESPECT FANS Analytics', files: [file] });
           return;
         } catch {
-          // التنزيل المباشر
+          // fallback download
         }
       }
       const url = URL.createObjectURL(blob);
@@ -397,15 +473,17 @@ export const StatsView: React.FC<StatsViewProps> = ({
   };
 
   const handleExportCsv = () => {
-    const header = 'Rank,Slug,DisplayName,Category,Language,Viewers,Delta1h';
-    const rows = filteredLeaderboard.map((ch, idx) =>
+    const header = 'Rank,Slug,DisplayName,Status,Category,Language,Viewers,Followers,Delta1h';
+    const rows = filteredDirectory.map((ch, idx) =>
       [
         idx + 1,
         ch.slug,
         `"${ch.displayName.replace(/"/g, '""')}"`,
+        ch.isLive ? 'LIVE' : 'OFFLINE',
         `"${ch.category.replace(/"/g, '""')}"`,
         ch.language,
         ch.viewersCount,
+        ch.followersCount || 0,
         ch.viewerDelta1h,
       ].join(',')
     );
@@ -419,9 +497,14 @@ export const StatsView: React.FC<StatsViewProps> = ({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  // أقصى القيم لأشرطة المقارنة النسبية
+  const maxCompareViewers = Math.max(1, ...compareChannels.map((c) => c.viewersCount));
+  const maxCompareFollowers = Math.max(1, ...compareChannels.map((c) => c.followersCount || 0));
+  const maxCompareDelta = Math.max(1, ...compareChannels.map((c) => Math.max(0, c.viewerDelta1h)));
+
   return (
     <div className="space-y-6 rf-enter">
-      {/* الترويسة والتحكم */}
+      {/* ترويسة مركز التحليلات */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
@@ -430,62 +513,41 @@ export const StatsView: React.FC<StatsViewProps> = ({
           </div>
           <p className="text-xs sm:text-sm text-purple-900/70 dark:text-purple-200/75">
             {isAr
-              ? 'قراءة حية ومباشرة لحركة المشاهدات والقنوات والفئات المتصدرة على Kick.com مع إحصائياتك الشخصية.'
-              : 'Crystal-clear real-time breakdown of Kick.com viewers, channels, categories, and your personal watch insights.'}
+              ? 'إحصائيات حقيقية لحظية ومقارنات مباشرة بين صناع المحتوى من بيانات Kick.com المباشرة.'
+              : 'Real-time audience analytics, head-to-head streamer comparisons, and full roster directory from Kick.com.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-2xl rf-surface-soft">
+          {canCaptureSnapshot && activeTab === 'overview' && (
             <button
-              onClick={() => setActiveTab('live')}
-              className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'live'
-                  ? 'rf-btn-primary'
-                  : 'text-purple-900/75 dark:text-purple-100/80 hover:bg-purple-500/15'
-              }`}
-            >
-              {isAr ? 'تحليلات البث الحي' : 'Live Kick Analytics'}
-            </button>
-            <button
-              onClick={() => setActiveTab('personal')}
-              className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'personal'
-                  ? 'rf-btn-primary'
-                  : 'text-purple-900/75 dark:text-purple-100/80 hover:bg-purple-500/15'
-              }`}
-            >
-              {isAr ? 'إحصائياتي الشخصية' : 'My Watch Insights'}
-            </button>
-          </div>
-
-          {canCaptureSnapshot && activeTab === 'live' && (
-            <button
+              type="button"
               onClick={async () => {
                 setCapturing(true);
                 await onCaptureSnapshot();
                 setCapturing(false);
               }}
               disabled={capturing || liveStreams.length === 0}
-              className="min-h-[40px] px-4 py-2 rounded-xl border border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-bold disabled:opacity-50 transition-colors"
+              className="min-h-[40px] px-4 py-2 rounded-xl border border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-bold disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
             >
               {capturing ? '...' : t.captureSnapshot}
             </button>
           )}
 
-          {activeTab === 'live' && filteredLeaderboard.length > 0 && (
+          {filteredDirectory.length > 0 && (activeTab === 'overview' || activeTab === 'directory') && (
             <button
               type="button"
               onClick={handleExportCsv}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl rf-surface-soft hover:border-purple-400/50 text-xs font-bold"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl rf-surface-soft hover:border-purple-400/50 text-xs font-bold whitespace-nowrap shrink-0"
             >
               CSV
             </button>
           )}
 
           <button
+            type="button"
             onClick={handleShareAsImage}
-            className="min-h-[40px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-2"
+            className="min-h-[40px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             <ShareIcon className="w-4 h-4" />
             <span>{t.shareStatsImage}</span>
@@ -493,9 +555,34 @@ export const StatsView: React.FC<StatsViewProps> = ({
         </div>
       </div>
 
-      {activeTab === 'live' ? (
+      {/* شريط التبويبات الـ 4 الاحترافي */}
+      <div className="flex items-center gap-1 p-1 rounded-2xl rf-surface-soft overflow-x-auto rf-scroll-clean">
+        {(
+          [
+            ['overview', isAr ? 'النظرة الحية' : 'Live Overview'],
+            ['compare', isAr ? 'مقارنة الستريمرز' : 'Compare Streamers'],
+            ['directory', isAr ? `الدليل الكامل (${streams.length})` : `Full Directory (${streams.length})`],
+            ['personal', isAr ? 'إحصائياتي' : 'My Insights'],
+          ] as [StatsTab, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setActiveTab(id)}
+            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+              activeTab === id
+                ? 'rf-btn-primary'
+                : 'text-purple-900/75 dark:text-purple-100/80 hover:bg-purple-500/15'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* التبويب 1: النظرة الحية */}
+      {activeTab === 'overview' && (
         <>
-          {/* 4 مؤشرات أداء واضحة بمعلومة واحدة دقيقة لكل بطاقة */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
               <div className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
@@ -504,10 +591,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
               <div className="font-tabular text-3xl font-extrabold text-[#6D28D9] dark:text-white">
                 {totalViewers.toLocaleString()}
               </div>
-              <div className="text-xs text-purple-900/65 dark:text-purple-200/70">
+              <div className="text-xs text-purple-900/65 dark:text-purple-200/70 font-tabular">
                 {isAr
-                  ? `متوسط ${avgViewers.toLocaleString()} مشاهد في كل قناة`
-                  : `Average ${avgViewers.toLocaleString()} viewers per stream`}
+                  ? `متوسط ${avgViewers.toLocaleString()} مشاهد لكل بث`
+                  : `Avg ${avgViewers.toLocaleString()} viewers per stream`}
               </div>
             </div>
 
@@ -515,51 +602,66 @@ export const StatsView: React.FC<StatsViewProps> = ({
               <div className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
                 {t.activeStreamersKpi}
               </div>
-              <div className="font-tabular text-3xl font-extrabold">{liveStreams.length}</div>
+              <div className="font-tabular text-3xl font-extrabold">
+                {liveStreams.length}
+                <span className="text-sm font-bold opacity-50 ms-1.5">/ {streams.length}</span>
+              </div>
               <div className="text-xs text-purple-900/65 dark:text-purple-200/70">
                 {isAr
-                  ? `${arabicCount} بث عربي · ${Math.max(0, liveStreams.length - arabicCount)} بث عالمي`
+                  ? `${arabicCount} بث عربي · ${Math.max(0, liveStreams.length - arabicCount)} عالمي`
                   : `${arabicCount} Arabic · ${Math.max(0, liveStreams.length - arabicCount)} Global`}
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => topChannel && onWatch(topChannel)}
-              disabled={!topChannel}
-              className="text-start rounded-3xl rf-surface rf-glass p-5 space-y-2 hover:border-purple-400/60 transition-all disabled:cursor-default group"
-            >
-              <div className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
-                {t.topChannelKpi}
+            <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
+                  {t.topChannelKpi}
+                </span>
+                {topChannel && onOpenProfile && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProfile(topChannel)}
+                    className="text-[11px] font-bold text-purple-600 dark:text-purple-300 hover:underline"
+                  >
+                    {isAr ? 'الملف' : 'Profile'}
+                  </button>
+                )}
               </div>
-              <div className="font-display-rf text-2xl font-extrabold truncate text-[#6D28D9] dark:text-[#E9D5FF] group-hover:underline">
+              <button
+                type="button"
+                onClick={() => topChannel && onWatch(topChannel)}
+                disabled={!topChannel}
+                className="block w-full text-start font-display-rf text-2xl font-extrabold truncate text-[#6D28D9] dark:text-[#E9D5FF] hover:underline disabled:no-underline"
+              >
                 {topChannel?.displayName || '—'}
-              </div>
+              </button>
               <div className="text-xs text-purple-900/65 dark:text-purple-200/70 font-tabular">
                 {topChannel
                   ? `${topChannel.viewersCount.toLocaleString()} ${t.viewers} (${totalViewers > 0 ? Math.round((topChannel.viewersCount / totalViewers) * 100) : 0}%)`
                   : '—'}
               </div>
-            </button>
+            </div>
 
             <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
               <div className="text-xs font-bold text-purple-800/75 dark:text-purple-200/80">
-                {isAr ? 'الفئة الأكثر جذباً الآن' : 'Hottest Category Now'}
+                {isAr ? 'إجمالي قاعدة المتابعين' : 'Combined Audience Reach'}
               </div>
-              <div className="font-display-rf text-2xl font-extrabold truncate text-amber-600 dark:text-amber-300">
-                {topCategory?.label || '—'}
+              <div className="font-tabular text-3xl font-extrabold text-amber-600 dark:text-amber-300">
+                {formatCompactNum(totalFollowersTracked)}
               </div>
-              <div className="text-xs text-purple-900/65 dark:text-purple-200/70 font-tabular">
+              <div className="text-xs text-purple-900/65 dark:text-purple-200/70 truncate">
                 {topCategory
                   ? isAr
-                    ? `${topCategory.viewers.toLocaleString()} مشاهد (${topCategoryShare}% من الإجمالي)`
-                    : `${topCategory.viewers.toLocaleString()} viewers (${topCategoryShare}% share)`
-                  : '—'}
+                    ? `الأبرز: ${topCategory.label} (${topCategoryShare}%)`
+                    : `Top: ${topCategory.label} (${topCategoryShare}%)`
+                  : isAr
+                    ? 'متابعين مرصودين في Kick'
+                    : 'Tracked Kick followers'}
               </div>
             </div>
           </div>
 
-          {/* الرسم البياني الأساسي + توزيع الفئات */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             <section className="lg:col-span-8 rounded-3xl rf-surface rf-glass p-5 md:p-6 space-y-5">
               {hasHistoricalSeries ? (
@@ -587,6 +689,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                         ).map(([key, label]) => (
                           <button
                             key={key}
+                            type="button"
                             onClick={() => setSnapshotRange(key)}
                             className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
                               snapshotRange === key ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
@@ -599,6 +702,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
                       <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft">
                         <button
+                          type="button"
                           onClick={() => setChartType('line')}
                           className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold ${
                             chartType === 'line' ? 'rf-btn-primary' : ''
@@ -607,6 +711,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                           {isAr ? 'منحنى' : 'Curve'}
                         </button>
                         <button
+                          type="button"
                           onClick={() => setChartType('bar')}
                           className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold ${
                             chartType === 'bar' ? 'rf-btn-primary' : ''
@@ -618,7 +723,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     </div>
                   </div>
 
-                  {/* ملخص رقمي دائم الوضوح أعلى الرسم */}
                   <div className="grid grid-cols-3 gap-3 text-xs">
                     <div className="rounded-2xl rf-surface-soft px-3.5 py-2.5">
                       <div className="text-purple-900/65 dark:text-purple-200/70">
@@ -646,7 +750,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     </div>
                   </div>
 
-                  {/* رسم SVG مع محاور رقمية واضحة على المحور الرأسي */}
                   <div className="relative w-full overflow-x-auto">
                     <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full min-w-[500px] h-64 overflow-visible">
                       <defs>
@@ -771,46 +874,48 @@ export const StatsView: React.FC<StatsViewProps> = ({
                   </div>
                 </>
               ) : (
-                /* مقارنة حية فورية لأعلى 8 قنوات عند عدم توفر لقطتين تاريخيتين بعد — واضحة 100% دون أي أرقام تخمينية */
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h2 className="font-display-rf text-lg sm:text-xl font-extrabold">
-                        {isAr ? 'مقارنة أعلى 8 قنوات مشاهدة الآن' : 'Top 8 Live Channels by Viewers'}
+                        {isAr ? 'توزيع المشاهدين على أعلى القنوات الحية الآن' : 'Top Live Channels Audience Distribution'}
                       </h2>
                       <p className="text-xs text-purple-900/65 dark:text-purple-200/75 mt-0.5">
                         {isAr
-                          ? 'أرقام حقيقية فورية توضح حجم جمهور كل قناة ونسبتها من إجمالي المشاهدات الحية.'
-                          : 'Real-time comparison showing exact live audience and viewer share for the top 8 streams.'}
+                          ? 'أرقام حية مباشرة توضح حجم جمهور كل قناة ونسبتها من إجمالي البثوث.'
+                          : 'Real-time audience share breakdown across the highest-viewed active Kick streams.'}
                       </p>
                     </div>
                   </div>
 
                   {topChannelsBarData.length === 0 ? (
                     <p className="text-xs text-purple-900/65 dark:text-purple-200/70 py-10 text-center">
-                      {isAr ? 'جاري تحميل بيانات القنوات الحية...' : 'Loading live channel metrics...'}
+                      {isAr ? 'لا توجد قنوات حية مرصودة حالياً.' : 'No active live channels right now.'}
                     </p>
                   ) : (
-                    <div className="space-y-3">
-                      {topChannelsBarData.map((ch) => (
-                        <button
+                    <div className="space-y-2.5">
+                      {topChannelsBarData.slice(0, 8).map((ch) => (
+                        <div
                           key={ch.slug}
-                          type="button"
-                          onClick={() => onWatch(ch)}
-                          className="w-full text-start rounded-2xl rf-surface-soft p-3 hover:border-purple-400/50 transition-all group space-y-1.5"
+                          className="rounded-2xl rf-surface-soft p-3 hover:border-purple-400/50 transition-all space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <div className="flex items-center gap-2.5 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => onWatch(ch)}
+                              className="flex items-center gap-2 min-w-0 text-start hover:underline"
+                            >
                               <span className="font-tabular font-extrabold text-[#7C3AED] dark:text-[#C084FC] w-6 shrink-0">
                                 0{ch.rank}
                               </span>
-                              <span className="font-bold text-sm truncate group-hover:text-[#7C3AED] dark:group-hover:text-[#E9D5FF]">
-                                {ch.displayName}
-                              </span>
+                              <span className="font-bold text-sm truncate">{ch.displayName}</span>
+                              {ch.verified && (
+                                <CheckIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              )}
                               <span className="text-[11px] text-purple-900/60 dark:text-purple-200/65 truncate hidden sm:inline">
                                 · {isAr ? ch.categoryAr : ch.category}
                               </span>
-                            </div>
+                            </button>
                             <div className="font-tabular font-bold shrink-0 flex items-center gap-2">
                               <span>{ch.viewersCount.toLocaleString()}</span>
                               <span className="text-[11px] text-amber-600 dark:text-amber-300">
@@ -818,24 +923,24 @@ export const StatsView: React.FC<StatsViewProps> = ({
                               </span>
                             </div>
                           </div>
-                          <div className="h-2.5 rounded-full bg-purple-950/15 dark:bg-purple-950/60 overflow-hidden">
+                          <div className="h-2 rounded-full bg-purple-950/15 dark:bg-purple-950/60 overflow-hidden">
                             <div
                               className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] via-[#A855F7] to-[#F59E0B] transition-all duration-300"
                               style={{ width: `${ch.barPct}%` }}
                             />
                           </div>
-                        </button>
+                        </div>
                       ))}
                     </div>
                   )}
 
-                  <div className="rounded-2xl border border-purple-400/25 bg-purple-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <span className="text-purple-900/80 dark:text-purple-100/85">
-                      {isAr
-                        ? `ملاحظة: لتفعيل منحنى التاريخ الزمني، يجب حفظ لقطتين على الأقل (المتوفر حالياً: ${snapshots.length}).`
-                        : `Note: Save at least 2 hourly snapshots to unlock the historical timeline chart (currently ${snapshots.length}).`}
-                    </span>
-                    {canCaptureSnapshot && (
+                  {canCaptureSnapshot && (
+                    <div className="rounded-2xl border border-purple-400/25 bg-purple-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <span className="text-purple-900/80 dark:text-purple-100/85">
+                        {isAr
+                          ? `احفظ لقطتين على الأقل لتفعيل المنحنى الزمني التاريخي (المتوفر: ${snapshots.length}).`
+                          : `Save at least 2 hourly snapshots to unlock historical trend charts (saved: ${snapshots.length}).`}
+                      </span>
                       <button
                         type="button"
                         onClick={async () => {
@@ -848,12 +953,11 @@ export const StatsView: React.FC<StatsViewProps> = ({
                       >
                         {capturing ? '...' : t.captureSnapshot}
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* توزيع اللغات الحية واضح ومباشر */}
               {languageBreakdown.length > 0 && (
                 <div className="pt-4 border-t border-purple-300/20 space-y-3">
                   <div className="flex items-center justify-between text-xs font-bold">
@@ -904,7 +1008,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
               )}
             </section>
 
-            {/* توزيع الفئات الحية بنسب وأرقام ظاهرة بوضوح */}
+            {/* توزيع الفئات الحية */}
             <section className="lg:col-span-4 rounded-3xl rf-surface rf-glass p-5 md:p-6 space-y-4">
               <div>
                 <h2 className="font-display-rf text-lg font-extrabold">
@@ -1008,43 +1112,65 @@ export const StatsView: React.FC<StatsViewProps> = ({
             </section>
           </div>
 
-          {/* القنوات الأعلى نشاطاً + الجدول التفصيلي القابل للبحث والفرز */}
+          {/* القنوات الأعلى نشاطاً + معاينة المتصدرين */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <section className="lg:col-span-5 rounded-3xl rf-surface rf-glass p-5 space-y-4">
               <div>
                 <h2 className="font-display-rf text-lg font-extrabold">{t.trendingHour}</h2>
                 <p className="text-xs text-purple-900/65 dark:text-purple-200/75">
                   {isAr
-                    ? 'أبرز القنوات نشاطاً ونمواً في المشاهدات — اضغط لفتح البث مباشرة'
-                    : 'Fastest-rising and most active streams right now — click to watch'}
+                    ? 'أبرز القنوات نشاطاً ونمواً في المشاهدات — افتح البث أو ملف القناة مباشرة'
+                    : 'Fastest-rising live streams right now — watch or inspect profile'}
                 </p>
               </div>
               <div className="space-y-2.5">
-                {trendingChannels.map((ch, idx) => (
-                  <button
-                    key={ch.slug}
-                    type="button"
-                    onClick={() => onWatch(ch)}
-                    className="w-full flex items-center justify-between p-3 rounded-2xl rf-surface-soft hover:border-purple-400/50 transition-all text-start"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="font-tabular text-sm font-extrabold text-[#7C3AED] dark:text-[#C084FC]">
-                        0{idx + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold truncate">{ch.displayName}</div>
-                        <div className="text-xs text-purple-900/65 dark:text-purple-200/70 truncate">
-                          {isAr ? ch.categoryAr : ch.category}
+                {trendingChannels.length === 0 ? (
+                  <p className="text-xs opacity-70 py-6 text-center">
+                    {isAr ? 'لا توجد قنوات حية حالياً.' : 'No live trending streams right now.'}
+                  </p>
+                ) : (
+                  trendingChannels.map((ch, idx) => (
+                    <div
+                      key={ch.slug}
+                      className="flex items-center justify-between gap-2 p-3 rounded-2xl rf-surface-soft hover:border-purple-400/50 transition-all"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onWatch(ch)}
+                        className="flex items-center gap-3 min-w-0 text-start flex-1"
+                      >
+                        <span className="font-tabular text-sm font-extrabold text-[#7C3AED] dark:text-[#C084FC]">
+                          0{idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold truncate flex items-center gap-1.5">
+                            <span className="truncate">{ch.displayName}</span>
+                            {ch.verified && <CheckIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                          </div>
+                          <div className="text-xs text-purple-900/65 dark:text-purple-200/70 truncate">
+                            {isAr ? ch.categoryAr : ch.category} ·{' '}
+                            <span className="font-tabular font-bold text-emerald-600 dark:text-emerald-300">
+                              {ch.viewerDelta1h > 0
+                                ? `+${ch.viewerDelta1h.toLocaleString()} / 1h`
+                                : `${ch.viewersCount.toLocaleString()} ${t.viewers}`}
+                            </span>
+                          </div>
                         </div>
-                      </div>
+                      </button>
+
+                      {onOpenProfile && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile(ch)}
+                          aria-label={isAr ? 'ملف القناة' : 'Profile'}
+                          className="p-2 rounded-xl rf-surface-soft hover:border-purple-400/50 transition-colors shrink-0"
+                        >
+                          <UserIcon className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
-                    <span className="font-tabular text-xs font-bold text-emerald-600 dark:text-emerald-300 shrink-0">
-                      {ch.viewerDelta1h > 0
-                        ? `+${ch.viewerDelta1h.toLocaleString()} / 1h`
-                        : `${ch.viewersCount.toLocaleString()} ${t.viewers}`}
-                    </span>
-                  </button>
-                ))}
+                  ))
+                )}
               </div>
             </section>
 
@@ -1054,38 +1180,17 @@ export const StatsView: React.FC<StatsViewProps> = ({
                   <h2 className="font-display-rf text-lg font-extrabold">{t.topChannelsTable}</h2>
                   <p className="text-xs text-purple-900/65 dark:text-purple-200/75">
                     {isAr
-                      ? `عرض ${Math.min(15, filteredLeaderboard.length)} من أصل ${filteredLeaderboard.length} قناة`
-                      : `Showing ${Math.min(15, filteredLeaderboard.length)} of ${filteredLeaderboard.length} channels`}
+                      ? `أعلى ${Math.min(8, topChannelsBarData.length)} قنوات بث مباشر الآن`
+                      : `Top ${Math.min(8, topChannelsBarData.length)} live streams right now`}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center rounded-xl rf-surface-soft px-2.5">
-                    <SearchIcon className="w-3.5 h-3.5 text-purple-500" />
-                    <input
-                      type="text"
-                      value={boardSearch}
-                      onChange={(e) => setBoardSearch(e.target.value)}
-                      placeholder={isAr ? 'ابحث باسم القناة...' : 'Filter channels...'}
-                      className="w-28 sm:w-36 py-1.5 px-2 bg-transparent text-xs focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    onClick={() => setBoardFilter((f) => (f === 'all' ? 'ar' : 'all'))}
-                    className={`min-h-[34px] px-3 rounded-xl text-xs font-bold transition-colors ${
-                      boardFilter === 'ar'
-                        ? 'rf-btn-primary'
-                        : 'rf-surface-soft hover:bg-purple-500/15'
-                    }`}
-                  >
-                    {boardFilter === 'ar' ? (isAr ? 'عربي فقط' : 'Arabic Only') : (isAr ? 'كل اللغات' : 'All')}
-                  </button>
-                  <button
-                    onClick={() => setBoardSort((s) => (s === 'viewers' ? 'trending' : 'viewers'))}
-                    className="min-h-[34px] px-3 rounded-xl rf-surface-soft text-xs font-bold hover:bg-purple-500/15 transition-colors"
-                  >
-                    {boardSort === 'viewers' ? t.sortViewers : (isAr ? 'الترند' : 'Trending')}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('directory')}
+                  className="text-xs font-bold text-purple-700 dark:text-purple-300 hover:underline"
+                >
+                  {isAr ? 'عرض الجدول الكامل ↗' : 'View Full Directory ↗'}
+                </button>
               </div>
 
               <table className="w-full text-sm">
@@ -1093,54 +1198,407 @@ export const StatsView: React.FC<StatsViewProps> = ({
                   <tr className="border-b border-purple-300/20 text-xs text-purple-900/65 dark:text-purple-200/75">
                     <th className="py-2.5 text-start">#</th>
                     <th className="py-2.5 text-start">{isAr ? 'القناة' : 'Channel'}</th>
-                    <th className="py-2.5 text-start">{isAr ? 'الفئة' : 'Category'}</th>
                     <th className="py-2.5 text-end">{t.viewers}</th>
                     <th className="py-2.5 text-end">{isAr ? 'الحصة' : 'Share'}</th>
                     <th className="py-2.5 text-end" />
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredLeaderboard.slice(0, 15).map((ch, i) => {
-                    const share =
-                      totalViewers > 0 ? ((ch.viewersCount / totalViewers) * 100).toFixed(1) : '0.0';
-                    return (
-                      <tr
-                        key={ch.slug}
-                        className="border-b border-purple-300/10 hover:bg-purple-500/10 transition-colors"
-                      >
-                        <td className="py-3 font-tabular text-xs font-bold opacity-75">{i + 1}</td>
-                        <td className="py-3 font-bold">
-                          {ch.displayName}
-                          <span className="ms-2 text-[10px] uppercase opacity-60">{ch.language}</span>
-                        </td>
-                        <td className="py-3 text-xs text-purple-900/70 dark:text-purple-200/75">
-                          {isAr ? ch.categoryAr : ch.category}
-                        </td>
-                        <td className="py-3 text-end font-tabular font-bold">
-                          {ch.viewersCount.toLocaleString()}
-                        </td>
-                        <td className="py-3 text-end font-tabular text-xs text-amber-600 dark:text-amber-300">
-                          {share}%
-                        </td>
-                        <td className="py-3 text-end">
+                  {topChannelsBarData.slice(0, 8).map((ch) => (
+                    <tr
+                      key={ch.slug}
+                      className="border-b border-purple-300/10 hover:bg-purple-500/10 transition-colors"
+                    >
+                      <td className="py-2.5 font-tabular text-xs font-bold opacity-75">{ch.rank}</td>
+                      <td className="py-2.5 font-bold">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate max-w-[160px]">{ch.displayName}</span>
+                          {ch.verified && <CheckIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                        </div>
+                      </td>
+                      <td className="py-2.5 text-end font-tabular font-bold">
+                        {ch.viewersCount.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 text-end font-tabular text-xs text-amber-600 dark:text-amber-300">
+                        {ch.sharePct}%
+                      </td>
+                      <td className="py-2.5 text-end">
+                        <div className="inline-flex items-center gap-1">
+                          {onOpenProfile && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenProfile(ch)}
+                              className="p-2 rounded-xl rf-surface-soft hover:border-purple-400/60 transition-colors"
+                              aria-label={isAr ? 'ملف القناة' : 'Profile'}
+                            >
+                              <UserIcon className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
+                            type="button"
                             onClick={() => onWatch(ch)}
                             className="p-2 rounded-xl bg-purple-500/15 hover:bg-[#7C3AED] hover:text-white transition-colors"
                             aria-label={t.watchNow}
                           >
-                            <PlayIcon className="w-4 h-4" />
+                            <PlayIcon className="w-3.5 h-3.5" />
                           </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </section>
           </div>
         </>
-      ) : (
-        /* تبويب الإحصائيات الشخصية الحقيقية */
+      )}
+
+      {/* التبويب 2: استوديو مقارنة الستريمرز وجهاً لوجه */}
+      {activeTab === 'compare' && (
+        <div className="space-y-5">
+          <section className="rounded-3xl rf-surface rf-glass p-5 space-y-4">
+            <div>
+              <h2 className="font-display-rf text-lg font-extrabold">
+                {isAr ? 'مقارنة أداء الستريمرز مباشرة' : 'Head-to-Head Streamer Comparison'}
+              </h2>
+              <p className="text-xs text-purple-900/65 dark:text-purple-200/75 mt-0.5">
+                {isAr
+                  ? 'قارن بين 2 أو 3 قنوات من مجتمع ريسبكت في المشاهدات الحية والمتابعين والتفاعل من بيانات Kick الحقيقية.'
+                  : 'Compare 2 or 3 Respect Community creators side-by-side on real live viewers, followers, audience share, and growth.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                {
+                  label: isAr ? 'الستريمر الأول' : 'Streamer 1',
+                  value: resolvedCompareSlugs[0] || '',
+                  onChange: setCompareSlugA,
+                  allowEmpty: false,
+                },
+                {
+                  label: isAr ? 'الستريمر الثاني' : 'Streamer 2',
+                  value: resolvedCompareSlugs[1] || '',
+                  onChange: setCompareSlugB,
+                  allowEmpty: false,
+                },
+                {
+                  label: isAr ? 'ستريمر ثالث (اختياري)' : 'Streamer 3 (Optional)',
+                  value: resolvedCompareSlugs[2] || '',
+                  onChange: setCompareSlugC,
+                  allowEmpty: true,
+                },
+              ].map((picker, idx) => (
+                <div key={idx} className="space-y-1">
+                  <label className="text-[11px] font-bold text-purple-800/75 dark:text-purple-200/80 block">
+                    {picker.label}
+                  </label>
+                  <select
+                    value={picker.value}
+                    onChange={(e) => picker.onChange(e.target.value)}
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-white/80 dark:bg-[#190B33] border border-purple-300/30 text-xs font-bold"
+                  >
+                    {picker.allowEmpty && (
+                      <option value="">{isAr ? '— بدون ثالث —' : '— None —'}</option>
+                    )}
+                    {sortedByImpact.map((s) => (
+                      <option key={s.slug} value={s.slug}>
+                        {s.isLive ? '● ' : '○ '}
+                        {s.displayName} {s.characterName ? `(${s.characterName})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {compareChannels.length >= 2 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {compareChannels.map((ch, idx) => {
+                const viewerPct = Math.round((ch.viewersCount / maxCompareViewers) * 100);
+                const followerPct = Math.round(((ch.followersCount || 0) / maxCompareFollowers) * 100);
+                const deltaPct = Math.round((Math.max(0, ch.viewerDelta1h) / maxCompareDelta) * 100);
+                const shareLive = totalViewers > 0 ? ((ch.viewersCount / totalViewers) * 100).toFixed(1) : '0.0';
+                const accentColor = CHART_PALETTE[idx % CHART_PALETTE.length];
+
+                return (
+                  <article
+                    key={ch.slug}
+                    className="rounded-3xl rf-surface rf-glass p-5 space-y-4 flex flex-col justify-between"
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {ch.avatarUrl ? (
+                          <img
+                            src={ch.avatarUrl}
+                            alt={ch.displayName}
+                            referrerPolicy="no-referrer"
+                            className="w-12 h-12 rounded-full object-cover ring-2 ring-purple-400/35 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-full bg-purple-700/30 flex items-center justify-center font-bold text-sm shrink-0">
+                            {ch.displayName.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <h3 className="font-display-rf text-base font-extrabold truncate">
+                              {ch.displayName}
+                            </h3>
+                            {ch.verified && (
+                              <CheckIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            )}
+                          </div>
+                          <div className="text-xs text-purple-800/75 dark:text-purple-200/75 truncate">
+                            {ch.characterName || `@${ch.username}`} ·{' '}
+                            <span className={ch.isLive ? 'text-emerald-500 font-bold' : 'opacity-70'}>
+                              {ch.isLive ? t.liveBadge : t.offlineBadge}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3 text-xs">
+                        <div className="space-y-1">
+                          <div className="flex justify-between font-bold">
+                            <span className="opacity-75">{isAr ? 'المشاهدون الآن' : 'Live Viewers'}</span>
+                            <span className="font-tabular">
+                              {ch.viewersCount.toLocaleString()} ({shareLive}%)
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-purple-950/15 dark:bg-purple-950/60 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{ width: `${Math.max(4, viewerPct)}%`, backgroundColor: accentColor }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex justify-between font-bold">
+                            <span className="opacity-75">{isAr ? 'المتابعون على Kick' : 'Kick Followers'}</span>
+                            <span className="font-tabular">
+                              {(ch.followersCount || 0).toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-purple-950/15 dark:bg-purple-950/60 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{ width: `${Math.max(4, followerPct)}%`, backgroundColor: accentColor }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex justify-between font-bold">
+                            <span className="opacity-75">{isAr ? 'الزخم (آخر ساعة)' : '1h Growth Velocity'}</span>
+                            <span className="font-tabular text-emerald-500">
+                              {ch.viewerDelta1h >= 0 ? `+${ch.viewerDelta1h}` : ch.viewerDelta1h}
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-purple-950/15 dark:bg-purple-950/60 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{ width: `${Math.max(4, deltaPct)}%`, backgroundColor: '#10B981' }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-purple-200/40 dark:border-purple-300/10 text-[11px]">
+                        <div>
+                          <span className="opacity-65 block">{isAr ? 'التصنيف' : 'Category'}</span>
+                          <span className="font-bold truncate block">
+                            {isAr ? ch.categoryAr : ch.category}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="opacity-65 block">{isAr ? 'آخر ظهور' : 'Last Seen'}</span>
+                          <span className="font-bold truncate block">
+                            {ch.isLive
+                              ? isAr
+                                ? 'يبث الآن'
+                                : 'Live Now'
+                              : formatShortSeen(ch.lastBroadcastAt, ch.lastSeenHint, lang)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => onWatch(ch)}
+                        className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center justify-center gap-1.5"
+                      >
+                        <PlayIcon className="w-3.5 h-3.5" />
+                        <span>{t.watchNow}</span>
+                      </button>
+                      {onOpenProfile && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile(ch)}
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl rf-surface-soft hover:border-purple-400/60 text-xs font-bold flex items-center gap-1.5"
+                        >
+                          <UserIcon className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'الملف' : 'Profile'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* التبويب 3: الدليل الإحصائي الكامل لجميع أعضاء ريسبكت */}
+      {activeTab === 'directory' && (
+        <section className="rounded-3xl rf-surface rf-glass p-5 space-y-4 overflow-x-auto">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl rf-surface-soft text-xs font-bold">
+              {(
+                [
+                  ['all', isAr ? 'الكل' : 'All'],
+                  ['live', isAr ? 'مباشر' : 'Live'],
+                  ['offline', isAr ? 'أوفلاين' : 'Offline'],
+                  ['ar', isAr ? 'عربي' : 'AR'],
+                ] as [DirectoryStatusFilter, string][]
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setDirStatusFilter(id)}
+                  className={`min-h-[34px] px-3 py-1 rounded-lg transition-colors whitespace-nowrap ${
+                    dirStatusFilter === id ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center rounded-xl rf-surface-soft px-3">
+                <SearchIcon className="w-3.5 h-3.5 text-purple-500" />
+                <input
+                  type="text"
+                  value={dirSearch}
+                  onChange={(e) => setDirSearch(e.target.value)}
+                  placeholder={isAr ? 'بحث بالاسم أو الشخصية...' : 'Search roster...'}
+                  className="w-36 sm:w-48 py-2 px-2 bg-transparent text-xs focus:outline-none"
+                />
+              </div>
+
+              <select
+                value={dirSortKey}
+                onChange={(e) => setDirSortKey(e.target.value as DirectorySortKey)}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/80 dark:bg-[#190B33] border border-purple-300/30 text-xs font-bold"
+              >
+                <option value="viewers">{isAr ? 'الفرز: المشاهدون' : 'Sort: Viewers'}</option>
+                <option value="followers">{isAr ? 'الفرز: المتابعون' : 'Sort: Followers'}</option>
+                <option value="delta">{isAr ? 'الفرز: الترند' : 'Sort: Trending'}</option>
+              </select>
+            </div>
+          </div>
+
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-purple-300/20 text-xs text-purple-900/65 dark:text-purple-200/75">
+                <th className="py-2.5 text-start">#</th>
+                <th className="py-2.5 text-start">{isAr ? 'الستريمر' : 'Streamer'}</th>
+                <th className="py-2.5 text-start">{isAr ? 'الحالة' : 'Status'}</th>
+                <th className="py-2.5 text-start hidden sm:table-cell">{isAr ? 'الفئة' : 'Category'}</th>
+                <th className="py-2.5 text-end">{t.viewers}</th>
+                <th className="py-2.5 text-end hidden md:table-cell">{isAr ? 'المتابعون' : 'Followers'}</th>
+                <th className="py-2.5 text-end" />
+              </tr>
+            </thead>
+            <tbody>
+              {filteredDirectory.map((ch, i) => (
+                <tr
+                  key={ch.slug}
+                  className="border-b border-purple-300/10 hover:bg-purple-500/10 transition-colors"
+                >
+                  <td className="py-3 font-tabular text-xs font-bold opacity-75">{i + 1}</td>
+                  <td className="py-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {ch.avatarUrl ? (
+                        <img
+                          src={ch.avatarUrl}
+                          alt=""
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="w-7 h-7 rounded-full object-cover shrink-0"
+                        />
+                      ) : (
+                        <div className="w-7 h-7 rounded-full bg-purple-700/30 flex items-center justify-center text-[10px] font-bold shrink-0">
+                          {ch.displayName.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-xs sm:text-sm flex items-center gap-1 truncate">
+                          <span className="truncate">{ch.displayName}</span>
+                          {ch.verified && <CheckIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                        </div>
+                        <div className="text-[11px] opacity-65 truncate">
+                          {ch.characterName || `@${ch.username}`}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-3 text-xs">
+                    {ch.isLive ? (
+                      <span className="inline-flex items-center gap-1 font-bold text-emerald-500">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        {t.liveBadge}
+                      </span>
+                    ) : (
+                      <span className="opacity-65">{t.offlineBadge}</span>
+                    )}
+                  </td>
+                  <td className="py-3 text-xs text-purple-900/70 dark:text-purple-200/75 hidden sm:table-cell">
+                    {isAr ? ch.categoryAr : ch.category}
+                  </td>
+                  <td className="py-3 text-end font-tabular font-bold text-xs sm:text-sm">
+                    {ch.isLive ? ch.viewersCount.toLocaleString() : '—'}
+                  </td>
+                  <td className="py-3 text-end font-tabular text-xs opacity-80 hidden md:table-cell">
+                    {ch.followersCount ? ch.followersCount.toLocaleString() : '—'}
+                  </td>
+                  <td className="py-3 text-end">
+                    <div className="inline-flex items-center gap-1.5">
+                      {onOpenProfile && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile(ch)}
+                          aria-label={isAr ? 'ملف القناة' : 'Profile'}
+                          className="p-2 rounded-xl rf-surface-soft hover:border-purple-400/60 transition-colors"
+                        >
+                          <UserIcon className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onWatch(ch)}
+                        className="p-2 rounded-xl bg-purple-500/15 hover:bg-[#7C3AED] hover:text-white transition-colors"
+                        aria-label={t.watchNow}
+                      >
+                        <PlayIcon className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {/* التبويب 4: إحصائيات المشاهد الشخصية الحقيقية */}
+      {activeTab === 'personal' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-3xl rf-surface rf-glass p-5 space-y-2">
@@ -1228,6 +1686,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                       </div>
                       {onWatchSlug && (
                         <button
+                          type="button"
                           onClick={() => onWatchSlug(item.slug)}
                           className="min-h-[34px] px-3.5 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 shrink-0"
                         >
