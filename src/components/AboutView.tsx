@@ -1,17 +1,32 @@
 import React from 'react';
 import { Language } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
-import { InfoIcon, RespectHexBadge, RespectLiveLockup, ShieldIcon } from './icons/CustomIcons';
+import { DownloadIcon, InfoIcon, RespectHexBadge, RespectLiveLockup, ShieldIcon } from './icons/CustomIcons';
 
-export const AboutView: React.FC<{ lang: Language }> = ({ lang }) => {
+export const AboutView: React.FC<{ lang: Language; onOpenShowcase?: () => void }> = ({
+  lang,
+  onOpenShowcase,
+}) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto rf-enter">
-      <div className="flex items-center gap-2.5">
-        <InfoIcon className="w-7 h-7 text-[#7A00FF] dark:text-[#C9A8FF]" />
-        <h1 className="font-display-rf text-2xl font-bold">{t.aboutTitle}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <InfoIcon className="w-7 h-7 text-[#7A00FF] dark:text-[#C9A8FF]" />
+          <h1 className="font-display-rf text-2xl font-bold">{t.aboutTitle}</h1>
+        </div>
+        {onOpenShowcase && (
+          <button
+            type="button"
+            onClick={onOpenShowcase}
+            className="min-h-[42px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-extrabold flex items-center gap-2"
+          >
+            <DownloadIcon className="w-4 h-4" />
+            <span>{isAr ? 'صور ومنشور X (معاينة وتنزيل)' : 'X Showcase Images'}</span>
+          </button>
+        )}
       </div>
 
       <section className="rf-surface rf-glass rounded-[18px] p-6 md:p-8 space-y-5">

@@ -91,6 +91,7 @@ import { StreamerProfileModal } from './components/StreamerProfileModal';
 import { ChannelRequestModal } from './components/ChannelRequestModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomPlacedImageSlot } from './components/CustomPlacedImageSlot';
+import { ShowcaseGalleryModal } from './components/ShowcaseGalleryModal';
 import {
   mergeSiteConfigSections,
   normalizeSiteConfigForm,
@@ -332,6 +333,13 @@ function RespectFansApp() {
   const [profileModalChannel, setProfileModalChannel] = useState<KickStreamItem | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showcaseOpen, setShowcaseOpen] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('showcase') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const knownLiveRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Set<number>>(new Set());
@@ -2474,7 +2482,9 @@ function RespectFansApp() {
                 />
               )}
 
-              {view === 'about' && <AboutView lang={lang} />}
+              {view === 'about' && (
+                <AboutView lang={lang} onOpenShowcase={() => setShowcaseOpen(true)} />
+              )}
             </motion.div>
             </AnimatePresence>
           )}
@@ -2530,6 +2540,13 @@ function RespectFansApp() {
                 className="hover:text-[#7A00FF] dark:hover:text-white transition-colors"
               >
                 {isAr ? 'التطبيق والإشعارات' : 'App & Alerts'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowcaseOpen(true)}
+                className="text-[#7A00FF] dark:text-[#C9A8FF] hover:underline"
+              >
+                {isAr ? 'صور العرض X' : 'X Media Kit'}
               </button>
               <button
                 type="button"
@@ -2762,6 +2779,18 @@ function RespectFansApp() {
                   </button>
                 )}
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowcaseOpen(true);
+                  }}
+                  className="w-full min-h-[46px] px-4 rounded-2xl rf-btn-primary flex items-center justify-between gap-2 shadow-md"
+                >
+                  <span>{isAr ? 'صور ومنشور X (معاينة وتنزيل)' : 'X Showcase Images (Download)'}</span>
+                  <span>↓</span>
+                </button>
+
                 <div className="flex items-center gap-2">
                   {siteConfig.enableAboutPage !== false && (
                     <button
@@ -2859,6 +2888,12 @@ function RespectFansApp() {
         onClose={() => setChannelRequestModalOpen(false)}
         onRequireSignIn={() => setAuthModalOpen(true)}
         onSuccess={(title, body) => showToast(title, body)}
+      />
+
+      <ShowcaseGalleryModal
+        open={showcaseOpen}
+        lang={lang}
+        onClose={() => setShowcaseOpen(false)}
       />
     </div>
     </MotionConfig>
