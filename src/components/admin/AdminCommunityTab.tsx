@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { TRANSLATIONS } from '../../i18n/translations';
-import { AdminAuditLog, ChatMessage, Language, LivePoll, SiteConfig } from '../../types';
-import { BellIcon, CloseIcon, RefreshIcon, TrashIcon } from '../icons/CustomIcons';
+import { AdminAuditLog, ChatMessage, DailyReportData, Language, LivePoll, SiteConfig } from '../../types';
+import { downloadDailyReportPng, renderDailyReportDataUrl } from '../../lib/dailyReportCard';
+import { BellIcon, CloseIcon, DownloadIcon, RefreshIcon, SparkIcon, TrashIcon } from '../icons/CustomIcons';
 import { BroadcastRecord, ConfirmActionButton, sanitizeTagList } from './adminShared';
 
 interface AdminCommunityTabProps {
@@ -43,6 +44,10 @@ interface AdminCommunityTabProps {
   onDeleteBroadcast: (id: string) => void;
   auditLogs: AdminAuditLog[];
   onReloadAuditLogs: () => void;
+  dailyReportPreview: DailyReportData | null;
+  sendingTestReport: boolean;
+  onReloadDailyReport: () => void;
+  onTriggerTestDailyReport: (sendPush: boolean) => Promise<void> | void;
 }
 
 export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
@@ -84,10 +89,112 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
   onDeleteBroadcast,
   auditLogs,
   onReloadAuditLogs,
+  dailyReportPreview,
+  sendingTestReport,
+  onReloadDailyReport,
+  onTriggerTestDailyReport,
 }) => {
   const t = TRANSLATIONS[lang];
+  const reportPreviewUrl = useMemo(
+    () => (dailyReportPreview ? renderDailyReportDataUrl(dailyReportPreview, lang) : ''),
+    [dailyReportPreview, lang]
+  );
+
   return (
     <div className="space-y-5">
+      {/* استوديو التقرير اليومي المصوّر (كل 24 ساعة) */}
+      <section className="rf-surface rf-glass rounded-3xl p-5 space-y-4 border border-purple-400/25">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <SparkIcon className="w-5 h-5 text-[#7A00FF] dark:text-[#C9A8FF]" />
+            <div>
+              <h2 className="font-display-rf text-base font-bold">
+                {isAr ? 'استوديو التقرير اليومي المصوّر (كل 24 ساعة)' : '24-Hour Daily Visual Report Studio'}
+              </h2>
+              <p className="text-xs opacity-75">
+                {isAr
+                  ? 'يعاين البطاقة المصوّرة لآخر 24 ساعة ويتيح إرسال إشعار تجريبي فوري لكل الأجهزة المشتركة وسجل الإشعارات.'
+                  : 'Preview the automated 24h visual card and dispatch an instant test notification to subscribers.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onReloadDailyReport}
+              disabled={sendingTestReport}
+              className="min-h-[40px] px-3.5 py-1.5 rounded-xl rf-surface-soft text-xs font-bold flex items-center gap-1.5 hover:border-purple-400/50"
+            >
+              <RefreshIcon className="w-3.5 h-3.5" />
+              <span>{t.previewCard}</span>
+            </button>
+            {dailyReportPreview && (
+              <button
+                type="button"
+                onClick={() => downloadDailyReportPng(dailyReportPreview, lang)}
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl rf-surface-soft text-xs font-bold flex items-center gap-1.5 hover:border-purple-400/50"
+              >
+                <DownloadIcon className="w-3.5 h-3.5" />
+                <span>{t.downloadCard}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={sendingTestReport}
+              onClick={() => onTriggerTestDailyReport(true)}
+              className="min-h-[40px] px-4 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <BellIcon className="w-3.5 h-3.5" />
+              <span>
+                {sendingTestReport
+                  ? '...'
+                  : isAr
+                    ? 'إرسال تقرير 24 ساعة تجريبي الآن'
+                    : 'Send Test 24h Report Now'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {dailyReportPreview && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+            {reportPreviewUrl && (
+              <div className="lg:col-span-7 rounded-2xl overflow-hidden border border-purple-400/25">
+                <img
+                  src={reportPreviewUrl}
+                  alt={isAr ? 'معاينة التقرير اليومي' : 'Daily Report Card Preview'}
+                  className="w-full h-auto object-cover"
+                />
+              </div>
+            )}
+            <div className="lg:col-span-5 grid grid-cols-2 gap-2.5 text-xs">
+              <div className="p-3 rounded-2xl rf-surface-soft">
+                <div className="opacity-70">{isAr ? 'التاريخ' : 'Date'}</div>
+                <div className="font-tabular font-extrabold text-sm mt-0.5">{dailyReportPreview.date}</div>
+              </div>
+              <div className="p-3 rounded-2xl rf-surface-soft">
+                <div className="opacity-70">{isAr ? 'الذروة' : 'Peak Viewers'}</div>
+                <div className="font-tabular font-extrabold text-sm text-[#7A00FF] dark:text-[#C9A8FF] mt-0.5">
+                  {dailyReportPreview.peakViewers.toLocaleString()}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl rf-surface-soft">
+                <div className="opacity-70">{isAr ? 'ساعات البث' : 'Live Hours'}</div>
+                <div className="font-tabular font-extrabold text-sm text-emerald-500 mt-0.5">
+                  {dailyReportPreview.totalLiveHours.toFixed(1)}h
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl rf-surface-soft">
+                <div className="opacity-70">{isAr ? 'المتصدر #1' : 'Top #1'}</div>
+                <div className="font-bold text-sm truncate mt-0.5">
+                  {dailyReportPreview.topStreamers[0]?.displayName || '—'}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
       {/* درع الحماية للدردشة */}
       <section className="rf-surface rf-glass rounded-3xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

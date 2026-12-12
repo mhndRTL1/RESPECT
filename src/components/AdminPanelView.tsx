@@ -20,6 +20,7 @@ import {
   AdminAuditLog,
   ChannelRequest,
   ChatMessage,
+  DailyReportData,
   FeaturedStreamer,
   KickStreamItem,
   Language,
@@ -79,6 +80,7 @@ interface AdminPanelViewProps {
   onCaptureSnapshot: () => Promise<void> | void;
   onWatchChannel: (ch: KickStreamItem) => void;
   onApplyDefaultsToSession?: (patch: Partial<UserSettings>) => void;
+  onTestDailyReportTriggered?: (report: DailyReportData) => void;
   onToast: (title: string, body: string) => void;
 }
 
@@ -93,6 +95,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   onCaptureSnapshot,
   onWatchChannel,
   onApplyDefaultsToSession,
+  onTestDailyReportTriggered,
   onToast,
 }) => {
   const t = TRANSLATIONS[lang];
@@ -170,6 +173,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [modPinText, setModPinText] = useState('');
   const [officialChatMsg, setOfficialChatMsg] = useState('');
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
+  const [dailyReportPreview, setDailyReportPreview] = useState<DailyReportData | null>(null);
+  const [sendingTestReport, setSendingTestReport] = useState(false);
 
   const normalizedServerConfig = useMemo(() => normalizeSiteConfigForm(siteConfig), [siteConfig]);
   const serverSerialized = useMemo(() => JSON.stringify(normalizedServerConfig), [normalizedServerConfig]);
@@ -332,6 +337,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       );
     } catch (err) {
       logFirestoreError(err, OperationType.LIST, 'broadcasts');
+    }
+  }, []);
+
+  const loadDailyReportPreview = useCallback(async () => {
+    try {
+      const res = await fetch('/api/stats/daily-report', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { ok?: boolean; report?: DailyReportData };
+      if (data?.ok && data.report) {
+        setDailyReportPreview(data.report);
+      }
+    } catch {
+      // ignore preview error
     }
   }, []);
 
@@ -507,12 +525,13 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         loadBroadcasts();
         loadPolls();
         loadAuditLogs();
+        loadDailyReportPreview();
       }
       if (modSlug) {
         loadModerationChannel(modSlug);
       }
     }
-  }, [tab, modSlug, loadRosterAndRequests, loadUsers, loadBroadcasts, loadPolls, loadAuditLogs, loadModerationChannel]);
+  }, [tab, modSlug, loadRosterAndRequests, loadUsers, loadBroadcasts, loadPolls, loadAuditLogs, loadDailyReportPreview, loadModerationChannel]);
 
   const persistSiteConfig = useCallback(
     async (nextCfg: SiteConfig, actionSummary = 'site_config updated', saveAllSections = false) => {
@@ -837,23 +856,108 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
   const handleSendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!broadcastTitle.trim() || !broadcastBody.trim()) return;
+    const cleanTitle = broadcastTitle.trim().slice(0, 120);
+    const cleanBody = broadcastBody.trim().slice(0, 400);
+    if (!cleanTitle || !cleanBody) return;
     const id = `bc_${Date.now()}`;
     try {
       await setDoc(doc(db, 'broadcasts', id), {
         id,
-        title: broadcastTitle.trim().slice(0, 120),
-        body: broadcastBody.trim().slice(0, 400),
+        title: cleanTitle,
+        body: cleanBody,
         senderUid: user.uid,
         createdAt: serverTimestamp(),
       });
-      await logAdminAction('GLOBAL_BROADCAST', id, broadcastTitle.trim());
-      onToast(isAr ? 'تم إرسال الإشعار الجماعي' : 'Broadcast Sent', broadcastTitle);
+      let pushCountInfo = '';
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        if (token) {
+          const pushRes = await fetch('/api/admin/push-broadcast', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              broadcastId: id,
+              title: cleanTitle,
+              body: cleanBody,
+            }),
+          });
+          if (pushRes.ok) {
+            const pData = (await pushRes.json()) as { sent?: number };
+            if (typeof pData.sent === 'number' && pData.sent > 0) {
+              pushCountInfo = isAr ? ` (وصلت لـ ${pData.sent} جهاز)` : ` (${pData.sent} push devices)`;
+            }
+          }
+        }
+      } catch {
+        // non-blocking push fanout
+      }
+      await logAdminAction('GLOBAL_BROADCAST', id, cleanTitle);
+      onToast(
+        isAr ? 'تم إرسال الإشعار الجماعي' : 'Broadcast Sent',
+        `${cleanTitle}${pushCountInfo}`
+      );
       setBroadcastTitle('');
       setBroadcastBody('');
       loadBroadcasts();
     } catch (err) {
       reportAdminWriteError(err, `broadcasts/${id}`);
+    }
+  };
+
+  const handleTriggerTestDailyReport = async (sendPush = true) => {
+    setSendingTestReport(true);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) {
+        throw new Error(isAr ? 'انتهت جلسة الدخول — أعد تسجيل الدخول.' : 'Missing auth session.');
+      }
+      const res = await fetch('/api/admin/test-daily-report', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ sendPush }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        report?: DailyReportData;
+        pushResult?: { sent: number; failed: number; removed: number };
+      };
+      if (!res.ok || !data.ok || !data.report) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      setDailyReportPreview(data.report);
+      onTestDailyReportTriggered?.(data.report);
+      await logAdminAction(
+        'TEST_DAILY_24H_REPORT',
+        data.report.date,
+        `peak=${data.report.peakViewers}, pushSent=${data.pushResult?.sent ?? 0}`
+      );
+      if (sendPush) {
+        onToast(
+          isAr ? 'تم إرسال التقرير اليومي التجريبي' : 'Test 24h Report Dispatched',
+          isAr
+            ? `تم حفظ الإشعار المصوّر وإرسال Push لـ ${data.pushResult?.sent ?? 0} جهاز.`
+            : `Saved visual report and dispatched Web Push to ${data.pushResult?.sent ?? 0} devices.`
+        );
+      } else {
+        onToast(
+          isAr ? 'تم تحديث معاينة بطاقة الـ 24 ساعة' : '24h Report Card Refreshed',
+          data.report.date
+        );
+      }
+    } catch (err) {
+      onToast(
+        isAr ? 'تعذر إرسال التقرير التجريبي' : 'Test Report Failed',
+        err instanceof Error ? err.message : String(err)
+      );
+    } finally {
+      setSendingTestReport(false);
     }
   };
 
@@ -1682,6 +1786,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           onDeleteBroadcast={handleDeleteBroadcast}
           auditLogs={auditLogs}
           onReloadAuditLogs={loadAuditLogs}
+          dailyReportPreview={dailyReportPreview}
+          sendingTestReport={sendingTestReport}
+          onReloadDailyReport={loadDailyReportPreview}
+          onTriggerTestDailyReport={handleTriggerTestDailyReport}
         />
       )}
     </div>

@@ -26,6 +26,22 @@ import {
   startRosterBackgroundWarming,
   verifyAdminBearerToken,
 } from './api/_lib/kickShared.ts';
+import {
+  buildDaily24hReport,
+  dispatchBroadcastPush,
+  getNotificationFeedSnapshot,
+  getPublicVapidKey,
+  getPushStats,
+  getStatsHistory,
+  removePushSubscription,
+  renderDailyReportSvg,
+  sendTestPushToEndpoint,
+  startDailyReportScheduler,
+  triggerDailyReportCheck,
+  updatePushPreferencesByEndpoint,
+  upsertPushSubscription,
+  type ServerNotificationMode,
+} from './api/_lib/analyticsAndPush.ts';
 
 dotenv.config();
 
@@ -94,6 +110,7 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   const aiRateLimiter = createRateLimiter(15, 60_000);
+  const pushRateLimiter = createRateLimiter(30, 60_000);
   const hlsRateLimiter = createRateLimiter(2400, 60_000);
 
   app.get('/api/health', (_req, res) => {
@@ -106,11 +123,158 @@ async function startServer() {
       proxyChain: ['cloudflare-worker', 'kick-web'],
       rosterSize: RESPECT_ROSTER.length,
       aiConfigured: Boolean(getGeminiClient()),
+      pushSubscriptions: getPushStats().totalSubscriptions,
       timestamp: new Date().toISOString(),
     });
   });
 
   startRosterBackgroundWarming();
+  startDailyReportScheduler();
+
+  // Web Push & Personalized Notification Preferences
+  app.get('/api/push/vapid-public-key', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const stats = getPushStats();
+    res.json({ ok: true, publicKey: getPublicVapidKey(), totalSubscriptions: stats.totalSubscriptions });
+  });
+
+  app.post('/api/push/subscribe', pushRateLimiter, (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const subObj = (body.subscription && typeof body.subscription === 'object' ? body.subscription : body) as Record<
+      string,
+      unknown
+    >;
+    const endpoint = typeof subObj.endpoint === 'string' ? subObj.endpoint.trim() : '';
+    const keysObj = (subObj.keys && typeof subObj.keys === 'object' ? subObj.keys : {}) as Record<string, unknown>;
+    const p256dh = typeof keysObj.p256dh === 'string' ? keysObj.p256dh.trim() : '';
+    const authKey = typeof keysObj.auth === 'string' ? keysObj.auth.trim() : '';
+    const prefsObj = (body.preferences && typeof body.preferences === 'object' ? body.preferences : {}) as Record<
+      string,
+      unknown
+    >;
+    const mode: ServerNotificationMode | undefined =
+      prefsObj.mode === 'all' || prefsObj.mode === 'selected' || prefsObj.mode === 'off'
+        ? prefsObj.mode
+        : undefined;
+
+    const result = upsertPushSubscription({
+      endpoint,
+      keys: { p256dh, auth: authKey },
+      mode,
+      selectedSlugs: Array.isArray(prefsObj.selectedSlugs)
+        ? prefsObj.selectedSlugs.filter((s): s is string => typeof s === 'string')
+        : undefined,
+      adminBroadcasts: typeof prefsObj.adminBroadcasts === 'boolean' ? prefsObj.adminBroadcasts : undefined,
+      dailyReport24h: typeof prefsObj.dailyReport24h === 'boolean' ? prefsObj.dailyReport24h : undefined,
+      lang: prefsObj.lang === 'en' ? 'en' : 'ar',
+    });
+
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/push/preferences', pushRateLimiter, (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+    const prefsObj = (body.preferences && typeof body.preferences === 'object' ? body.preferences : body) as Record<
+      string,
+      unknown
+    >;
+    const mode: ServerNotificationMode | undefined =
+      prefsObj.mode === 'all' || prefsObj.mode === 'selected' || prefsObj.mode === 'off'
+        ? prefsObj.mode
+        : undefined;
+
+    const result = updatePushPreferencesByEndpoint({
+      endpoint,
+      mode,
+      selectedSlugs: Array.isArray(prefsObj.selectedSlugs)
+        ? prefsObj.selectedSlugs.filter((s): s is string => typeof s === 'string')
+        : undefined,
+      adminBroadcasts: typeof prefsObj.adminBroadcasts === 'boolean' ? prefsObj.adminBroadcasts : undefined,
+      dailyReport24h: typeof prefsObj.dailyReport24h === 'boolean' ? prefsObj.dailyReport24h : undefined,
+      lang: prefsObj.lang === 'en' || prefsObj.lang === 'ar' ? prefsObj.lang : undefined,
+    });
+    res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.post('/api/push/unsubscribe', pushRateLimiter, (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+    const removed = removePushSubscription(endpoint);
+    res.json({ ok: true, removed });
+  });
+
+  app.post('/api/push/test', pushRateLimiter, async (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+    const lang = body.lang === 'en' ? 'en' : 'ar';
+    const result = await sendTestPushToEndpoint(endpoint, lang);
+    res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.get('/api/notifications/live-feed', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getNotificationFeedSnapshot());
+  });
+
+  app.get('/api/stats/history', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const range = typeof req.query.range === 'string' ? req.query.range : '7d';
+    const from = typeof req.query.from === 'string' ? req.query.from : undefined;
+    const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+    res.json(getStatsHistory({ range, from, to }));
+  });
+
+  app.get('/api/stats/daily-report', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+    res.json({ ok: true, report: buildDaily24hReport(date) });
+  });
+
+  app.get('/api/stats/daily-card.svg', (req, res) => {
+    const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+    const lang = req.query.lang === 'en' ? 'en' : 'ar';
+    const report = buildDaily24hReport(date);
+    const svg = renderDailyReportSvg(report, lang);
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(svg);
+  });
+
+  app.post('/api/admin/push-broadcast', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+    const message = typeof body.body === 'string' ? body.body.trim().slice(0, 400) : '';
+    const broadcastId = typeof body.broadcastId === 'string' ? body.broadcastId.trim() : undefined;
+    if (!title || !message) {
+      res.status(400).json({ ok: false, error: 'Missing title or body' });
+      return;
+    }
+    const result = await dispatchBroadcastPush(title, message, broadcastId);
+    res.json({ ok: true, ...result });
+  });
+
+  app.post('/api/admin/test-daily-report', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const sendPush = body.sendPush !== false;
+    const result = await triggerDailyReportCheck(true, sendPush);
+    res.json({ ok: true, ...result });
+  });
 
   app.get('/api/kick/streams', async (req, res) => {
     const lang = typeof req.query.lang === 'string' ? req.query.lang : 'all';

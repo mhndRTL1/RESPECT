@@ -7,6 +7,8 @@
 4. Chat messages (`channels/{channelSlug}/messages/{messageId}`) require authenticated, verified, non-banned users, enforce `authorUid == request.auth.uid`, forbid spoofing `isAdminBadge: true`, and cap `text` at 300 characters.
 5. All timestamps (`createdAt`, `updatedAt`, `addedAt`, `watchedAt`) are validated against `request.time`.
 6. All document IDs are checked against `^[a-zA-Z0-9_-]+$` and bounded to `<= 128` characters.
+7. Compacted `daily_stats/{dayId}` documents enforce `YYYY-MM-DD` IDs, verified non-banned writers (`recordedByUid == request.auth.uid`), and strictly non-decreasing `samplesCount`, `peakViewers`, and `totalLiveMinutes` on non-admin updates.
+8. User notification preferences (`notifMode`, `notifSelectedSlugs <= 200`, boolean toggles) and `daily_report` notifications keep `ownerId` immutable and restrict client updates on notifications to `isRead` only.
 
 ## 2. Dirty Dozen Attack Payloads (Must Return PERMISSION_DENIED)
 1. **Unverified Admin Email Spoof**: User with `email: 'respect.mhnd@gmail.com'` and `email_verified: false` tries to write `site_config/global`.

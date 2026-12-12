@@ -79,6 +79,10 @@
         "pushNotifications": { "type": "boolean" },
         "translationEnabled": { "type": "boolean" },
         "captionsEnabled": { "type": "boolean" },
+        "notifMode": { "type": "string", "enum": ["all", "selected", "off"] },
+        "notifSelectedSlugs": { "type": "array" },
+        "notifAdminBroadcasts": { "type": "boolean" },
+        "notifDailyReport": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "language", "theme", "fontSize", "soundEnabled", "soundVolume", "defaultQuality", "smartContinuity", "pushNotifications", "updatedAt"]
@@ -92,8 +96,10 @@
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "body": { "type": "string", "minLength": 1, "maxLength": 400 },
-        "type": { "type": "string", "enum": ["live", "system", "broadcast"] },
+        "type": { "type": "string", "enum": ["live", "system", "broadcast", "daily_report"] },
         "channelSlug": { "type": "string", "maxLength": 64 },
+        "reportDate": { "type": "string", "maxLength": 24 },
+        "reportData": { "type": "string", "maxLength": 1400 },
         "isRead": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -526,6 +532,32 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "channelSlug", "displayName", "characterName", "requesterUid", "requesterName", "status", "createdAt", "updatedAt"]
+    },
+    "DailyStatsSummary": {
+      "title": "DailyStatsSummary",
+      "description": "Compacted daily viewership and broadcast rollup retained permanently for year-round and custom timeframe analytics.",
+      "type": "object",
+      "properties": {
+        "dayKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "avgViewers": { "type": "number" },
+        "peakViewers": { "type": "number" },
+        "activeChannelsMax": { "type": "number" },
+        "samplesCount": { "type": "number" },
+        "totalLiveMinutes": { "type": "number" },
+        "top1Slug": { "type": "string", "maxLength": 64 },
+        "top1Name": { "type": "string", "maxLength": 80 },
+        "top1Peak": { "type": "number" },
+        "top2Slug": { "type": "string", "maxLength": 64 },
+        "top2Name": { "type": "string", "maxLength": 80 },
+        "top2Peak": { "type": "number" },
+        "top3Slug": { "type": "string", "maxLength": 64 },
+        "top3Name": { "type": "string", "maxLength": 80 },
+        "top3Peak": { "type": "number" },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dayKey", "avgViewers", "peakViewers", "activeChannelsMax", "samplesCount", "totalLiveMinutes", "top1Slug", "top1Name", "top1Peak", "recordedByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -640,6 +672,10 @@
     "/channel_requests/{requestId}": {
       "schema": { "$ref": "#/entities/ChannelRequest" },
       "description": "User requests to add channels to Respect Community."
+    },
+    "/daily_stats/{dayId}": {
+      "schema": { "$ref": "#/entities/DailyStatsSummary" },
+      "description": "Compacted daily analytics rollups stored permanently for year-round and custom range queries."
     }
   }
 }

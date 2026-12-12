@@ -152,6 +152,8 @@ export interface WatchHistoryEntry {
   watchedAt: string;
 }
 
+export type NotificationMode = 'all' | 'selected' | 'off';
+
 export interface UserSettings {
   ownerId?: string;
   language: Language;
@@ -162,8 +164,34 @@ export interface UserSettings {
   defaultQuality: string;
   smartContinuity: boolean;
   pushNotifications: boolean;
+  notifMode?: NotificationMode;
+  notifSelectedSlugs?: string[];
+  notifAdminBroadcasts?: boolean;
+  notifDailyReport?: boolean;
   translationEnabled?: boolean;
   captionsEnabled?: boolean;
+}
+
+export interface DailyReportTopStreamer {
+  slug: string;
+  displayName: string;
+  peakViewers: number;
+  liveMinutes: number;
+  liveHours: number;
+}
+
+export interface DailyReportData {
+  id: string;
+  date: string;
+  generatedAt: string;
+  peakViewers: number;
+  avgViewers: number;
+  totalLiveHours: number;
+  activeChannelsPeak: number;
+  uniqueStreamersLive: number;
+  samplesCount: number;
+  topStreamers: DailyReportTopStreamer[];
+  manualNonce?: string;
 }
 
 export interface UserNotification {
@@ -171,8 +199,10 @@ export interface UserNotification {
   ownerId?: string;
   title: string;
   body: string;
-  type: 'live' | 'system' | 'broadcast';
+  type: 'live' | 'system' | 'broadcast' | 'daily_report';
   channelSlug?: string;
+  reportDate?: string;
+  reportData?: string;
   isRead: boolean;
   createdAt: string;
 }
@@ -470,4 +500,70 @@ export interface StreamBookmark {
   timestampSec: number;
   playbackUrl: string | null;
   createdAt: string;
+}
+
+export interface DailyStatsSummary {
+  dayKey: string;
+  avgViewers: number;
+  peakViewers: number;
+  activeChannelsMax: number;
+  samplesCount: number;
+  totalLiveMinutes: number;
+  top1Slug: string;
+  top1Name: string;
+  top1Peak: number;
+  top2Slug?: string;
+  top2Name?: string;
+  top2Peak?: number;
+  top3Slug?: string;
+  top3Name?: string;
+  top3Peak?: number;
+  recordedByUid?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface StatsHistorySeriesPoint {
+  key: string;
+  label: string;
+  dateLabel: string;
+  avgViewers: number;
+  peakViewers: number;
+  activeChannels: number;
+  liveHours: number;
+  topChannelSlug: string;
+  topChannelName: string;
+}
+
+export interface StatsHistoryResponse {
+  ok: boolean;
+  range: 'today' | '7d' | 'month' | 'year' | 'custom';
+  from: string;
+  to: string;
+  availableRange: {
+    earliestDate: string;
+    latestDate: string;
+    totalDaysTracked: number;
+  };
+  summary: {
+    peakViewers: number;
+    avgViewers: number;
+    totalLiveHours: number;
+    activeChannelsPeak: number;
+    activeDaysCount: number;
+    samplesCount: number;
+  };
+  series: StatsHistorySeriesPoint[];
+  topStreamers: DailyReportTopStreamer[];
+}
+
+export interface LiveTransitionEvent {
+  id: string;
+  slug: string;
+  displayName: string;
+  title: string;
+  category: string;
+  viewersCount: number;
+  thumbnailUrl: string;
+  detectedAt: string;
 }

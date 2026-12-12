@@ -7,6 +7,7 @@ import type {
   KickSocialLinks,
   KickStreamItem,
 } from '../../src/types.ts';
+import { onRosterSnapshotCollected } from './analyticsAndPush.ts';
 
 export const PROXY_URL = 'https://kick-proxy.mhnd-respect.workers.dev';
 export const ADMIN_EMAIL = 'respect.mhnd@gmail.com';
@@ -901,6 +902,11 @@ export async function refreshFullRosterSnapshot(force = false): Promise<KickStre
         warmRosterStreams = Array.from(nextMap.values());
         warmRosterSource = resolvedSource !== 'unavailable' ? resolvedSource : warmRosterSource;
         warmRosterUpdatedAt = Date.now();
+        try {
+          onRosterSnapshotCollected(warmRosterStreams);
+        } catch {
+          // Non-blocking analytics & push dispatch
+        }
       }
       return warmRosterStreams;
     } finally {

@@ -1,15 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  DailyReportData,
+  DailyReportTopStreamer,
+  DailyStatsSummary,
   FavoriteStreamer,
   KickStreamItem,
   Language,
+  StatsHistoryResponse,
+  StatsHistorySeriesPoint,
   StatsSnapshot,
   WatchHistoryEntry,
 } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
+import { downloadDailyReportPng, renderDailyReportDataUrl } from '../lib/dailyReportCard';
 import {
   CheckIcon,
   ClockIcon,
+  CloseIcon,
+  DownloadIcon,
   HeartIcon,
   PlayIcon,
   SearchIcon,
@@ -22,6 +30,7 @@ import {
 interface StatsViewProps {
   streams: KickStreamItem[];
   snapshots: StatsSnapshot[];
+  dailyStats?: DailyStatsSummary[];
   favorites?: FavoriteStreamer[];
   history?: WatchHistoryEntry[];
   watchMinutes?: number;
@@ -33,10 +42,24 @@ interface StatsViewProps {
   onOpenProfile?: (channel: KickStreamItem) => void;
 }
 
-type SnapshotRange = 'recent' | 'day' | 'all';
+type HistoryRange = 'today' | '7d' | 'month' | 'year' | 'custom';
 type StatsTab = 'overview' | 'compare' | 'directory' | 'personal';
 type DirectoryStatusFilter = 'all' | 'live' | 'offline' | 'ar';
 type DirectorySortKey = 'viewers' | 'followers' | 'delta';
+
+function getRiyadhDateStr(offsetDays = 0): string {
+  const ts = Date.now() + offsetDays * 86_400_000;
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Riyadh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(ts));
+  } catch {
+    return new Date(ts).toISOString().slice(0, 10);
+  }
+}
 
 const CHART_PALETTE = ['#7A00FF', '#8C00FF', '#C9A8FF', '#2EE6A6', '#4DA3FF'];
 
@@ -92,6 +115,7 @@ function formatShortSeen(iso: string | null | undefined, hint: string | undefine
 export const StatsView: React.FC<StatsViewProps> = ({
   streams,
   snapshots,
+  dailyStats = [],
   favorites = [],
   history = [],
   watchMinutes = 0,
@@ -106,11 +130,58 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const isAr = lang === 'ar';
 
   const [activeTab, setActiveTab] = useState<StatsTab>('overview');
-  const [snapshotRange, setSnapshotRange] = useState<SnapshotRange>('day');
+  const [historyRange, setHistoryRange] = useState<HistoryRange>('7d');
+  const [customFrom, setCustomFrom] = useState<string>(() => getRiyadhDateStr(-6));
+  const [customTo, setCustomTo] = useState<string>(() => getRiyadhDateStr(0));
+  const [historyData, setHistoryData] = useState<StatsHistoryResponse | null>(null);
+  const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
+  const [latestReport, setLatestReport] = useState<DailyReportData | null>(null);
+  const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
+  const [downloadingReport, setDownloadingReport] = useState<boolean>(false);
   const [chartType, setChartType] = useState<'line' | 'bar'>('line');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [hoveredCat, setHoveredCat] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams({ range: historyRange });
+    if (historyRange === 'custom') {
+      params.set('from', customFrom);
+      params.set('to', customTo);
+    }
+    setLoadingHistory(true);
+    setHoverIdx(null);
+    fetch(`/api/stats/history?${params.toString()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: StatsHistoryResponse | null) => {
+        if (active && data?.ok) {
+          setHistoryData(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingHistory(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [historyRange, customFrom, customTo]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/stats/daily-report', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; report?: DailyReportData } | null) => {
+        if (active && data?.ok && data.report) {
+          setLatestReport(data.report);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // فلاتر وفرز الدليل الكامل
   const [dirStatusFilter, setDirStatusFilter] = useState<DirectoryStatusFilter>('all');
@@ -321,30 +392,168 @@ export const StatsView: React.FC<StatsViewProps> = ({
     };
   }, [liveStreams, favorites, history, watchMinutes]);
 
-  const hasHistoricalSeries = snapshots.length >= 2;
-
-  const snapshotSeries = useMemo(() => {
-    if (!hasHistoricalSeries) return [];
-    const sliceCount = snapshotRange === 'recent' ? 6 : snapshotRange === 'day' ? 12 : 24;
-    return snapshots.slice(-sliceCount).map((snap) => ({
-      label: snap.hourKey.length >= 13 ? `${snap.hourKey.slice(11, 13)}:00` : snap.hourKey,
-      dateLabel: snap.hourKey.slice(5, 10),
-      value: snap.totalViewers,
-      channels: snap.activeChannels,
-      topSlug: snap.topChannelSlug || '—',
-    }));
-  }, [snapshots, snapshotRange, hasHistoricalSeries]);
-
-  const seriesSummary = useMemo(() => {
-    if (snapshotSeries.length === 0) {
-      return { peak: 0, avg: 0, latest: 0 };
+  const resolvedWindow = useMemo(() => {
+    const todayKey = getRiyadhDateStr(0);
+    if (historyData?.from && historyData?.to) {
+      return { from: historyData.from, to: historyData.to };
     }
-    const vals = snapshotSeries.map((s) => s.value);
-    const peak = Math.max(...vals);
-    const avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-    const latest = vals[vals.length - 1] || 0;
-    return { peak, avg, latest };
-  }, [snapshotSeries]);
+    if (historyRange === 'today') return { from: todayKey, to: todayKey };
+    if (historyRange === '7d') return { from: getRiyadhDateStr(-6), to: todayKey };
+    if (historyRange === 'month') return { from: getRiyadhDateStr(-29), to: todayKey };
+    if (historyRange === 'year') return { from: getRiyadhDateStr(-365), to: todayKey };
+    const a = customFrom || todayKey;
+    const b = customTo || todayKey;
+    return a <= b ? { from: a, to: b } : { from: b, to: a };
+  }, [historyData, historyRange, customFrom, customTo]);
+
+  const mergedHistory = useMemo(() => {
+    const { from, to } = resolvedWindow;
+    const isHourlyWindow =
+      historyRange === 'today' ||
+      (historyRange === 'custom' &&
+        Math.max(
+          1,
+          Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000) + 1
+        ) <= 2);
+
+    const serverSeries = historyData?.series || [];
+    const matchingDailyDocs = dailyStats
+      .filter((d) => d.dayKey >= from && d.dayKey <= to)
+      .sort((a, b) => a.dayKey.localeCompare(b.dayKey));
+
+    let series: StatsHistorySeriesPoint[] = [...serverSeries];
+
+    if (!isHourlyWindow) {
+      const byDay = new Map<string, StatsHistorySeriesPoint>();
+      serverSeries.forEach((pt) => byDay.set(pt.key, pt));
+      matchingDailyDocs.forEach((docItem) => {
+        const existing = byDay.get(docItem.dayKey);
+        const docHours = Number((docItem.totalLiveMinutes / 60).toFixed(1));
+        if (!existing) {
+          byDay.set(docItem.dayKey, {
+            key: docItem.dayKey,
+            label: docItem.dayKey.slice(5, 10),
+            dateLabel: docItem.dayKey,
+            avgViewers: docItem.avgViewers,
+            peakViewers: docItem.peakViewers,
+            activeChannels: docItem.activeChannelsMax,
+            liveHours: docHours,
+            topChannelSlug: docItem.top1Slug || '',
+            topChannelName: docItem.top1Name || docItem.top1Slug || '—',
+          });
+        } else if (docItem.peakViewers > existing.peakViewers) {
+          byDay.set(docItem.dayKey, {
+            ...existing,
+            peakViewers: Math.max(existing.peakViewers, docItem.peakViewers),
+            avgViewers: Math.max(existing.avgViewers, docItem.avgViewers),
+            activeChannels: Math.max(existing.activeChannels, docItem.activeChannelsMax),
+            liveHours: Math.max(existing.liveHours, docHours),
+          });
+        }
+      });
+      series = Array.from(byDay.values()).sort((a, b) => a.key.localeCompare(b.key));
+    } else if (series.length < 2 && snapshots.length >= 2) {
+      // Fallback to Firestore hourly snapshots if container just started
+      series = snapshots.slice(-24).map((snap) => ({
+        key: snap.hourKey,
+        label: snap.hourKey.length >= 13 ? `${snap.hourKey.slice(11, 13)}:00` : snap.hourKey,
+        dateLabel: snap.hourKey.slice(0, 10),
+        avgViewers: snap.totalViewers,
+        peakViewers: snap.totalViewers,
+        activeChannels: snap.activeChannels,
+        liveHours: Number((snap.activeChannels * 0.5).toFixed(1)),
+        topChannelSlug: snap.topChannelSlug || '',
+        topChannelName: snap.topChannelSlug || '—',
+      }));
+    }
+
+    const peakViewers = Math.max(
+      historyData?.summary?.peakViewers || 0,
+      ...series.map((s) => s.peakViewers),
+      0
+    );
+    const avgViewers =
+      series.length > 0
+        ? Math.round(series.reduce((acc, s) => acc + s.avgViewers, 0) / series.length)
+        : historyData?.summary?.avgViewers || 0;
+    const totalLiveHours = Math.max(
+      historyData?.summary?.totalLiveHours || 0,
+      Number(series.reduce((acc, s) => acc + s.liveHours, 0).toFixed(1))
+    );
+    const activeChannelsPeak = Math.max(
+      historyData?.summary?.activeChannelsPeak || 0,
+      ...series.map((s) => s.activeChannels),
+      0
+    );
+    const activeDaysCount = isHourlyWindow
+      ? series.length > 0
+        ? 1
+        : historyData?.summary?.activeDaysCount || 0
+      : Math.max(historyData?.summary?.activeDaysCount || 0, series.length);
+
+    let topStreamers: DailyReportTopStreamer[] = historyData?.topStreamers || [];
+    if (topStreamers.length === 0 && matchingDailyDocs.length > 0) {
+      const acc = new Map<string, DailyReportTopStreamer>();
+      for (const d of matchingDailyDocs) {
+        const candidates = [
+          { slug: d.top1Slug, name: d.top1Name, peak: d.top1Peak },
+          d.top2Slug ? { slug: d.top2Slug, name: d.top2Name || d.top2Slug, peak: d.top2Peak || 0 } : null,
+          d.top3Slug ? { slug: d.top3Slug, name: d.top3Name || d.top3Slug, peak: d.top3Peak || 0 } : null,
+        ].filter((x): x is { slug: string; name: string; peak: number } => Boolean(x && x.slug));
+        for (const c of candidates) {
+          const prev = acc.get(c.slug);
+          const estMin = Math.round(d.totalLiveMinutes / Math.max(1, d.activeChannelsMax || 2));
+          if (!prev) {
+            acc.set(c.slug, {
+              slug: c.slug,
+              displayName: c.name || c.slug,
+              peakViewers: c.peak,
+              liveMinutes: estMin,
+              liveHours: Number((estMin / 60).toFixed(1)),
+            });
+          } else {
+            prev.peakViewers = Math.max(prev.peakViewers, c.peak);
+            prev.liveMinutes += estMin;
+            prev.liveHours = Number((prev.liveMinutes / 60).toFixed(1));
+          }
+        }
+      }
+      topStreamers = Array.from(acc.values())
+        .sort((a, b) => b.peakViewers - a.peakViewers)
+        .slice(0, 10);
+    }
+
+    return {
+      series,
+      peakViewers,
+      avgViewers,
+      totalLiveHours,
+      activeChannelsPeak,
+      activeDaysCount,
+      totalDaysTracked: Math.max(
+        historyData?.availableRange?.totalDaysTracked || 0,
+        dailyStats.length,
+        series.length > 0 ? 1 : 0
+      ),
+      topStreamers,
+    };
+  }, [resolvedWindow, historyRange, historyData, dailyStats, snapshots]);
+
+  const hasHistoricalSeries = mergedHistory.series.length >= 1;
+
+  const snapshotSeries = useMemo(
+    () =>
+      mergedHistory.series.map((pt) => ({
+        label: pt.label,
+        dateLabel: pt.dateLabel,
+        value: pt.peakViewers,
+        avgValue: pt.avgViewers,
+        channels: pt.activeChannels,
+        liveHours: pt.liveHours,
+        topSlug: pt.topChannelName || pt.topChannelSlug || '—',
+      })),
+    [mergedHistory.series]
+  );
 
   const maxSeriesVal = Math.max(...snapshotSeries.map((p) => p.value), 10);
   const yCeiling = Math.ceil(maxSeriesVal * 1.15);
@@ -366,16 +575,25 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const plotH = svgH - padTop - padBottom;
 
   const coords = snapshotSeries.map((pt, i) => {
-    const x = padLeft + (i / Math.max(1, snapshotSeries.length - 1)) * plotW;
+    const x =
+      snapshotSeries.length === 1
+        ? padLeft + plotW / 2
+        : padLeft + (i / Math.max(1, snapshotSeries.length - 1)) * plotW;
     const y = padTop + plotH - (pt.value / Math.max(1, yCeiling)) * plotH;
     return { ...pt, x, y };
   });
 
+  const labelStep = Math.max(1, Math.ceil(coords.length / 8));
   const smoothLinePath = buildSmoothBezierPath(coords);
   const smoothAreaPath =
-    coords.length > 0
+    coords.length > 1
       ? `${smoothLinePath} L ${coords[coords.length - 1].x} ${padTop + plotH} L ${coords[0].x} ${padTop + plotH} Z`
       : '';
+
+  const reportCardDataUrl = useMemo(
+    () => (latestReport ? renderDailyReportDataUrl(latestReport, lang) : ''),
+    [latestReport, lang]
+  );
 
   const categoryDonutTotal = Math.max(
     1,
@@ -663,130 +881,173 @@ export const StatsView: React.FC<StatsViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            <section className="lg:col-span-8 rounded-3xl rf-surface rf-glass p-5 md:p-6 space-y-5">
-              {hasHistoricalSeries ? (
-                <>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h2 className="font-display-rf text-lg sm:text-xl font-extrabold">
-                        {isAr ? 'حركة المشاهدات عبر الساعات' : 'Viewer Trend Across Recorded Hours'}
-                      </h2>
-                      <p className="text-xs text-purple-900/65 dark:text-purple-200/70 mt-0.5">
-                        {isAr
-                          ? `يوضح إجمالي المشاهدين المسجل في ${snapshotSeries.length} لقطة زمنية حقيقية`
-                          : `Exact total live viewers captured across ${snapshotSeries.length} real hourly snapshots`}
-                      </p>
-                    </div>
+            <section className="lg:col-span-8 rounded-3xl rf-surface rf-glass p-4 sm:p-6 space-y-5">
+              {/* شريط الفلاتر الزمنية الدائمة (اليوم / 7 أيام / الشهر / السنة / مخصص) */}
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display-rf text-lg sm:text-xl font-extrabold">
+                    {isAr ? 'الأرشيف والإحصائيات الزمنية الدائمة' : 'Permanent Audience Analytics Archive'}
+                  </h2>
+                  <p className="text-xs text-purple-900/65 dark:text-purple-200/75 mt-0.5 font-tabular">
+                    {isAr
+                      ? `النطاق: ${resolvedWindow.from} → ${resolvedWindow.to} · ${mergedHistory.totalDaysTracked} يوم محفوظ`
+                      : `Window: ${resolvedWindow.from} → ${resolvedWindow.to} · ${mergedHistory.totalDaysTracked} days archived`}
+                  </p>
+                </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft">
-                        {(
-                          [
-                            ['recent', isAr ? 'آخر 6' : 'Last 6'],
-                            ['day', isAr ? 'آخر 12' : 'Last 12'],
-                            ['all', isAr ? 'الكل' : 'All'],
-                          ] as [SnapshotRange, string][]
-                        ).map(([key, label]) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => setSnapshotRange(key)}
-                            className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
-                              snapshotRange === key ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
-                            }`}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft">
+                    <button
+                      type="button"
+                      onClick={() => setChartType('line')}
+                      className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold ${
+                        chartType === 'line' ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
+                      }`}
+                    >
+                      {isAr ? 'منحنى' : 'Curve'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChartType('bar')}
+                      className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold ${
+                        chartType === 'bar' ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
+                      }`}
+                    >
+                      {isAr ? 'أعمدة' : 'Bars'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl rf-surface-soft">
+                  {(
+                    [
+                      ['today', t.timeframeToday],
+                      ['7d', t.timeframe7d],
+                      ['month', isAr ? 'هذا الشهر' : 'This Month'],
+                      ['year', t.timeframeYear],
+                      ['custom', t.timeframeCustom],
+                    ] as [HistoryRange, string][]
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setHistoryRange(key)}
+                      className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                        historyRange === key ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {historyRange === 'custom' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl rf-surface-soft text-xs">
+                    <label className="space-y-1 block">
+                      <span className="font-bold opacity-80">{isAr ? 'من تاريخ' : 'From Date'}</span>
+                      <input
+                        type="date"
+                        value={customFrom}
+                        max={customTo || getRiyadhDateStr(0)}
+                        onChange={(e) => setCustomFrom(e.target.value)}
+                        className="w-full min-h-[40px] px-3 py-1.5 rounded-xl rf-surface border border-purple-400/30 font-tabular focus:outline-none"
+                      />
+                    </label>
+                    <label className="space-y-1 block">
+                      <span className="font-bold opacity-80">{isAr ? 'إلى تاريخ' : 'To Date'}</span>
+                      <input
+                        type="date"
+                        value={customTo}
+                        min={customFrom}
+                        max={getRiyadhDateStr(0)}
+                        onChange={(e) => setCustomTo(e.target.value)}
+                        className="w-full min-h-[40px] px-3 py-1.5 rounded-xl rf-surface border border-purple-400/30 font-tabular focus:outline-none"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-2xl rf-surface-soft px-3.5 py-3">
+                  <div className="text-purple-900/65 dark:text-purple-200/75">
+                    {isAr ? 'ذروة الفترة' : 'Recorded Peak'}
+                  </div>
+                  <div className="font-tabular text-lg font-extrabold text-[#6D28D9] dark:text-[#E9D5FF] mt-0.5">
+                    {mergedHistory.peakViewers.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-2xl rf-surface-soft px-3.5 py-3">
+                  <div className="text-purple-900/65 dark:text-purple-200/75">
+                    {isAr ? 'متوسط المشاهدين' : 'Period Average'}
+                  </div>
+                  <div className="font-tabular text-lg font-extrabold mt-0.5">
+                    {mergedHistory.avgViewers.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-2xl rf-surface-soft px-3.5 py-3">
+                  <div className="text-purple-900/65 dark:text-purple-200/75">
+                    {isAr ? 'ساعات البث' : 'Broadcast Hours'}
+                  </div>
+                  <div className="font-tabular text-lg font-extrabold text-emerald-600 dark:text-emerald-300 mt-0.5">
+                    {mergedHistory.totalLiveHours.toFixed(1)}h
+                  </div>
+                </div>
+                <div className="rounded-2xl rf-surface-soft px-3.5 py-3">
+                  <div className="text-purple-900/65 dark:text-purple-200/75">
+                    {isAr ? 'أقصى قنوات نشطة' : 'Peak Channels'}
+                  </div>
+                  <div className="font-tabular text-lg font-extrabold text-amber-600 dark:text-amber-300 mt-0.5">
+                    {mergedHistory.activeChannelsPeak}
+                  </div>
+                </div>
+              </div>
+
+              {loadingHistory && snapshotSeries.length === 0 ? (
+                <div className="py-12 text-center text-xs opacity-75">
+                  {isAr ? 'جاري تحميل الأرشيف الزمني...' : 'Loading historical analytics...'}
+                </div>
+              ) : hasHistoricalSeries ? (
+                <div className="relative w-full overflow-x-auto">
+                  <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full min-w-[500px] h-64 overflow-visible">
+                    <defs>
+                      <linearGradient id="areaFillRoyal" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#A855F7" stopOpacity="0.52" />
+                        <stop offset="100%" stopColor="#7C3AED" stopOpacity="0.02" />
+                      </linearGradient>
+                    </defs>
+
+                    {yTicks.map((tickVal, idx) => {
+                      const y = padTop + (plotH / 4) * idx;
+                      return (
+                        <g key={idx}>
+                          <line
+                            x1={padLeft}
+                            x2={svgW - padRight}
+                            y1={y}
+                            y2={y}
+                            stroke="currentColor"
+                            strokeOpacity="0.14"
+                            strokeDasharray="4 4"
+                          />
+                          <text
+                            x={padLeft - 10}
+                            y={y + 4}
+                            textAnchor="end"
+                            className="fill-current opacity-70 text-[11px] font-tabular"
                           >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
+                            {formatCompactNum(tickVal)}
+                          </text>
+                        </g>
+                      );
+                    })}
 
-                      <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft">
-                        <button
-                          type="button"
-                          onClick={() => setChartType('line')}
-                          className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold ${
-                            chartType === 'line' ? 'rf-btn-primary' : ''
-                          }`}
-                        >
-                          {isAr ? 'منحنى' : 'Curve'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setChartType('bar')}
-                          className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold ${
-                            chartType === 'bar' ? 'rf-btn-primary' : ''
-                          }`}
-                        >
-                          {isAr ? 'أعمدة' : 'Bars'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-3 text-xs">
-                    <div className="rounded-2xl rf-surface-soft px-3.5 py-2.5">
-                      <div className="text-purple-900/65 dark:text-purple-200/70">
-                        {isAr ? 'أعلى ذروة مسجلة' : 'Recorded Peak'}
-                      </div>
-                      <div className="font-tabular text-base font-extrabold text-[#6D28D9] dark:text-[#E9D5FF] mt-0.5">
-                        {seriesSummary.peak.toLocaleString()}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl rf-surface-soft px-3.5 py-2.5">
-                      <div className="text-purple-900/65 dark:text-purple-200/70">
-                        {isAr ? 'المتوسط العام' : 'Period Average'}
-                      </div>
-                      <div className="font-tabular text-base font-extrabold mt-0.5">
-                        {seriesSummary.avg.toLocaleString()}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl rf-surface-soft px-3.5 py-2.5">
-                      <div className="text-purple-900/65 dark:text-purple-200/70">
-                        {isAr ? 'آخر قراءة' : 'Latest Snapshot'}
-                      </div>
-                      <div className="font-tabular text-base font-extrabold text-amber-600 dark:text-amber-300 mt-0.5">
-                        {seriesSummary.latest.toLocaleString()}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="relative w-full overflow-x-auto">
-                    <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full min-w-[500px] h-64 overflow-visible">
-                      <defs>
-                        <linearGradient id="areaFillRoyal" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#A855F7" stopOpacity="0.52" />
-                          <stop offset="100%" stopColor="#7C3AED" stopOpacity="0.02" />
-                        </linearGradient>
-                      </defs>
-
-                      {yTicks.map((tickVal, idx) => {
-                        const y = padTop + (plotH / 4) * idx;
-                        return (
-                          <g key={idx}>
-                            <line
-                              x1={padLeft}
-                              x2={svgW - padRight}
-                              y1={y}
-                              y2={y}
-                              stroke="currentColor"
-                              strokeOpacity="0.14"
-                              strokeDasharray="4 4"
-                            />
-                            <text
-                              x={padLeft - 10}
-                              y={y + 4}
-                              textAnchor="end"
-                              className="fill-current opacity-70 text-[11px] font-tabular"
-                            >
-                              {formatCompactNum(tickVal)}
-                            </text>
-                          </g>
-                        );
-                      })}
-
-                      {chartType === 'line' ? (
-                        <>
-                          <path d={smoothAreaPath} fill="url(#areaFillRoyal)" />
+                    {chartType === 'line' ? (
+                      <>
+                        {smoothAreaPath && <path d={smoothAreaPath} fill="url(#areaFillRoyal)" />}
+                        {coords.length > 1 && (
                           <path
                             d={smoothLinePath}
                             fill="none"
@@ -794,7 +1055,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
                             strokeWidth="3.5"
                             strokeLinecap="round"
                           />
-                          {coords.map((pt, i) => (
+                        )}
+                        {coords.map((pt, i) => {
+                          const showLabel = i % labelStep === 0 || i === coords.length - 1;
+                          return (
                             <g
                               key={i}
                               onMouseEnter={() => setHoverIdx(i)}
@@ -805,96 +1069,106 @@ export const StatsView: React.FC<StatsViewProps> = ({
                               <circle
                                 cx={pt.x}
                                 cy={pt.y}
-                                r={hoverIdx === i ? 7.5 : 5}
+                                r={hoverIdx === i ? 7.5 : coords.length > 35 ? 3.5 : 5}
                                 fill={hoverIdx === i ? '#F59E0B' : '#FFFFFF'}
                                 stroke="#7C3AED"
                                 strokeWidth="2.5"
                               />
-                              <text
-                                x={pt.x}
-                                y={svgH - 8}
-                                textAnchor="middle"
-                                className="fill-current opacity-75 text-[11px] font-tabular"
-                              >
-                                {pt.label}
-                              </text>
-                            </g>
-                          ))}
-                        </>
-                      ) : (
-                        coords.map((pt, i) => {
-                          const barW = Math.min(46, plotW / Math.max(2, coords.length) - 16);
-                          const barH = Math.max(8, padTop + plotH - pt.y);
-                          return (
-                            <g
-                              key={i}
-                              onMouseEnter={() => setHoverIdx(i)}
-                              onMouseLeave={() => setHoverIdx(null)}
-                              onClick={() => setHoverIdx(hoverIdx === i ? null : i)}
-                              className="cursor-pointer"
-                            >
-                              <rect
-                                x={pt.x - barW / 2}
-                                y={pt.y}
-                                width={barW}
-                                height={barH}
-                                rx={8}
-                                fill={hoverIdx === i ? '#F59E0B' : '#9333EA'}
-                                fillOpacity="0.92"
-                              />
-                              <text
-                                x={pt.x}
-                                y={svgH - 8}
-                                textAnchor="middle"
-                                className="fill-current opacity-75 text-[11px] font-tabular"
-                              >
-                                {pt.label}
-                              </text>
+                              {showLabel && (
+                                <text
+                                  x={pt.x}
+                                  y={svgH - 8}
+                                  textAnchor="middle"
+                                  className="fill-current opacity-75 text-[11px] font-tabular"
+                                >
+                                  {pt.label}
+                                </text>
+                              )}
                             </g>
                           );
-                        })
-                      )}
-                    </svg>
-
-                    {hoverIdx !== null && coords[hoverIdx] && (
-                      <div className="mt-2 px-4 py-2.5 rounded-xl bg-[#2E1065] text-white text-xs inline-flex flex-wrap items-center gap-3 border border-purple-300/35 shadow-lg">
-                        <span className="font-tabular font-bold">
-                          {coords[hoverIdx].dateLabel} · {coords[hoverIdx].label}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-tabular font-bold text-[#E9D5FF]">
-                          {coords[hoverIdx].value.toLocaleString()} {t.viewers}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-amber-300">
-                          {isAr ? 'المتصدر:' : 'Top:'} {coords[hoverIdx].topSlug}
-                        </span>
-                      </div>
+                        })}
+                      </>
+                    ) : (
+                      coords.map((pt, i) => {
+                        const barW = Math.max(4, Math.min(46, plotW / Math.max(2, coords.length) - 8));
+                        const barH = Math.max(8, padTop + plotH - pt.y);
+                        const showLabel = i % labelStep === 0 || i === coords.length - 1;
+                        return (
+                          <g
+                            key={i}
+                            onMouseEnter={() => setHoverIdx(i)}
+                            onMouseLeave={() => setHoverIdx(null)}
+                            onClick={() => setHoverIdx(hoverIdx === i ? null : i)}
+                            className="cursor-pointer"
+                          >
+                            <rect
+                              x={pt.x - barW / 2}
+                              y={pt.y}
+                              width={barW}
+                              height={barH}
+                              rx={Math.min(8, barW / 2)}
+                              fill={hoverIdx === i ? '#F59E0B' : '#9333EA'}
+                              fillOpacity="0.92"
+                            />
+                            {showLabel && (
+                              <text
+                                x={pt.x}
+                                y={svgH - 8}
+                                textAnchor="middle"
+                                className="fill-current opacity-75 text-[11px] font-tabular"
+                              >
+                                {pt.label}
+                              </text>
+                            )}
+                          </g>
+                        );
+                      })
                     )}
-                  </div>
-                </>
+                  </svg>
+
+                  {hoverIdx !== null && coords[hoverIdx] && (
+                    <div className="mt-2 px-4 py-2.5 rounded-xl bg-[#2E1065] text-white text-xs inline-flex flex-wrap items-center gap-3 border border-purple-300/35 shadow-lg">
+                      <span className="font-tabular font-bold">
+                        {coords[hoverIdx].dateLabel} · {coords[hoverIdx].label}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-tabular font-bold text-[#E9D5FF]">
+                        {isAr ? 'الذروة:' : 'Peak:'} {coords[hoverIdx].value.toLocaleString()}
+                      </span>
+                      <span className="font-tabular text-emerald-300">
+                        {isAr ? 'المتوسط:' : 'Avg:'} {coords[hoverIdx].avgValue.toLocaleString()}
+                      </span>
+                      <span className="font-tabular text-sky-300">
+                        {coords[hoverIdx].liveHours.toFixed(1)}h
+                      </span>
+                      <span className="text-amber-300">
+                        {isAr ? 'المتصدر:' : 'Top:'} {coords[hoverIdx].topSlug}
+                      </span>
+                    </div>
+                  )}
+                </div>
               ) : (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h2 className="font-display-rf text-lg sm:text-xl font-extrabold">
+                      <h3 className="font-display-rf text-base font-extrabold">
                         {isAr ? 'توزيع المشاهدين على أعلى القنوات الحية الآن' : 'Top Live Channels Audience Distribution'}
-                      </h2>
+                      </h3>
                       <p className="text-xs text-purple-900/65 dark:text-purple-200/75 mt-0.5">
                         {isAr
-                          ? 'أرقام حية مباشرة توضح حجم جمهور كل قناة ونسبتها من إجمالي البثوث.'
-                          : 'Real-time audience share breakdown across the highest-viewed active Kick streams.'}
+                          ? 'يبدأ تجميع السلسلة الزمنية تلقائياً على مدار الساعة ويُحفظ سنوياً في قاعدة البيانات.'
+                          : 'Time-series buckets accumulate automatically 24/7 and persist year-round.'}
                       </p>
                     </div>
                   </div>
 
                   {topChannelsBarData.length === 0 ? (
-                    <p className="text-xs text-purple-900/65 dark:text-purple-200/70 py-10 text-center">
+                    <p className="text-xs text-purple-900/65 dark:text-purple-200/70 py-8 text-center">
                       {isAr ? 'لا توجد قنوات حية مرصودة حالياً.' : 'No active live channels right now.'}
                     </p>
                   ) : (
                     <div className="space-y-2.5">
-                      {topChannelsBarData.slice(0, 8).map((ch) => (
+                      {topChannelsBarData.slice(0, 6).map((ch) => (
                         <div
                           key={ch.slug}
                           className="rounded-2xl rf-surface-soft p-3 hover:border-purple-400/50 transition-all space-y-1.5"
@@ -909,12 +1183,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                                 0{ch.rank}
                               </span>
                               <span className="font-bold text-sm truncate">{ch.displayName}</span>
-                              {ch.verified && (
-                                <CheckIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                              )}
-                              <span className="text-[11px] text-purple-900/60 dark:text-purple-200/65 truncate hidden sm:inline">
-                                · {isAr ? ch.categoryAr : ch.category}
-                              </span>
+                              {ch.verified && <CheckIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                             </button>
                             <div className="font-tabular font-bold shrink-0 flex items-center gap-2">
                               <span>{ch.viewersCount.toLocaleString()}</span>
@@ -933,27 +1202,103 @@ export const StatsView: React.FC<StatsViewProps> = ({
                       ))}
                     </div>
                   )}
+                </div>
+              )}
 
-                  {canCaptureSnapshot && (
-                    <div className="rounded-2xl border border-purple-400/25 bg-purple-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                      <span className="text-purple-900/80 dark:text-purple-100/85">
-                        {isAr
-                          ? `احفظ لقطتين على الأقل لتفعيل المنحنى الزمني التاريخي (المتوفر: ${snapshots.length}).`
-                          : `Save at least 2 hourly snapshots to unlock historical trend charts (saved: ${snapshots.length}).`}
-                      </span>
+              {/* ترتيب أبرز الستريمرز خلال الفترة المحددة */}
+              {mergedHistory.topStreamers.length > 0 && (
+                <div className="pt-4 border-t border-purple-300/20 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-extrabold">
+                      {isAr ? 'أبرز الستريمرز خلال هذه الفترة' : 'Top Streamers in Selected Period'}
+                    </h3>
+                    <span className="text-[11px] font-tabular opacity-70">
+                      {mergedHistory.topStreamers.length} {isAr ? 'صانع محتوى' : 'creators'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {mergedHistory.topStreamers.slice(0, 8).map((st, idx) => {
+                      const liveMatch = streams.find((s) => s.slug.toLowerCase() === st.slug.toLowerCase());
+                      return (
+                        <button
+                          key={st.slug}
+                          type="button"
+                          onClick={() => {
+                            if (liveMatch) onWatch(liveMatch);
+                            else if (onWatchSlug) onWatchSlug(st.slug);
+                          }}
+                          className="min-h-[48px] p-2.5 rounded-2xl rf-surface-soft hover:border-purple-400/50 transition-all flex items-center justify-between gap-2 text-start"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-lg bg-purple-500/20 text-[#7A00FF] dark:text-[#C9A8FF] font-tabular text-xs font-extrabold flex items-center justify-center shrink-0">
+                              #{idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">{st.displayName}</div>
+                              <div className="text-[11px] opacity-70 font-tabular">
+                                {st.liveHours.toFixed(1)}h {isAr ? 'بث' : 'live'}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="font-tabular text-xs font-extrabold text-amber-500 shrink-0">
+                            {st.peakViewers.toLocaleString()} {isAr ? 'ذروة' : 'peak'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* بطاقة التقرير اليومي المصوّر لآخر 24 ساعة */}
+              {latestReport && (
+                <div className="pt-4 border-t border-purple-300/20 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold">
+                        {isAr ? 'بطاقة تقرير آخر 24 ساعة المصوّرة' : 'Latest 24-Hour Visual Report Card'}
+                      </h3>
+                      <p className="text-[11px] opacity-75 font-tabular">
+                        {latestReport.date} · {isAr ? 'ذروة' : 'Peak'} {latestReport.peakViewers.toLocaleString()} ·{' '}
+                        {latestReport.totalLiveHours.toFixed(1)}h
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={async () => {
-                          setCapturing(true);
-                          await onCaptureSnapshot();
-                          setCapturing(false);
-                        }}
-                        disabled={capturing}
-                        className="px-3 py-1.5 rounded-xl rf-btn-primary font-bold shrink-0"
+                        onClick={() => setReportModalOpen(true)}
+                        className="min-h-[40px] px-3.5 py-1.5 rounded-xl rf-surface-soft hover:border-purple-400/50 text-xs font-bold flex items-center gap-1.5"
                       >
-                        {capturing ? '...' : t.captureSnapshot}
+                        <PlayIcon className="w-3.5 h-3.5" />
+                        <span>{t.previewCard}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingReport}
+                        onClick={async () => {
+                          setDownloadingReport(true);
+                          await downloadDailyReportPng(latestReport, lang);
+                          setDownloadingReport(false);
+                        }}
+                        className="min-h-[40px] px-3.5 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+                      >
+                        <DownloadIcon className="w-3.5 h-3.5" />
+                        <span>{downloadingReport ? '...' : t.downloadCard}</span>
                       </button>
                     </div>
+                  </div>
+                  {reportCardDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setReportModalOpen(true)}
+                      className="block w-full rounded-2xl overflow-hidden border border-purple-400/25 hover:border-purple-400/60 transition-all"
+                    >
+                      <img
+                        src={reportCardDataUrl}
+                        alt={isAr ? 'تقرير RESPECT LIVE اليومي' : 'RESPECT LIVE 24h Report'}
+                        className="w-full h-auto object-cover"
+                      />
+                    </button>
                   )}
                 </div>
               )}
@@ -1743,6 +2088,56 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 </div>
               )}
             </section>
+          </div>
+        </div>
+      )}
+      {reportModalOpen && latestReport && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 rf-glass flex items-center justify-center p-4"
+          onClick={() => setReportModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-4xl rounded-3xl rf-surface border border-purple-400/35 p-4 sm:p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display-rf text-base sm:text-lg font-extrabold">
+                  {isAr ? 'تقرير RESPECT LIVE اليومي · آخر 24 ساعة' : 'RESPECT LIVE · 24h Daily Report'}
+                </h3>
+                <p className="text-xs opacity-75 font-tabular">{latestReport.date}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={downloadingReport}
+                  onClick={async () => {
+                    setDownloadingReport(true);
+                    await downloadDailyReportPng(latestReport, lang);
+                    setDownloadingReport(false);
+                  }}
+                  className="min-h-[40px] px-4 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <DownloadIcon className="w-4 h-4" />
+                  <span>{downloadingReport ? '...' : t.downloadCard}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportModalOpen(false)}
+                  aria-label={t.close}
+                  className="min-h-[40px] min-w-[40px] rounded-xl rf-surface-soft flex items-center justify-center hover:bg-purple-500/15"
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            {reportCardDataUrl && (
+              <img
+                src={reportCardDataUrl}
+                alt={isAr ? 'تقرير RESPECT LIVE اليومي' : 'RESPECT LIVE 24h Report'}
+                className="w-full h-auto rounded-2xl border border-purple-400/25"
+              />
+            )}
           </div>
         </div>
       )}

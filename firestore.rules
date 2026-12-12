@@ -151,9 +151,21 @@ service cloud.firestore {
         data.watchedAt == request.time;
     }
 
+    function isValidUserSettingsNotif(data) {
+      return (!('notifMode' in data) || data.notifMode in ['all', 'selected', 'off']) &&
+        (!('notifSelectedSlugs' in data) || isValidStringList(data.notifSelectedSlugs, 200, 64)) &&
+        (!('notifAdminBroadcasts' in data) || data.notifAdminBroadcasts is bool) &&
+        (!('notifDailyReport' in data) || data.notifDailyReport is bool);
+    }
+
     function isValidUserSettings(data, userId) {
       return data.keys().hasAll(['ownerId', 'language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume', 'defaultQuality', 'smartContinuity', 'pushNotifications', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume', 'defaultQuality', 'smartContinuity', 'pushNotifications', 'translationEnabled', 'captionsEnabled', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume',
+          'defaultQuality', 'smartContinuity', 'pushNotifications', 'translationEnabled',
+          'captionsEnabled', 'notifMode', 'notifSelectedSlugs', 'notifAdminBroadcasts',
+          'notifDailyReport', 'updatedAt'
+        ]) &&
         data.ownerId is string && data.ownerId == userId &&
         data.language in ['ar', 'en'] &&
         data.theme in ['dark', 'light', 'auto'] &&
@@ -165,18 +177,21 @@ service cloud.firestore {
         data.pushNotifications is bool &&
         (!('translationEnabled' in data) || data.translationEnabled is bool) &&
         (!('captionsEnabled' in data) || data.captionsEnabled is bool) &&
+        isValidUserSettingsNotif(data) &&
         data.updatedAt == request.time;
     }
 
     function isValidNotification(data, userId, notifId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'body', 'type', 'isRead', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'ownerId', 'title', 'body', 'type', 'channelSlug', 'isRead', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'title', 'body', 'type', 'channelSlug', 'reportDate', 'reportData', 'isRead', 'createdAt']) &&
         data.id is string && data.id == notifId &&
         data.ownerId is string && data.ownerId == userId &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
         data.body is string && data.body.size() >= 1 && data.body.size() <= 400 &&
-        data.type in ['live', 'system', 'broadcast'] &&
+        data.type in ['live', 'system', 'broadcast', 'daily_report'] &&
         (!('channelSlug' in data) || (data.channelSlug is string && data.channelSlug.size() <= 64)) &&
+        (!('reportDate' in data) || (data.reportDate is string && data.reportDate.size() <= 24)) &&
+        (!('reportData' in data) || (data.reportData is string && data.reportData.size() <= 1400)) &&
         data.isRead is bool &&
         data.createdAt is timestamp;
     }
@@ -744,6 +759,49 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidDailyStatsCore(data, dayId) {
+      return data.dayKey is string && data.dayKey == dayId &&
+        data.dayKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.avgViewers is number && data.avgViewers >= 0 && data.avgViewers <= 50000000 &&
+        data.peakViewers is number && data.peakViewers >= 0 && data.peakViewers <= 50000000 &&
+        data.activeChannelsMax is number && data.activeChannelsMax >= 0 && data.activeChannelsMax <= 1000000 &&
+        data.samplesCount is number && data.samplesCount >= 1 && data.samplesCount <= 100000 &&
+        data.totalLiveMinutes is number && data.totalLiveMinutes >= 0 && data.totalLiveMinutes <= 10000000 &&
+        data.recordedByUid is string && data.recordedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidDailyStatsTop(data) {
+      return data.top1Slug is string && data.top1Slug.size() >= 1 && data.top1Slug.size() <= 64 &&
+        data.top1Name is string && data.top1Name.size() >= 1 && data.top1Name.size() <= 80 &&
+        data.top1Peak is number && data.top1Peak >= 0 && data.top1Peak <= 50000000 &&
+        (!('top2Slug' in data) || (data.top2Slug is string && data.top2Slug.size() <= 64)) &&
+        (!('top2Name' in data) || (data.top2Name is string && data.top2Name.size() <= 80)) &&
+        (!('top2Peak' in data) || (data.top2Peak is number && data.top2Peak >= 0 && data.top2Peak <= 50000000)) &&
+        (!('top3Slug' in data) || (data.top3Slug is string && data.top3Slug.size() <= 64)) &&
+        (!('top3Name' in data) || (data.top3Name is string && data.top3Name.size() <= 80)) &&
+        (!('top3Peak' in data) || (data.top3Peak is number && data.top3Peak >= 0 && data.top3Peak <= 50000000));
+    }
+
+    function isValidDailyStats(data, dayId) {
+      return data.keys().hasAll([
+          'dayKey', 'avgViewers', 'peakViewers', 'activeChannelsMax',
+          'samplesCount', 'totalLiveMinutes', 'top1Slug', 'top1Name', 'top1Peak',
+          'recordedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'dayKey', 'avgViewers', 'peakViewers', 'activeChannelsMax',
+          'samplesCount', 'totalLiveMinutes',
+          'top1Slug', 'top1Name', 'top1Peak',
+          'top2Slug', 'top2Name', 'top2Peak',
+          'top3Slug', 'top3Name', 'top3Peak',
+          'recordedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDailyStatsCore(data, dayId) &&
+        isValidDailyStatsTop(data);
+    }
+
     // Users Collection (PII-isolated)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -830,7 +888,13 @@ service cloud.firestore {
         allow update: if isValidId(userId) && settingId == 'preferences' && isOwner(userId) &&
           isValidUserSettings(incoming(), userId) &&
           incoming().ownerId == existing().ownerId &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume', 'defaultQuality', 'smartContinuity', 'pushNotifications', 'translationEnabled', 'captionsEnabled', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume',
+            'defaultQuality', 'smartContinuity', 'pushNotifications',
+            'translationEnabled', 'captionsEnabled',
+            'notifMode', 'notifSelectedSlugs', 'notifAdminBroadcasts',
+            'notifDailyReport', 'updatedAt'
+          ]);
       }
 
       // User notifications subcollection
@@ -1046,6 +1110,27 @@ service cloud.firestore {
       allow delete: if isValidId(requestId) && (
         isAdmin() || (isSignedIn() && existing().requesterUid == request.auth.uid)
       );
+    }
+
+    // Permanent Compacted Daily Stats Rollups (Year-Round Analytics)
+    match /daily_stats/{dayId} {
+      allow get: if isValidId(dayId);
+      allow list: if resource.data.peakViewers >= 0;
+      allow create: if isValidId(dayId) && isVerified() &&
+        isNotBanned(request.auth.uid) &&
+        isValidDailyStats(incoming(), dayId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(dayId) && (
+        isAdmin() ||
+        (isVerified() &&
+          isNotBanned(request.auth.uid) &&
+          isValidDailyStats(incoming(), dayId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().samplesCount >= existing().samplesCount &&
+          incoming().peakViewers >= existing().peakViewers &&
+          incoming().totalLiveMinutes >= existing().totalLiveMinutes)
+      );
+      allow delete: if isValidId(dayId) && isAdmin();
     }
   }
 }
