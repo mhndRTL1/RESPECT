@@ -1,4 +1,4 @@
-import { KickStreamItem, RespectStreamerEntry } from '../types';
+import type { KickStreamItem, RespectStreamerEntry } from '../types.ts';
 
 export const RESPECT_ROSTER: RespectStreamerEntry[] = [
   // المباشرون / الأولوية العليا

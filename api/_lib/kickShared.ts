@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
-import { RESPECT_ROSTER, RESPECT_ROSTER_MAP } from '../../src/data/respectRoster';
+import { RESPECT_ROSTER, RESPECT_ROSTER_MAP } from '../../src/data/respectRoster.ts';
 import type {
   KickPreviousBroadcastSummary,
   KickSocialLinks,
   KickStreamItem,
-} from '../../src/types';
+} from '../../src/types.ts';
 
 export const PROXY_URL = 'https://kick-proxy.mhnd-respect.workers.dev';
 export const ADMIN_EMAIL = 'respect.mhnd@gmail.com';

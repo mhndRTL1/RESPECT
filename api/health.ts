@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { PROXY_URL, RESPECT_ROSTER, setSecurityHeaders } from './_lib/kickShared';
+import { PROXY_URL, RESPECT_ROSTER, setSecurityHeaders } from './_lib/kickShared.ts';
 
 export default async function handler(_req: IncomingMessage, res: ServerResponse) {
   setSecurityHeaders(res);

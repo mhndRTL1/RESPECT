@@ -8,7 +8,7 @@ import {
   resolveHlsMediaContentType,
   resolveSignedHlsUri,
   setSecurityHeaders,
-} from './_lib/kickShared';
+} from './_lib/kickShared.ts';
 
 const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 const MAX_SEGMENT_BYTES = 25 * 1024 * 1024;

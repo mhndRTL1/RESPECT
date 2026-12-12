@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { searchKickChannelsReal, setSecurityHeaders } from '../_lib/kickShared';
+import { searchKickChannelsReal, setSecurityHeaders } from '../_lib/kickShared.ts';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   setSecurityHeaders(res);

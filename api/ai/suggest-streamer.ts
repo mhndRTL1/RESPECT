@@ -5,7 +5,7 @@ import {
   RESPECT_ROSTER_MAP,
   fetchKickStreamsReal,
   setSecurityHeaders,
-} from '../_lib/kickShared';
+} from '../_lib/kickShared.ts';
 
 interface StreamCandidate {
   slug: string;

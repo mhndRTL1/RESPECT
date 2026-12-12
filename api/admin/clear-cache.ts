@@ -3,7 +3,7 @@ import {
   clearSharedCache,
   setSecurityHeaders,
   verifyAdminBearerToken,
-} from '../_lib/kickShared';
+} from '../_lib/kickShared.ts';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   setSecurityHeaders(res);

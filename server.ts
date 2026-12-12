@@ -25,7 +25,7 @@ import {
   setSecurityHeaders,
   startRosterBackgroundWarming,
   verifyAdminBearerToken,
-} from './api/_lib/kickShared';
+} from './api/_lib/kickShared.ts';
 
 dotenv.config();
 
