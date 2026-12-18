@@ -2,7 +2,20 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Hls from 'hls.js';
 import { fetchKickChannel } from '../lib/kickApi';
 import { mediaUnlocker } from '../lib/mediaUnlocker';
-import heroRoyalStageImg from '../assets/images/hero_royal_stage_1796593178939.jpg';
+import {
+  AdaptiveBandwidthEstimator,
+  DecoderHealthMonitor,
+  NetworkProfile,
+  PredictiveAbrController,
+  RouteCircuitBreaker,
+  computeAccurateBufferAhead,
+  computeBufferGuardPlaybackRate,
+  computeResilienceScore,
+  detectDeviceProfile,
+  isDirectCorsReadyHost,
+  parseJwtExpiryMs,
+} from '../lib/streamResilienceEngine';
+import { createResilientHlsLoaderClass } from '../lib/resilientHlsLoader';
 import {
   KickReplayItem,
   KickStreamItem,
@@ -13,24 +26,14 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import { sanitizeMediaUrl } from './admin/adminShared';
 import { PlayerTelemetryPanel } from './PlayerTelemetryPanel';
+import { PlayerHudOverlay, PlayerHudQualityOption } from './PlayerHudOverlay';
 import {
-  CameraIcon,
-  CaptionsIcon,
-  ClockIcon,
-  EyeIcon,
-  FullscreenIcon,
-  LockIcon,
-  MuteIcon,
-  PauseIcon,
-  PipIcon,
-  PlayIcon,
   RefreshIcon,
+  RespectHexBadge,
+  RespectSkylineBackdrop,
+  RespectStackedWordmark,
   SignalIcon,
-  SlidersIcon,
-  SparkIcon,
-  TheaterIcon,
   VolumeIcon,
-  ZapIcon,
 } from './icons/CustomIcons';
 
 interface SmartPlayerProps {
@@ -63,7 +66,6 @@ interface QualityLevelOption {
 
 type VideoVisualPreset = 'standard' | 'bright' | 'vivid' | 'night';
 type AudioEqPreset = 'normal' | 'voice' | 'bass' | 'boost150' | 'boost200';
-type NetworkProfile = 'auto' | 'weak-saver' | 'low-latency';
 
 interface NavigatorConnectionLike {
   effectiveType?: string;
@@ -73,9 +75,6 @@ interface NavigatorConnectionLike {
   addEventListener?: (type: string, listener: () => void) => void;
   removeEventListener?: (type: string, listener: () => void) => void;
 }
-
-const STAGE_BACKDROP_URL = heroRoyalStageImg;
-const PLAYBACK_RATES = [0.5, 1, 1.25, 1.5, 2] as const;
 
 function getNavigatorConnection(): NavigatorConnectionLike | null {
   if (typeof navigator === 'undefined') return null;
@@ -87,44 +86,13 @@ function getNavigatorConnection(): NavigatorConnectionLike | null {
   return nav.connection || nav.mozConnection || nav.webkitConnection || null;
 }
 
-function isDirectCorsReadyUrl(urlStr: string | null | undefined): boolean {
-  if (!urlStr) return false;
-  try {
-    const host = new URL(urlStr).hostname.toLowerCase();
-    if (host.includes('.playback.live-video.net')) return false;
-    return (
-      host.endsWith('.playlist.live-video.net') ||
-      host.endsWith('.hls.live-video.net') ||
-      host === 'stream.kick.com' ||
-      host.endsWith('.stream.kick.com') ||
-      host === 'clips.kick.com' ||
-      host.endsWith('.clips.kick.com')
-    );
-  } catch {
-    return false;
-  }
-}
-
-function getSortedLevelIndicesAsc(levels: Array<{ bitrate?: number; height?: number }>): number[] {
-  return levels
-    .map((lvl, index) => ({
-      index,
-      score: (lvl.height || 0) * 10_000_000 + (lvl.bitrate || 0),
-    }))
-    .sort((a, b) => a.score - b.score)
-    .map((item) => item.index);
-}
-
-function formatMediaTime(totalSec: number): string {
-  if (!Number.isFinite(totalSec) || totalSec < 0) return '0:00';
-  const s = Math.floor(totalSec);
-  const hrs = Math.floor(s / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  const secs = s % 60;
-  if (hrs > 0) {
-    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-  return `${mins}:${String(secs).padStart(2, '0')}`;
+function toLevelInfoList(levels: Array<{ bitrate?: number; height?: number; frameRate?: number }>) {
+  return levels.map((lvl, index) => ({
+    index,
+    bitrate: lvl.bitrate || 0,
+    height: lvl.height || 0,
+    frameRate: lvl.frameRate,
+  }));
 }
 
 function formatUptime(startedAt: string): string {
@@ -240,14 +208,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const [liveViewers, setLiveViewers] = useState(channel.viewersCount);
   const [isChannelLive, setIsChannelLive] = useState(channel.isLive);
   const [uptimeText, setUptimeText] = useState(() => formatUptime(channel.startedAt));
-  const [showQualityMenu, setShowQualityMenu] = useState(false);
-  const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsOpenRef = useRef(false);
+  settingsOpenRef.current = settingsOpen;
+  const [hudVisible, setHudVisible] = useState(true);
+  const lastPointerTypeRef = useRef<string>('mouse');
+  const [showCustomHlsForm, setShowCustomHlsForm] = useState(false);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
   const telemetryOpenRef = useRef(false);
   telemetryOpenRef.current = telemetryOpen;
   const compactRef = useRef(compact);
   compactRef.current = compact;
-  const [fsControlsVisible, setFsControlsVisible] = useState(false);
   const [tapSkipFeedback, setTapSkipFeedback] = useState<'back' | 'fwd' | null>(null);
   const [snapshotNotice, setSnapshotNotice] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -286,8 +257,34 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   latestBandwidthRef.current = bandwidthMbps;
   const lastBufferPushRef = useRef<number>(0);
   const fragNetworkErrorCountRef = useRef<number>(0);
+  const proxyFallbackTriedRef = useRef<boolean>(false);
+  const lastUrlForProxyResetRef = useRef<string | null>(null);
+  const lastStartLoadAtRef = useRef<number>(0);
   const waitingDebounceTimerRef = useRef<number | null>(null);
   const lowLatencyDemotedRef = useRef<boolean>(false);
+  const hasRenderedFrameRef = useRef<boolean>(false);
+  hasRenderedFrameRef.current = hasRenderedFrame;
+  const authRefreshTriedRef = useRef<boolean>(false);
+  const tokenRefreshTimerRef = useRef<number | null>(null);
+  const latestMasterUrlRef = useRef<string | null>(channel.playbackUrl);
+  const silentTokenRefreshInFlightRef = useRef<boolean>(false);
+  const deviceProfileRef = useRef(detectDeviceProfile());
+  const bwEstimatorRef = useRef(new AdaptiveBandwidthEstimator());
+  const circuitBreakerRef = useRef(new RouteCircuitBreaker());
+  const abrControllerRef = useRef(new PredictiveAbrController());
+  const decoderMonitorRef = useRef(new DecoderHealthMonitor());
+  const currentBufferRef = useRef<number>(0);
+  const lastAppliedMicroRateRef = useRef<number>(1.0);
+  const isBehindLiveRef = useRef<boolean>(false);
+  const weakConnRecoverTimerRef = useRef<number | null>(null);
+  const lastDropRatePctRef = useRef<number>(0);
+  const avgFragDurationRef = useRef<number>(2.0);
+  const lastLatencySecRef = useRef<number | null>(null);
+  const targetSyncSecRef = useRef<number>(8);
+  const nativeRetryCountRef = useRef<number>(0);
+  const nativeRetryTimerRef = useRef<number | null>(null);
+  const useHlsProxyFallbackRef = useRef<boolean>(useHlsProxyFallback);
+  useHlsProxyFallbackRef.current = useHlsProxyFallback;
 
   const initialTelemetry: StreamTelemetrySnapshot = {
     downloadMbps: null,
@@ -312,6 +309,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     audioState: 'Active',
     adaptationState: 'stable',
     networkProfile: 'auto',
+    linkClass: 'good',
+    ttfbMs: null,
+    jitterMs: 0,
+    drainVelocity: 0,
+    microRate: 1.0,
+    hedgedWins: 0,
+    failoverSaves: 0,
+    lowEndGuard: deviceProfileRef.current.isLowEnd,
   };
   const telemetryRef = useRef<StreamTelemetrySnapshot>(initialTelemetry);
   const [telemetry, setTelemetry] = useState<StreamTelemetrySnapshot>(initialTelemetry);
@@ -356,19 +361,40 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   useEffect(() => {
     const conn = getNavigatorConnection();
     if (!conn || !conn.addEventListener) return;
-    const onConnChange = () => {
-      setIsConnectionWeak(
-        Boolean(
-          conn.saveData ||
-            conn.effectiveType === '2g' ||
-            conn.effectiveType === 'slow-2g' ||
-            conn.effectiveType === '3g' ||
-            (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 2.2)
-        )
+    const evaluateWeak = () =>
+      Boolean(
+        conn.saveData ||
+          conn.effectiveType === '2g' ||
+          conn.effectiveType === 'slow-2g' ||
+          conn.effectiveType === '3g' ||
+          (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 2.2)
       );
+    const onConnChange = () => {
+      const weak = evaluateWeak();
+      if (weak) {
+        if (weakConnRecoverTimerRef.current) {
+          window.clearTimeout(weakConnRecoverTimerRef.current);
+          weakConnRecoverTimerRef.current = null;
+        }
+        setIsConnectionWeak(true);
+      } else {
+        // Hysteresis: debounce recovery from weak -> normal for 6s to stop flapping
+        if (!weakConnRecoverTimerRef.current) {
+          weakConnRecoverTimerRef.current = window.setTimeout(() => {
+            weakConnRecoverTimerRef.current = null;
+            if (!evaluateWeak()) {
+              setIsConnectionWeak(false);
+            }
+          }, 6000);
+        }
+      }
     };
     conn.addEventListener('change', onConnChange);
     return () => {
+      if (weakConnRecoverTimerRef.current) {
+        window.clearTimeout(weakConnRecoverTimerRef.current);
+        weakConnRecoverTimerRef.current = null;
+      }
       conn.removeEventListener?.('change', onConnChange);
     };
   }, []);
@@ -422,6 +448,9 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   }, [allowCaptionsPolicy, effectiveCaptions, onToggleCaptions]);
 
   const isReplayMode = Boolean(activeReplay?.playbackUrl);
+  const activeReplayKey = activeReplay?.id
+    ? `${activeReplay.id}|${activeReplay.playbackUrl || ''}`
+    : activeReplay?.playbackUrl || '';
   const effectivePlaybackUrl = activeReplay?.playbackUrl || overrideHlsUrl || pinnedStreamUrl;
 
   // مزامنة كتم الصوت الخارجي + الاشتراك التلقائي في فتح الصوت فور أول تفاعل للمستخدم
@@ -488,6 +517,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
     if (slugChanged) {
       setPinnedStreamUrl(channel.playbackUrl);
+      latestMasterUrlRef.current = channel.playbackUrl;
       setOverrideHlsUrl(null);
       setUseHlsProxyFallback(false);
       setStreamError(null);
@@ -499,25 +529,36 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       dataConsumedBytesRef.current = 0;
       bandwidthHistoryRef.current = [];
       bufferHistoryRef.current = [];
+      bwEstimatorRef.current.reset();
+      circuitBreakerRef.current.reset();
+      abrControllerRef.current.reset();
+      decoderMonitorRef.current.reset();
+      currentBufferRef.current = 0;
+      lastAppliedMicroRateRef.current = 1.0;
+      nativeRetryCountRef.current = 0;
       setThumbBroken(false);
       setUserPlaying(true);
       setPlaybackRate(1);
       setCurrentTime(0);
       setSeekStart(0);
       setSeekEnd(0);
-      setShowQualityMenu(false);
-      setShowToolsMenu(false);
+      setSettingsOpen(false);
+      setShowCustomHlsForm(false);
+      setHudVisible(true);
       if (!mutedExternalRef.current) {
         setIsMuted(false);
         setAutoplayBlockedMuted(false);
       }
     } else if (!pinnedStreamUrlRef.current && channel.playbackUrl) {
+      latestMasterUrlRef.current = channel.playbackUrl;
       setPinnedStreamUrl(channel.playbackUrl);
     }
   }, [channel.slug, channel.playbackUrl, channel.viewersCount, channel.isLive, setUserPlaying]);
 
   useEffect(() => {
     setUseHlsProxyFallback(false);
+    proxyFallbackTriedRef.current = false;
+    authRefreshTriedRef.current = false;
     setStreamError(null);
     setReconnectingAttempt(0);
     setHasRenderedFrame(false);
@@ -529,10 +570,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       setIsMuted(false);
       setAutoplayBlockedMuted(false);
     }
-    if (!activeReplay) {
+    if (!activeReplayKey) {
       setPlaybackRate(1);
     }
-  }, [activeReplay, setUserPlaying]);
+  }, [activeReplayKey, setUserPlaying]);
 
   // مؤقت الإيقاف التلقائي
   useEffect(() => {
@@ -560,11 +601,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       const fsEl = document.fullscreenElement;
       const fsActive = Boolean(fsEl && (fsEl === container || container?.contains(fsEl)));
       setIsFullscreen(fsActive);
-      if (fsActive) {
-        setFsControlsVisible(true);
-      } else {
-        setFsControlsVisible(false);
-      }
+      setHudVisible(true);
     };
     const onWebkitBegin = () => setIsFullscreen(true);
     const onWebkitEnd = () => setIsFullscreen(false);
@@ -579,17 +616,28 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     };
   }, []);
 
-  const revealFsControlsTemporarily = useCallback(() => {
-    setFsControlsVisible(true);
+  const revealHudTemporarily = useCallback(() => {
+    setHudVisible(true);
     if (hideControlsTimerRef.current) {
       window.clearTimeout(hideControlsTimerRef.current);
     }
     hideControlsTimerRef.current = window.setTimeout(() => {
-      setFsControlsVisible(false);
-      setShowQualityMenu(false);
-      setShowToolsMenu(false);
-    }, 3200);
+      if (!settingsOpenRef.current && userIntentPlayingRef.current) {
+        setHudVisible(false);
+      }
+    }, 3400);
   }, []);
+
+  useEffect(() => {
+    if (!isPlaying || settingsOpen) {
+      setHudVisible(true);
+      if (hideControlsTimerRef.current) {
+        window.clearTimeout(hideControlsTimerRef.current);
+      }
+    } else if (effectivePlaybackUrl) {
+      revealHudTemporarily();
+    }
+  }, [isPlaying, settingsOpen, effectivePlaybackUrl, revealHudTemporarily]);
 
   useEffect(() => {
     return () => {
@@ -616,10 +664,16 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
       const corsReady =
         useHlsProxyFallback ||
-        isDirectCorsReadyUrl(effectivePlaybackUrl) ||
+        isDirectCorsReadyHost(effectivePlaybackUrl) ||
         Boolean(effectivePlaybackUrl?.includes('.playback.live-video.net'));
       if (!corsReady) {
-        setUseHlsProxyFallback(true);
+        setSnapshotNotice(
+          langRef.current === 'ar'
+            ? 'معادل الصوت غير متاح لهذا الرابط الخارجي (تم الحفاظ على الصوت)'
+            : 'EQ unavailable for this external stream (audio preserved)'
+        );
+        scheduleUiTimeout(() => setSnapshotNotice(null), 2600);
+        return;
       }
 
       try {
@@ -674,7 +728,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         // المتصفح لم يسمح بمعالجة الصوت
       }
     },
-    [useHlsProxyFallback, effectivePlaybackUrl]
+    [useHlsProxyFallback, effectivePlaybackUrl, scheduleUiTimeout]
   );
 
   // تحديث حالة القناة بدون إعادة تحميل البث النشط
@@ -690,6 +744,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         onViewersUpdate?.(channel.slug, res.channel.viewersCount, res.channel.isLive);
 
         if (res.channel.playbackUrl) {
+          latestMasterUrlRef.current = res.channel.playbackUrl;
           if (forceReloadStream) {
             if (res.channel.playbackUrl === pinnedStreamUrl) {
               setReloadNonce((n) => n + 1);
@@ -739,6 +794,102 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     }, 90_000);
     return () => clearInterval(interval);
   }, [channel.slug, syncEnabled]);
+
+  // تجديد استباقي صامت لتوكن البث (Kick/IVS JWT) دون هدم Hls أو إعادة تشغيل البث إطلاقاً
+  useEffect(() => {
+    let cancelled = false;
+
+    const clearTimer = () => {
+      if (tokenRefreshTimerRef.current) {
+        window.clearTimeout(tokenRefreshTimerRef.current);
+        tokenRefreshTimerRef.current = null;
+      }
+    };
+
+    if (isReplayMode || overrideHlsUrl || !pinnedStreamUrl) {
+      clearTimer();
+      return;
+    }
+
+    // Ensure ref starts with current stream URL when first loaded
+    if (!latestMasterUrlRef.current) {
+      latestMasterUrlRef.current = pinnedStreamUrl;
+    }
+
+    const scheduleNext = (urlForExp: string) => {
+      clearTimer();
+      const expMs = parseJwtExpiryMs(urlForExp);
+      if (!expMs || cancelled) return;
+
+      const refreshInMs = Math.max(30_000, expMs - Date.now() - 90_000);
+      tokenRefreshTimerRef.current = window.setTimeout(() => {
+        tokenRefreshTimerRef.current = null;
+        if (cancelled) return;
+        const slug = activeSlugRef.current;
+        void fetchKickChannel(slug)
+          .then(async (res) => {
+            if (cancelled || activeSlugRef.current !== slug) return;
+            const nextUrl = res.channel.playbackUrl;
+            setLiveViewers(res.channel.viewersCount);
+            setIsChannelLive(res.channel.isLive);
+            if (!nextUrl) {
+              scheduleNext(urlForExp);
+              return;
+            }
+            if (nextUrl === latestMasterUrlRef.current) {
+              scheduleNext(nextUrl);
+              return;
+            }
+
+            // Pre-validate refreshed manifest URL and rotate in-place via latestMasterUrlRef
+            // (never calls setPinnedStreamUrl, so Hls & video buffer stay 100% uninterrupted!)
+            const needsProxy =
+              nextUrl.includes('.playback.live-video.net') || useHlsProxyFallbackRef.current;
+            const probeUrl = needsProxy
+              ? `/api/hls-proxy?url=${encodeURIComponent(nextUrl)}`
+              : nextUrl;
+            const controller = new AbortController();
+            const probeTimer = window.setTimeout(() => controller.abort(), 6000);
+            try {
+              const probeRes = await fetch(probeUrl, { method: 'GET', signal: controller.signal });
+              if (cancelled || activeSlugRef.current !== slug) return;
+              if (probeRes.ok) {
+                const text = await probeRes.text().catch(() => '');
+                if (text.includes('#EXTM3U')) {
+                  authRefreshTriedRef.current = false;
+                  latestMasterUrlRef.current = nextUrl;
+                  scheduleNext(nextUrl);
+                  return;
+                }
+              }
+            } catch {
+              // Retry softly in 45s without disturbing active playback
+            } finally {
+              window.clearTimeout(probeTimer);
+            }
+            if (!cancelled) {
+              tokenRefreshTimerRef.current = window.setTimeout(() => {
+                if (!cancelled) scheduleNext(latestMasterUrlRef.current || urlForExp);
+              }, 45_000);
+            }
+          })
+          .catch(() => {
+            if (!cancelled) {
+              tokenRefreshTimerRef.current = window.setTimeout(() => {
+                if (!cancelled) scheduleNext(latestMasterUrlRef.current || urlForExp);
+              }, 45_000);
+            }
+          });
+      }, refreshInMs);
+    };
+
+    scheduleNext(latestMasterUrlRef.current || pinnedStreamUrl);
+
+    return () => {
+      cancelled = true;
+      clearTimer();
+    };
+  }, [pinnedStreamUrl, overrideHlsUrl, isReplayMode, channel.slug]);
 
   useEffect(() => {
     if (compact || !onTrackWatchMinute || !effectivePlaybackUrl || !isPlaying) return;
@@ -955,11 +1106,30 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       hlsRef.current = null;
     }
 
+    if (lastUrlForProxyResetRef.current !== effectivePlaybackUrl) {
+      lastUrlForProxyResetRef.current = effectivePlaybackUrl;
+      proxyFallbackTriedRef.current = false;
+      authRefreshTriedRef.current = false;
+      circuitBreakerRef.current.reset();
+    }
+
+    if (nativeRetryTimerRef.current) {
+      window.clearTimeout(nativeRetryTimerRef.current);
+      nativeRetryTimerRef.current = null;
+    }
+    nativeRetryCountRef.current = 0;
+
     setLevelOptions([]);
     setBufferSeconds(0);
+    currentBufferRef.current = 0;
     lastBufferPushRef.current = 0;
     fragNetworkErrorCountRef.current = 0;
     lowLatencyDemotedRef.current = false;
+    lastStartLoadAtRef.current = 0;
+    lastAppliedMicroRateRef.current = 1.0;
+    bwEstimatorRef.current.reset();
+    abrControllerRef.current.reset();
+    decoderMonitorRef.current.reset();
     setBandwidthMbps(null);
     setStreamError(null);
     setReconnectingAttempt(0);
@@ -998,7 +1168,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         void attemptUnmutedPlayRef.current(video);
       };
       const onMp4Error = () => {
-        if (!shouldUseProxy && !useHlsProxyFallback) {
+        if (!shouldUseProxy && !useHlsProxyFallback && !proxyFallbackTriedRef.current) {
+          proxyFallbackTriedRef.current = true;
           setUseHlsProxyFallback(true);
           return;
         }
@@ -1013,7 +1184,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       };
     }
 
+    const deviceProfile = deviceProfileRef.current;
+    const isSurvivor = networkProfileRef.current === 'survivor';
     const weakNetMode =
+      isSurvivor ||
       networkProfileRef.current === 'weak-saver' ||
       (networkProfileRef.current === 'auto' && isConnectionWeakRef.current);
     const lowLatency =
@@ -1024,58 +1198,102 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         !lowLatencyDemotedRef.current);
 
     const configuredMaxBuffer = maxBufferCfgRef.current;
-    const maxBufferSec = weakNetMode
-      ? Math.max(60, configuredMaxBuffer)
-      : lowLatency
-        ? Math.min(26, configuredMaxBuffer)
-        : configuredMaxBuffer;
+    const rawMaxBufferSec = isSurvivor
+      ? Math.max(48, configuredMaxBuffer)
+      : weakNetMode
+        ? Math.max(42, configuredMaxBuffer)
+        : lowLatency
+          ? Math.min(24, configuredMaxBuffer)
+          : Math.max(30, configuredMaxBuffer);
+    const maxBufferSec = isSurvivor
+      ? Math.max(Math.min(rawMaxBufferSec, deviceProfile.maxBufferLengthCapSec), 32)
+      : Math.min(rawMaxBufferSec, deviceProfile.maxBufferLengthCapSec);
+
+    const liveSyncSec = lowLatency ? 4 : isSurvivor ? 14 : weakNetMode ? 12 : 8;
+    const liveMaxLatencySec = lowLatency ? 12 : isSurvivor ? 28 : weakNetMode ? 26 : 22;
+    targetSyncSecRef.current = liveSyncSec;
 
     if (Hls.isSupported()) {
+      const resilientLoaderClass = createResilientHlsLoaderClass({
+        circuitBreaker: circuitBreakerRef.current,
+        bandwidthEstimator: bwEstimatorRef.current,
+        getBufferAheadSec: () => currentBufferRef.current,
+        getForceProxy: () => useHlsProxyFallbackRef.current,
+        getLatestMasterUrl: () => latestMasterUrlRef.current,
+        // Keep hedging & transparent failover completely silent (tracked inside Diagnostics panel only)
+        onAuthError: () => {
+          if (isReplayModeRef.current || silentTokenRefreshInFlightRef.current) return;
+          silentTokenRefreshInFlightRef.current = true;
+          const slug = activeSlugRef.current;
+          void fetchKickChannel(slug)
+            .then((res) => {
+              if (activeSlugRef.current !== slug) return;
+              if (res.channel.playbackUrl) {
+                latestMasterUrlRef.current = res.channel.playbackUrl;
+                authRefreshTriedRef.current = false;
+              }
+            })
+            .catch(() => {
+              // Handled by fatal NETWORK_ERROR recovery if stream actually stalls
+            })
+            .finally(() => {
+              silentTokenRefreshInFlightRef.current = false;
+            });
+        },
+      });
+
       const hls = new Hls({
-        enableWorker: true,
+        loader: resilientLoaderClass,
+        enableWorker: deviceProfile.preferWorker,
         lowLatencyMode: lowLatency,
-        startLevel: 0,
-        abrEwmaDefaultEstimate: 320_000,
-        abrEwmaFastLive: 1.8,
-        abrEwmaSlowLive: 6.0,
-        abrEwmaFastVoD: 2.2,
-        abrEwmaSlowVoD: 7.0,
-        abrBandWidthFactor: weakNetMode ? 0.62 : 0.7,
-        abrBandWidthUpFactor: weakNetMode ? 0.45 : 0.55,
+        startLevel: -1,
+        abrEwmaDefaultEstimate: isSurvivor ? 350_000 : weakNetMode ? 500_000 : 1_500_000,
+        abrEwmaFastLive: 2.2,
+        abrEwmaSlowLive: 8.5,
+        abrEwmaFastVoD: 3.0,
+        abrEwmaSlowVoD: 9.0,
+        abrBandWidthFactor: isSurvivor ? 0.55 : weakNetMode ? 0.64 : 0.78,
+        abrBandWidthUpFactor: isSurvivor ? 0.35 : weakNetMode ? 0.45 : 0.62,
         maxBufferLength: maxBufferSec,
-        maxMaxBufferLength: Math.max(maxBufferSec * 2, 120),
-        maxBufferSize: 80 * 1000 * 1000,
-        backBufferLength: isReplayModeRef.current ? 90 : 40,
-        liveSyncDurationCount: lowLatency ? 2 : weakNetMode ? 6 : 5,
-        liveMaxLatencyDurationCount: lowLatency ? 10 : weakNetMode ? 28 : 18,
-        liveSyncOnStallIncrease: 1.5,
-        maxBufferHole: 1.5,
-        nudgeOffset: 0.25,
-        nudgeMaxRetry: 20,
-        maxFragLookUpTolerance: 0.25,
-        highBufferWatchdogPeriod: 2,
+        maxMaxBufferLength: Math.max(maxBufferSec * 2, isSurvivor ? 96 : 80),
+        maxBufferSize: deviceProfile.maxBufferSizeBytes,
+        backBufferLength: isReplayModeRef.current
+          ? Math.min(90, deviceProfile.backBufferCapSec * 2)
+          : deviceProfile.backBufferCapSec,
+        liveBackBufferLength: isReplayModeRef.current
+          ? undefined
+          : Math.min(20, deviceProfile.backBufferCapSec),
+        liveDurationInfinity: true,
+        liveSyncDuration: liveSyncSec,
+        liveMaxLatencyDuration: liveMaxLatencySec,
+        liveSyncOnStallIncrease: 1,
+        maxBufferHole: isSurvivor ? 1.1 : 0.8,
+        nudgeOffset: 0.15,
+        nudgeMaxRetry: 12,
+        maxFragLookUpTolerance: 0.3,
+        highBufferWatchdogPeriod: 3,
         manifestLoadPolicy: {
           default: {
-            maxTimeToFirstByteMs: 5500,
-            maxLoadTimeMs: 11000,
-            timeoutRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2200, backoff: 'exponential' },
-            errorRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2200, backoff: 'exponential' },
+            maxTimeToFirstByteMs: isSurvivor ? 14000 : 10000,
+            maxLoadTimeMs: isSurvivor ? 26000 : 20000,
+            timeoutRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
+            errorRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
           },
         },
         playlistLoadPolicy: {
           default: {
-            maxTimeToFirstByteMs: 5500,
-            maxLoadTimeMs: 11000,
-            timeoutRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2200, backoff: 'exponential' },
-            errorRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2200, backoff: 'exponential' },
+            maxTimeToFirstByteMs: isSurvivor ? 14000 : 10000,
+            maxLoadTimeMs: isSurvivor ? 24000 : 18000,
+            timeoutRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
+            errorRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
           },
         },
         fragLoadPolicy: {
           default: {
-            maxTimeToFirstByteMs: 5000,
-            maxLoadTimeMs: 11000,
-            timeoutRetry: { maxNumRetry: 3, retryDelayMs: 250, maxRetryDelayMs: 2000, backoff: 'exponential' },
-            errorRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2800, backoff: 'exponential' },
+            maxTimeToFirstByteMs: isSurvivor ? 16000 : 12000,
+            maxLoadTimeMs: isSurvivor ? 34000 : 28000,
+            timeoutRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
+            errorRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 4000, backoff: 'exponential' },
           },
         },
         xhrSetup: (xhr) => {
@@ -1110,9 +1328,11 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
         setLevelOptions(mapped);
 
-        const ascIndices = getSortedLevelIndicesAsc(data.levels);
+        const ascLevels = PredictiveAbrController.sortLevelsAsc(toLevelInfoList(data.levels));
+        const ascIndices = ascLevels.map((l) => l.index);
         const preferred = defaultQualityRef.current;
         const weakNow =
+          networkProfileRef.current === 'survivor' ||
           networkProfileRef.current === 'weak-saver' ||
           (networkProfileRef.current === 'auto' && isConnectionWeakRef.current);
 
@@ -1124,28 +1344,30 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             setActiveQuality(match.label);
           }
         } else if (weakNow && ascIndices.length > 0) {
-          // إبقاء ABR نشطاً مع سقف أمان منخفض وبداية فورية من أقل دقة
           const lowestIdx = ascIndices[0];
-          const safeCapIdx =
-            networkProfileRef.current === 'weak-saver'
-              ? lowestIdx
-              : ascIndices[Math.min(1, ascIndices.length - 1)];
+          const lockLowest =
+            networkProfileRef.current === 'survivor' ||
+            networkProfileRef.current === 'weak-saver';
+          const safeCapIdx = lockLowest
+            ? lowestIdx
+            : ascIndices[Math.min(1, ascIndices.length - 1)];
           hls.currentLevel = -1;
           hls.autoLevelCapping = safeCapIdx;
           hls.nextLevel = lowestIdx;
           const lowestOpt = mapped.find((m) => m.index === lowestIdx);
           if (lowestOpt) setActiveQuality(lowestOpt.label);
           setAdaptationState('step-down');
+        } else if (deviceProfile.deviceMaxHeightCap && ascLevels.length > 0) {
+          let capIdx = ascLevels[0].index;
+          for (const lvl of ascLevels) {
+            if (lvl.height <= deviceProfile.deviceMaxHeightCap) capIdx = lvl.index;
+          }
+          hls.currentLevel = -1;
+          hls.autoLevelCapping = capIdx;
+          setAdaptationState('stable');
         } else {
           hls.currentLevel = -1;
           hls.autoLevelCapping = -1;
-          if (ascIndices.length > 0) {
-            // انطلاقة فورية سريعة من أقل جودة ثم تصاعد تلقائي ذكي حسب سرعة الخط
-            const starterIdx = ascIndices[0];
-            hls.nextLevel = starterIdx;
-            const starterOpt = mapped.find((m) => m.index === starterIdx);
-            if (starterOpt) setActiveQuality(starterOpt.label);
-          }
         }
 
         if (!captionsRef.current) {
@@ -1180,14 +1402,40 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         fragLoadingStartedAtRef.current = Date.now();
       });
 
+      const stepDownOneSafeTier = (now: number, minGapMs = 5500) => {
+        if (
+          selectedQualityRef.current !== 'Auto' ||
+          isLockedRef.current ||
+          hls.levels.length <= 1 ||
+          now - lastStepDownAtRef.current <= minGapMs
+        ) {
+          return;
+        }
+        const levelInfos = toLevelInfoList(hls.levels);
+        const asc = PredictiveAbrController.sortLevelsAsc(levelInfos);
+        const activeIdx = PredictiveAbrController.resolveActiveLevel(
+          levelInfos,
+          hls.currentLevel,
+          hls.loadLevel,
+          hls.nextLoadLevel
+        );
+        const curPos = activeIdx >= 0 ? asc.findIndex((l) => l.index === activeIdx) : -1;
+        const targetIdx =
+          curPos > 0
+            ? asc[curPos - 1].index
+            : curPos === 0
+              ? asc[0].index
+              : asc[Math.max(0, Math.min(1, asc.length - 1))].index;
+        hls.autoLevelCapping = targetIdx;
+        hls.nextAutoLevel = targetIdx;
+        lastStepDownAtRef.current = now;
+        setAdaptationState('step-down');
+      };
+
       hls.on(Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED, () => {
         isFragLoadingRef.current = false;
-        if (selectedQualityRef.current === 'Auto' && !isLockedRef.current && hls.levels.length > 1) {
-          const asc = getSortedLevelIndicesAsc(hls.levels);
-          hls.autoLevelCapping = asc[0];
-          hls.nextLevel = asc[0];
-          setAdaptationState('step-down');
-        }
+        bwEstimatorRef.current.recordStall();
+        stepDownOneSafeTier(Date.now(), 4500);
       });
 
       hls.on(Hls.Events.FRAG_LOADED, (_e, data) => {
@@ -1202,33 +1450,61 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           if (typeof stats.total === 'number' && stats.total > 0) {
             dataConsumedBytesRef.current += stats.total;
           }
+          const fragDur = data.frag?.duration || 0;
+          if (fragDur > 0.4 && fragDur < 15) {
+            avgFragDurationRef.current = avgFragDurationRef.current * 0.7 + fragDur * 0.3;
+          }
           if (stats.total && stats.loading.end > stats.loading.start) {
-            const downloadSec = Math.max(0.02, (stats.loading.end - stats.loading.start) / 1000);
-            const mbps = (stats.total * 8) / (downloadSec * 1_000_000);
-            const rounded = Number(Math.min(120, Math.max(0.1, mbps)).toFixed(2));
-            setBandwidthMbps(rounded);
-            const fragDur = data.frag?.duration || 0;
+            const safeMbps = bwEstimatorRef.current.getSafeBandwidthMbps();
+            if (safeMbps !== null) {
+              setBandwidthMbps(safeMbps);
+            }
             if (fragDur > 0) {
               latestFragBitrateKbpsRef.current = Math.round((stats.total * 8) / (fragDur * 1000));
-              // إذا استغرق تحميل القطعة وقتاً قريباً من مدتها، نخفّض الجودة استباقياً قبل نفاد المخزن المؤقت
-              const now = Date.now();
+            }
+
+            if (
+              selectedQualityRef.current === 'Auto' &&
+              !isLockedRef.current &&
+              smartContinuityRef.current &&
+              hls.levels.length > 1
+            ) {
+              const levelInfos = toLevelInfoList(hls.levels);
+              const activeIdx = PredictiveAbrController.resolveActiveLevel(
+                levelInfos,
+                hls.currentLevel,
+                hls.loadLevel,
+                hls.nextLoadLevel
+              );
+              const decision = abrControllerRef.current.decide({
+                levels: levelInfos,
+                currentLevelIndex: activeIdx,
+                bufferSec: currentBufferRef.current,
+                safeBandwidthMbps: safeMbps,
+                drainVelocity: bwEstimatorRef.current.getDrainVelocity(),
+                jitterMs: bwEstimatorRef.current.getJitterMs(),
+                ttfbMs: bwEstimatorRef.current.getTtfbMs(),
+                healthyStreak: bwEstimatorRef.current.getHealthyStreak(),
+                networkProfile: networkProfileRef.current,
+                deviceProfile: deviceProfileRef.current,
+                isLocked: isLockedRef.current,
+                dropRatePct: lastDropRatePctRef.current,
+                avgFragDurationSec: avgFragDurationRef.current,
+              });
               if (
-                downloadSec > fragDur * 0.88 &&
-                selectedQualityRef.current === 'Auto' &&
-                !isLockedRef.current &&
-                smartContinuityRef.current &&
-                hls.levels.length > 1 &&
-                now - lastStepDownAtRef.current > 5000
+                decision.reason === 'step-down-danger' ||
+                decision.reason === 'step-down-runway' ||
+                decision.reason === 'cap-device' ||
+                decision.reason === 'cap-profile'
               ) {
-                const asc = getSortedLevelIndicesAsc(hls.levels);
-                const curPos = asc.indexOf(hls.currentLevel);
-                if (curPos > 0) {
-                  const lowerIdx = asc[curPos - 1];
-                  hls.autoLevelCapping = lowerIdx;
-                  hls.nextAutoLevel = lowerIdx;
-                  lastStepDownAtRef.current = now;
-                  setAdaptationState('step-down');
-                }
+                hls.autoLevelCapping = decision.targetLevelIndex;
+                hls.nextAutoLevel = decision.targetLevelIndex;
+                lastStepDownAtRef.current = Date.now();
+                setAdaptationState('step-down');
+              } else if (decision.reason === 'step-up-healthy') {
+                hls.autoLevelCapping = decision.shouldCap ? decision.targetLevelIndex : -1;
+                hls.nextAutoLevel = decision.targetLevelIndex;
+                setAdaptationState('step-up');
               }
             }
           }
@@ -1236,6 +1512,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       });
 
       hls.on(Hls.Events.ERROR, (_e, data) => {
+        const statusCode = data.response?.code || 0;
         if (!data.fatal) {
           if (
             data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
@@ -1245,33 +1522,35 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
             data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR
           ) {
-            // تخفيض الكمون المنخفض تلقائياً في وضع التلقائي عند أول تباطؤ لحماية الاستقرار
-            if (networkProfileRef.current === 'auto' && !lowLatencyDemotedRef.current) {
+            const now = Date.now();
+            bwEstimatorRef.current.recordStall();
+            if (
+              networkProfileRef.current === 'auto' &&
+              !lowLatencyDemotedRef.current &&
+              data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR
+            ) {
               lowLatencyDemotedRef.current = true;
               hls.config.lowLatencyMode = false;
-              hls.config.liveSyncDurationCount = 6;
-              hls.config.liveMaxLatencyDurationCount = 24;
+              hls.config.liveSyncDuration = 11;
+              hls.config.liveMaxLatencyDuration = 26;
+              targetSyncSecRef.current = 11;
             }
-            if (selectedQualityRef.current === 'Auto' && !isLockedRef.current && hls.levels.length > 1) {
-              const asc = getSortedLevelIndicesAsc(hls.levels);
-              const curPos = asc.indexOf(hls.currentLevel);
-              const targetIdx = curPos > 0 ? asc[curPos - 1] : asc[0];
-              hls.autoLevelCapping = targetIdx;
-              hls.nextAutoLevel = targetIdx;
-              lastStepDownAtRef.current = Date.now();
-              setAdaptationState('step-down');
-            }
-            if (
+            stepDownOneSafeTier(now, 6500);
+            const isNetLoadErr =
               data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
               data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
               data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
-              data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR
-            ) {
-              fragNetworkErrorCountRef.current += 1;
-              if (fragNetworkErrorCountRef.current >= 2 && !useHlsProxyFallback) {
-                fragNetworkErrorCountRef.current = 0;
-                setUseHlsProxyFallback(true);
+              data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR;
+            if (isNetLoadErr) {
+              const isCorsOrManifestIssue =
+                statusCode === 0 ||
+                data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR ||
+                data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT;
+              if (isCorsOrManifestIssue) {
+                fragNetworkErrorCountRef.current += 1;
               }
+              // Per-request failover inside resilientHlsLoader already protects transient drops
+              // without destroying Hls; only switch to full proxy mode on fatal manifest errors.
             }
           }
           return;
@@ -1281,7 +1560,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
           const now = Date.now();
-          if (now - lastMediaRecoverRef.current.ts < 4500 && !lastMediaRecoverRef.current.swapped) {
+          if (now - lastMediaRecoverRef.current.ts < 2500) {
+            return;
+          }
+          if (now - lastMediaRecoverRef.current.ts < 8000 && !lastMediaRecoverRef.current.swapped) {
             lastMediaRecoverRef.current = { ts: now, swapped: true };
             hls.swapAudioCodec();
             hls.recoverMediaError();
@@ -1299,7 +1581,36 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             return;
           }
 
-          if (!useHlsProxyFallback) {
+          if (
+            (statusCode === 401 || statusCode === 403) &&
+            !isReplayModeRef.current &&
+            !authRefreshTriedRef.current
+          ) {
+            authRefreshTriedRef.current = true;
+            const slug = activeSlugRef.current;
+            void fetchKickChannel(slug)
+              .then((res) => {
+                if (activeSlugRef.current !== slug) return;
+                if (res.channel.playbackUrl) {
+                  latestMasterUrlRef.current = res.channel.playbackUrl;
+                  authRefreshTriedRef.current = false;
+                  const resumePos =
+                    video.currentTime > 0 && isBehindLiveRef.current
+                      ? Math.max(0, video.currentTime)
+                      : -1;
+                  hls.startLoad(resumePos);
+                  return;
+                }
+                refreshFnRef.current(true);
+              })
+              .catch(() => {
+                refreshFnRef.current(true);
+              });
+            return;
+          }
+
+          if (!useHlsProxyFallback && !proxyFallbackTriedRef.current) {
+            proxyFallbackTriedRef.current = true;
             setUseHlsProxyFallback(true);
             return;
           }
@@ -1309,23 +1620,18 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             totalReconnectsRef.current += 1;
             const attempt = reconnectCountRef.current;
             setReconnectingAttempt(attempt);
+            stepDownOneSafeTier(Date.now(), 2000);
 
-            if (hls.levels.length > 1 && selectedQualityRef.current === 'Auto' && !isLockedRef.current) {
-              const asc = getSortedLevelIndicesAsc(hls.levels);
-              hls.autoLevelCapping = asc[0];
-              hls.nextLevel = asc[0];
-              setAdaptationState('step-down');
-            }
-
-            const delayMs = Math.min(4500, Math.round(450 * Math.pow(1.35, attempt - 1)));
+            const delayMs = Math.min(5000, Math.round(550 * Math.pow(1.4, attempt - 1)));
             reconnectTimerRef.current = window.setTimeout(() => {
-              if (attempt === 4 && !isReplayModeRef.current) {
+              if (attempt === 3 && !isReplayModeRef.current) {
                 refreshFnRef.current(true);
               } else {
                 const curPos =
-                  video.currentTime > 0 && !isReplayModeRef.current
+                  video.currentTime > 0 && (isReplayModeRef.current || isBehindLiveRef.current)
                     ? Math.max(0, video.currentTime)
                     : -1;
+                lastStartLoadAtRef.current = Date.now();
                 hls.startLoad(curPos);
               }
             }, delayMs);
@@ -1357,28 +1663,87 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         hlsRef.current = null;
       };
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = targetStreamUrl;
+      // Apple Native HLS (iOS Safari) with bounded exponential-backoff retry, stall recovery, and token refresh
+      const nativeBaseUrl = targetStreamUrl;
+      video.src = nativeBaseUrl;
       const onLoaded = () => {
+        nativeRetryCountRef.current = 0;
+        setReconnectingAttempt(0);
         setLoadingStream(false);
         setHasRenderedFrame(true);
         setProxyError(null);
+        setStreamError(null);
         codecHintRef.current = 'Apple Native HLS';
         video.playbackRate = playbackRateRef.current;
         void attemptUnmutedPlayRef.current(video);
       };
+      const scheduleNativeRetry = (forceRefreshToken = false) => {
+        if (isBrowserOfflineRef.current || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+          setIsBrowserOffline(true);
+          setLoadingStream(false);
+          return;
+        }
+        if (nativeRetryTimerRef.current) return;
+        const maxNativeRetries = Math.min(8, maxReconnectsRef.current);
+        if (nativeRetryCountRef.current >= maxNativeRetries) {
+          if (!useHlsProxyFallback && !proxyFallbackTriedRef.current) {
+            proxyFallbackTriedRef.current = true;
+            setUseHlsProxyFallback(true);
+            return;
+          }
+          setReconnectingAttempt(0);
+          setLoadingStream(false);
+          setStreamError(
+            langRef.current === 'ar'
+              ? 'تعذر استمرار تشغيل البث على المتصفح — اضغط لإعادة المحاولة.'
+              : 'Stream interrupted on Safari — tap to retry.'
+          );
+          return;
+        }
+        nativeRetryCountRef.current += 1;
+        totalReconnectsRef.current += 1;
+        const attempt = nativeRetryCountRef.current;
+        setReconnectingAttempt(attempt);
+        const delayMs = Math.min(6000, Math.round(700 * Math.pow(1.45, attempt - 1)));
+        nativeRetryTimerRef.current = window.setTimeout(() => {
+          nativeRetryTimerRef.current = null;
+          if ((forceRefreshToken || attempt === 3) && !isReplayModeRef.current) {
+            refreshFnRef.current(true);
+            return;
+          }
+          const sep = nativeBaseUrl.includes('?') ? '&' : '?';
+          video.src = `${nativeBaseUrl}${sep}_r=${Date.now()}`;
+          video.load();
+          if (userIntentPlayingRef.current) {
+            void attemptUnmutedPlayRef.current(video);
+          }
+        }, delayMs);
+      };
       const onError = () => {
-        if (!useHlsProxyFallback) {
+        if (nativeRetryCountRef.current === 0 && !useHlsProxyFallback && !proxyFallbackTriedRef.current) {
+          proxyFallbackTriedRef.current = true;
           setUseHlsProxyFallback(true);
           return;
         }
-        setLoadingStream(false);
-        setStreamError(langRef.current === 'ar' ? 'تعذر تشغيل تدفق HLS.' : 'Unable to play HLS stream.');
+        scheduleNativeRetry(nativeRetryCountRef.current === 2);
+      };
+      const onNativeStalled = () => {
+        if (!userIntentPlayingRef.current || video.paused || video.ended) return;
+        if (currentBufferRef.current < 0.3 && video.readyState < 3) {
+          scheduleNativeRetry(false);
+        }
       };
       video.addEventListener('loadedmetadata', onLoaded);
       video.addEventListener('error', onError);
+      video.addEventListener('stalled', onNativeStalled);
       return () => {
+        if (nativeRetryTimerRef.current) {
+          window.clearTimeout(nativeRetryTimerRef.current);
+          nativeRetryTimerRef.current = null;
+        }
         video.removeEventListener('loadedmetadata', onLoaded);
         video.removeEventListener('error', onError);
+        video.removeEventListener('stalled', onNativeStalled);
       };
     } else {
       setLoadingStream(false);
@@ -1391,39 +1756,64 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     const hls = hlsRef.current;
     if (!hls) return;
 
+    const deviceProfile = deviceProfileRef.current;
+    const isSurvivor = networkProfile === 'survivor';
     const weakNetMode =
-      networkProfile === 'weak-saver' || (networkProfile === 'auto' && isConnectionWeak);
+      isSurvivor || networkProfile === 'weak-saver' || (networkProfile === 'auto' && isConnectionWeak);
     const lowLatency =
       networkProfile === 'low-latency' ||
-      (networkProfile === 'auto' && Boolean(siteConfig?.scriptHlsLowLatency) && !isConnectionWeak);
+      (networkProfile === 'auto' &&
+        Boolean(siteConfig?.scriptHlsLowLatency) &&
+        !isConnectionWeak &&
+        !lowLatencyDemotedRef.current);
+
+    if (networkProfile === 'low-latency') {
+      lowLatencyDemotedRef.current = false;
+    }
 
     const configuredMaxBuffer = Math.min(90, Math.max(20, Number(siteConfig?.hlsMaxBufferSec ?? 45)));
-    const targetMaxBuffer = weakNetMode
-      ? Math.max(60, configuredMaxBuffer)
-      : lowLatency
-        ? Math.min(26, configuredMaxBuffer)
-        : configuredMaxBuffer;
+    const rawTargetMaxBuffer = isSurvivor
+      ? Math.max(48, configuredMaxBuffer)
+      : weakNetMode
+        ? Math.max(42, configuredMaxBuffer)
+        : lowLatency
+          ? Math.min(24, configuredMaxBuffer)
+          : Math.max(30, configuredMaxBuffer);
+    const targetMaxBuffer = isSurvivor
+      ? Math.max(Math.min(rawTargetMaxBuffer, deviceProfile.maxBufferLengthCapSec), 32)
+      : Math.min(rawTargetMaxBuffer, deviceProfile.maxBufferLengthCapSec);
 
     hls.config.lowLatencyMode = lowLatency;
     hls.config.maxBufferLength = targetMaxBuffer;
-    hls.config.maxMaxBufferLength = Math.max(targetMaxBuffer * 2, 120);
-    hls.config.abrBandWidthFactor = weakNetMode ? 0.65 : 0.85;
-    hls.config.abrBandWidthUpFactor = weakNetMode ? 0.45 : 0.68;
-    hls.config.liveSyncDurationCount = lowLatency ? 2 : weakNetMode ? 5 : 4;
-    hls.config.liveMaxLatencyDurationCount = lowLatency ? 8 : 24;
+    hls.config.maxMaxBufferLength = Math.max(targetMaxBuffer * 2, isSurvivor ? 96 : 80);
+    hls.config.abrBandWidthFactor = isSurvivor ? 0.55 : weakNetMode ? 0.64 : 0.78;
+    hls.config.abrBandWidthUpFactor = isSurvivor ? 0.35 : weakNetMode ? 0.45 : 0.62;
+    const syncSec = lowLatency ? 4 : isSurvivor ? 14 : weakNetMode ? 12 : 8;
+    hls.config.liveSyncDuration = syncSec;
+    hls.config.liveMaxLatencyDuration = lowLatency ? 12 : isSurvivor ? 28 : weakNetMode ? 26 : 22;
+    targetSyncSecRef.current = syncSec;
 
     if (!isLocked && selectedQuality === 'Auto' && hls.levels.length > 1) {
-      const asc = getSortedLevelIndicesAsc(hls.levels);
-      if (networkProfile === 'weak-saver') {
+      const asc = PredictiveAbrController.sortLevelsAsc(toLevelInfoList(hls.levels));
+      if (isSurvivor || networkProfile === 'weak-saver') {
         hls.currentLevel = -1;
-        hls.autoLevelCapping = asc[0];
-        hls.nextAutoLevel = asc[0];
+        hls.autoLevelCapping = asc[0].index;
+        hls.nextAutoLevel = asc[0].index;
         setAdaptationState('step-down');
       } else if (weakNetMode) {
         hls.currentLevel = -1;
-        hls.autoLevelCapping = asc[Math.min(1, asc.length - 1)];
+        hls.autoLevelCapping = asc[Math.min(1, asc.length - 1)].index;
         setAdaptationState('step-down');
-      } else {
+      } else if (deviceProfile.deviceMaxHeightCap) {
+        let capIdx = asc[0].index;
+        for (const lvl of asc) {
+          if (lvl.height <= deviceProfile.deviceMaxHeightCap) capIdx = lvl.index;
+        }
+        hls.currentLevel = -1;
+        hls.autoLevelCapping = capIdx;
+        setAdaptationState('stable');
+      } else if (Date.now() - lastStepDownAtRef.current > 10_000) {
+        // Only lift cap if we haven't stepped down recently (prevents flapping)
         hls.currentLevel = -1;
         hls.autoLevelCapping = -1;
         setAdaptationState('stable');
@@ -1437,7 +1827,6 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     isLocked,
     siteConfig?.scriptHlsLowLatency,
     siteConfig?.hlsMaxBufferSec,
-    levelOptions,
   ]);
 
   // فرض تشغيل/إغلاق مسارات الترجمة المدمجة (Closed Captions / TextTracks)
@@ -1473,22 +1862,12 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       const video = videoRef.current;
       const hls = hlsRef.current;
       const now = Date.now();
-      let currentBuffer = 0;
 
-      if (video && video.buffered.length > 0) {
-        for (let i = 0; i < video.buffered.length; i += 1) {
-          const s = video.buffered.start(i);
-          const e = video.buffered.end(i);
-          if (video.currentTime >= s - 0.5 && video.currentTime <= e) {
-            currentBuffer = Math.max(0, Number((e - video.currentTime).toFixed(1)));
-            break;
-          }
-        }
-        if (currentBuffer === 0) {
-          const lastEnd = video.buffered.end(video.buffered.length - 1);
-          currentBuffer = Math.max(0, Number((lastEnd - video.currentTime).toFixed(1)));
-        }
-      }
+      // Exact contiguous forward buffer (fixes gap-illusion bug)
+      const bufInfo = computeAccurateBufferAhead(video?.buffered, video?.currentTime ?? 0);
+      const currentBuffer = bufInfo.contiguousSec;
+      currentBufferRef.current = currentBuffer;
+      const drainVelocity = bwEstimatorRef.current.updateBufferTrend(currentBuffer, now);
 
       if (
         Math.abs(currentBuffer - lastBufferPushRef.current) >= 0.5 ||
@@ -1498,87 +1877,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         setBufferSeconds(currentBuffer);
       }
 
-      // حارس فك التجمّد: يتخطى الفجوات المخزنة بلطف ولا يصفّر التخزين عند التحميل النشط
-      if (
-        video &&
-        userIntentPlayingRef.current &&
-        !video.paused &&
-        !video.ended &&
-        !streamErrorRef.current &&
-        !isBrowserOfflineRef.current
-      ) {
-        if (Math.abs(video.currentTime - lastPlaybackClockRef.current.videoTime) > 0.05) {
-          lastPlaybackClockRef.current = { videoTime: video.currentTime, wallMs: now };
-        } else {
-          const stuckMs = now - lastPlaybackClockRef.current.wallMs;
-          let jumpedGap = false;
-          if (stuckMs > 1800 && video.buffered.length > 0) {
-            for (let i = 0; i < video.buffered.length; i += 1) {
-              const s = video.buffered.start(i);
-              const e = video.buffered.end(i);
-              if (s > video.currentTime + 0.05 && e > s + 0.25) {
-                video.currentTime = s + 0.08;
-                lastPlaybackClockRef.current = { videoTime: s + 0.08, wallMs: now };
-                jumpedGap = true;
-                break;
-              }
-            }
-          }
-
-          if (!jumpedGap && stuckMs > 4500) {
-            const loadingActiveFrag =
-              isFragLoadingRef.current && now - fragLoadingStartedAtRef.current < 10500;
-
-            if (hls && hls.levels.length > 1 && selectedQualityRef.current === 'Auto' && !isLockedRef.current) {
-              const asc = getSortedLevelIndicesAsc(hls.levels);
-              hls.autoLevelCapping = asc[0];
-              hls.nextAutoLevel = asc[0];
-              setAdaptationState('step-down');
-            }
-
-            if (!loadingActiveFrag && hls && currentBuffer < 0.25 && video.readyState < 3) {
-              try {
-                const startAt =
-                  stuckMs > 7500 || isReplayModeRef.current || video.currentTime <= 0
-                    ? -1
-                    : Math.max(0, video.currentTime);
-                hls.startLoad(startAt);
-              } catch {
-                // تجاهل
-              }
-            }
-            lastPlaybackClockRef.current = { videoTime: video.currentTime, wallMs: now };
-          }
-        }
-      }
-
-      // التكيف الذكي التلقائي للعرض الترددي باستخدام ترتيب البت الحقيقي
-      if (isLockedRef.current) {
-        if (adaptationStateRef.current !== 'locked') setAdaptationState('locked');
-      } else if (smartContinuityRef.current && selectedQualityRef.current === 'Auto' && hls && hls.levels.length >= 2) {
-        const asc = getSortedLevelIndicesAsc(hls.levels);
-        const lowestIdx = asc[0];
-        const safeMidIdx = asc[Math.min(1, asc.length - 1)];
-        const bw = latestBandwidthRef.current;
-
-        if (networkProfileRef.current === 'weak-saver') {
-          hls.autoLevelCapping = lowestIdx;
-          if (adaptationStateRef.current !== 'step-down') setAdaptationState('step-down');
-        } else if (currentBuffer < 4.5 && bw !== null && bw < 3.0) {
-          hls.autoLevelCapping = safeMidIdx;
-          if (adaptationStateRef.current !== 'step-down') setAdaptationState('step-down');
-        } else if (
-          currentBuffer >= 14 &&
-          (bw === null || bw >= 6.5) &&
-          !isConnectionWeakRef.current &&
-          now - lastStepDownAtRef.current > 10000
-        ) {
-          hls.autoLevelCapping = -1;
-          if (adaptationStateRef.current !== 'stable') setAdaptationState('stable');
-        }
-      }
-
-      // تحديث قراءات FPS وإطارات العرض في الذاكرة أولاً
+      // قراءات الإطارات + مراقب تجمّد فك التشفير الصامت (DecoderHealthMonitor)
       let fpsVal: number | null = null;
       let totalFrames = 0;
       let droppedFrames = 0;
@@ -1596,6 +1895,178 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         frameSampleRef.current = { frames: totalFrames, timeMs: now };
       }
       const dropRatePct = totalFrames > 0 ? Number(((droppedFrames / totalFrames) * 100).toFixed(2)) : 0;
+      lastDropRatePctRef.current = dropRatePct;
+
+      // حارس فك التجمّد الذكي + اكتشاف الفجوات + تجمّد فك التشفير العتادي
+      if (
+        video &&
+        userIntentPlayingRef.current &&
+        !video.paused &&
+        !video.ended &&
+        !streamErrorRef.current &&
+        !isBrowserOfflineRef.current
+      ) {
+        const decCheck = decoderMonitorRef.current.check({
+          totalFrames,
+          isPlaying: !video.paused && !video.ended,
+          bufferSec: currentBuffer,
+          nowMs: now,
+        });
+        if (decCheck.frozen) {
+          if (decCheck.freezeCount % 2 === 1) {
+            video.currentTime = video.currentTime + 0.05;
+          } else if (hls) {
+            try {
+              hls.recoverMediaError();
+              if (
+                hls.levels.length > 1 &&
+                selectedQualityRef.current === 'Auto' &&
+                !isLockedRef.current
+              ) {
+                const levelInfos = toLevelInfoList(hls.levels);
+                const asc = PredictiveAbrController.sortLevelsAsc(levelInfos);
+                const activeIdx = PredictiveAbrController.resolveActiveLevel(
+                  levelInfos,
+                  hls.currentLevel,
+                  hls.loadLevel,
+                  hls.nextLoadLevel
+                );
+                const curPos = activeIdx >= 0 ? asc.findIndex((l) => l.index === activeIdx) : -1;
+                const nextIdx = curPos > 0 ? asc[curPos - 1].index : asc[0].index;
+                hls.autoLevelCapping = nextIdx;
+                hls.nextAutoLevel = nextIdx;
+                lastStepDownAtRef.current = now;
+                setAdaptationState('step-down');
+              }
+            } catch {
+              // ignore
+            }
+          }
+        }
+
+        if (Math.abs(video.currentTime - lastPlaybackClockRef.current.videoTime) > 0.05) {
+          lastPlaybackClockRef.current = { videoTime: video.currentTime, wallMs: now };
+        } else {
+          const stuckMs = now - lastPlaybackClockRef.current.wallMs;
+          let jumpedGap = false;
+          if (
+            bufInfo.nextRangeStartSec !== null &&
+            (stuckMs > 3200 || (stuckMs > 1600 && currentBuffer < 0.1))
+          ) {
+            const targetPos = bufInfo.nextRangeStartSec + 0.08;
+            video.currentTime = targetPos;
+            lastPlaybackClockRef.current = { videoTime: targetPos, wallMs: now };
+            jumpedGap = true;
+          }
+
+          if (!jumpedGap && stuckMs > 8500) {
+            const loadingActiveFrag =
+              isFragLoadingRef.current && now - fragLoadingStartedAtRef.current < 15000;
+
+            if (
+              hls &&
+              hls.levels.length > 1 &&
+              selectedQualityRef.current === 'Auto' &&
+              !isLockedRef.current &&
+              now - lastStepDownAtRef.current > 6500
+            ) {
+              const levelInfos = toLevelInfoList(hls.levels);
+              const asc = PredictiveAbrController.sortLevelsAsc(levelInfos);
+              const activeIdx = PredictiveAbrController.resolveActiveLevel(
+                levelInfos,
+                hls.currentLevel,
+                hls.loadLevel,
+                hls.nextLoadLevel
+              );
+              const curPos = activeIdx >= 0 ? asc.findIndex((l) => l.index === activeIdx) : -1;
+              const nextIdx =
+                curPos > 0
+                  ? asc[curPos - 1].index
+                  : curPos === 0
+                    ? asc[0].index
+                    : asc[Math.min(1, asc.length - 1)].index;
+              hls.autoLevelCapping = nextIdx;
+              hls.nextAutoLevel = nextIdx;
+              lastStepDownAtRef.current = now;
+              setAdaptationState('step-down');
+            }
+
+            if (
+              !loadingActiveFrag &&
+              hls &&
+              currentBuffer < 0.2 &&
+              video.readyState < 3 &&
+              now - lastStartLoadAtRef.current > 6000
+            ) {
+              try {
+                lastStartLoadAtRef.current = now;
+                const startAt =
+                  (isReplayModeRef.current || isBehindLiveRef.current) && video.currentTime > 0
+                    ? Math.max(0, video.currentTime)
+                    : -1;
+                hls.startLoad(startAt);
+              } catch {
+                // تجاهل
+              }
+            }
+            lastPlaybackClockRef.current = { videoTime: video.currentTime, wallMs: now };
+          }
+        }
+      }
+
+      // التكيف الذكي التنبؤي الدوري (Predictive Buffer-Runway ABR)
+      if (isLockedRef.current) {
+        if (adaptationStateRef.current !== 'locked') setAdaptationState('locked');
+      } else if (smartContinuityRef.current && selectedQualityRef.current === 'Auto' && hls && hls.levels.length >= 2) {
+        const levelInfos = toLevelInfoList(hls.levels);
+        const activeIdx = PredictiveAbrController.resolveActiveLevel(
+          levelInfos,
+          hls.currentLevel,
+          hls.loadLevel,
+          hls.nextLoadLevel
+        );
+        const safeBw = bwEstimatorRef.current.getSafeBandwidthMbps();
+        const decision = abrControllerRef.current.decide({
+          levels: levelInfos,
+          currentLevelIndex: activeIdx,
+          bufferSec: currentBuffer,
+          safeBandwidthMbps: safeBw,
+          drainVelocity,
+          jitterMs: bwEstimatorRef.current.getJitterMs(),
+          ttfbMs: bwEstimatorRef.current.getTtfbMs(),
+          healthyStreak: bwEstimatorRef.current.getHealthyStreak(),
+          networkProfile: networkProfileRef.current,
+          deviceProfile: deviceProfileRef.current,
+          isLocked: isLockedRef.current,
+          dropRatePct,
+          avgFragDurationSec: avgFragDurationRef.current,
+          nowMs: now,
+        });
+        if (
+          decision.reason === 'cap-profile' ||
+          decision.reason === 'step-down-danger' ||
+          decision.reason === 'step-down-runway' ||
+          decision.reason === 'cap-device'
+        ) {
+          hls.autoLevelCapping = decision.targetLevelIndex;
+          if (decision.reason !== 'cap-device') {
+            hls.nextAutoLevel = decision.targetLevelIndex;
+          }
+          if (adaptationStateRef.current !== 'step-down') setAdaptationState('step-down');
+        } else if (decision.reason === 'step-up-healthy') {
+          hls.autoLevelCapping = decision.shouldCap ? decision.targetLevelIndex : -1;
+          if (adaptationStateRef.current !== 'step-up') setAdaptationState('step-up');
+        } else if (
+          !isConnectionWeakRef.current &&
+          networkProfileRef.current === 'auto' &&
+          !deviceProfileRef.current.deviceMaxHeightCap &&
+          currentBuffer >= 9 &&
+          now - lastStepDownAtRef.current > 12_000
+        ) {
+          hls.autoLevelCapping = -1;
+          if (adaptationStateRef.current !== 'stable') setAdaptationState('stable');
+        }
+      }
 
       let latencySec: number | null = null;
       if (!isReplayMode && video) {
@@ -1605,26 +2076,65 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           latencySec = Math.max(0, Number((hls.liveSyncPosition - video.currentTime).toFixed(1)));
         }
       }
+      lastLatencySecRef.current = latencySec;
 
-      const bwHist = [...bandwidthHistoryRef.current, latestBandwidthRef.current ?? 0].slice(-30);
-      const bufHist = [...bufferHistoryRef.current, currentBuffer].slice(-30);
-      bandwidthHistoryRef.current = bwHist;
-      bufferHistoryRef.current = bufHist;
+      // Pitch-preserved Buffer-Guard Micro-Rate Shifting (0.95x danger / 1.04x catch-up)
+      if (video && userIntentPlayingRef.current && !video.paused && !video.ended) {
+        const targetMicroRate = computeBufferGuardPlaybackRate({
+          enabled: smartContinuityRef.current,
+          isReplayMode: isReplayModeRef.current,
+          userRate: playbackRateRef.current,
+          bufferSec: currentBuffer,
+          latencySec,
+          targetSyncSec: targetSyncSecRef.current,
+          networkProfile: networkProfileRef.current,
+          drainVelocity,
+        });
+        if (Math.abs(video.playbackRate - targetMicroRate) > 0.005) {
+          const mediaEl = video as HTMLVideoElement & {
+            preservesPitch?: boolean;
+            webkitPreservesPitch?: boolean;
+            mozPreservesPitch?: boolean;
+          };
+          if ('preservesPitch' in mediaEl) mediaEl.preservesPitch = true;
+          if ('webkitPreservesPitch' in mediaEl) mediaEl.webkitPreservesPitch = true;
+          if ('mozPreservesPitch' in mediaEl) mediaEl.mozPreservesPitch = true;
+          video.playbackRate = targetMicroRate;
+        }
+        lastAppliedMicroRateRef.current = targetMicroRate;
+      }
+
+      const safeBwFinal = bwEstimatorRef.current.getSafeBandwidthMbps() ?? latestBandwidthRef.current;
+      if (safeBwFinal !== null && safeBwFinal !== latestBandwidthRef.current) {
+        setBandwidthMbps(safeBwFinal);
+      }
+
+      // Bounded ring-buffer history (mutate in place, slice only when panel is open)
+      bandwidthHistoryRef.current.push(safeBwFinal ?? 0);
+      if (bandwidthHistoryRef.current.length > 30) {
+        bandwidthHistoryRef.current.splice(0, bandwidthHistoryRef.current.length - 30);
+      }
+      bufferHistoryRef.current.push(currentBuffer);
+      if (bufferHistoryRef.current.length > 30) {
+        bufferHistoryRef.current.splice(0, bufferHistoryRef.current.length - 30);
+      }
 
       const conn = getNavigatorConnection();
-      const networkType = conn?.effectiveType || (navigator.onLine ? 'online' : 'offline');
+      const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      const networkType = conn?.effectiveType || (isOnline ? 'online' : 'offline');
       const rttMs = typeof conn?.rtt === 'number' && conn.rtt > 0 ? Math.round(conn.rtt) : null;
+      const ttfbMs = bwEstimatorRef.current.getTtfbMs();
+      const jitterMs = bwEstimatorRef.current.getJitterMs();
+      const linkClass = bwEstimatorRef.current.classifyLink(isOnline);
 
-      let score = 100;
-      if (currentBuffer < 2) score -= 25;
-      else if (currentBuffer < 4.5) score -= 12;
-      if (dropRatePct > 5) score -= 25;
-      else if (dropRatePct > 1.5) score -= 10;
-      if (totalReconnectsRef.current > 0) {
-        score -= Math.min(35, totalReconnectsRef.current * 12);
-      }
-      if (reconnectingAttemptRef.current > 0) score -= 20;
-      const stabilityScore = Math.max(5, Math.min(100, Math.round(score)));
+      const stabilityScore = computeResilienceScore({
+        bufferSec: currentBuffer,
+        dropRatePct,
+        totalReconnects: totalReconnectsRef.current,
+        isReconnecting: reconnectingAttemptRef.current > 0,
+        jitterMs,
+        drainVelocity,
+      });
 
       const routeMode: StreamTelemetrySnapshot['routeMode'] = /\.mp4(\?|$)/i.test(effectivePlaybackUrl)
         ? 'mp4'
@@ -1646,10 +2156,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         : `${Math.round(volumeRef.current * 100)}%${audioPresetRef.current !== 'normal' ? ` · ${audioPresetRef.current.toUpperCase()}` : ''}`;
 
       const nextSnapshot: StreamTelemetrySnapshot = {
-        downloadMbps: latestBandwidthRef.current,
+        downloadMbps: safeBwFinal,
         bitrateKbps: latestFragBitrateKbpsRef.current,
-        bandwidthHistory: bwHist,
-        bufferHistory: bufHist,
+        bandwidthHistory: telemetryOpenRef.current ? [...bandwidthHistoryRef.current] : bandwidthHistoryRef.current,
+        bufferHistory: telemetryOpenRef.current ? [...bufferHistoryRef.current] : bufferHistoryRef.current,
         resolution: resString,
         fps: fpsVal,
         droppedFrames,
@@ -1668,6 +2178,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         audioState: audioDesc,
         adaptationState: adaptationStateRef.current,
         networkProfile: networkProfileRef.current,
+        linkClass,
+        ttfbMs,
+        jitterMs,
+        drainVelocity,
+        microRate: lastAppliedMicroRateRef.current,
+        hedgedWins: circuitBreakerRef.current.hedgedWins,
+        failoverSaves: circuitBreakerRef.current.failoverSaves,
+        lowEndGuard: deviceProfileRef.current.isLowEnd,
       };
       telemetryRef.current = nextSnapshot;
 
@@ -1692,6 +2210,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     const video = videoRef.current;
     if (!video || !effectivePlaybackUrl) return;
     if (isPlaying) {
+      // دع MANIFEST_PARSED يبدأ التشغيل الأول لتفادي وميض التشغيل المزدوج
+      if (!hasRenderedFrameRef.current && loadingStreamRef.current && hlsRef.current) {
+        return;
+      }
       audioCtxRef.current?.resume().catch(() => {});
       video.play().catch(() => {
         if (!video.muted && !isInPipRef.current && document.visibilityState === 'visible') {
@@ -1758,8 +2280,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     if (document.fullscreenElement) {
       await document.exitFullscreen().catch(() => {});
     } else {
-      setShowQualityMenu(false);
-      setShowToolsMenu(false);
+      setSettingsOpen(false);
       if (container.requestFullscreen) {
         await container.requestFullscreen().catch(() => {
           video?.webkitEnterFullscreen?.();
@@ -1835,9 +2356,9 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     const artist = channel.characterName
       ? `${channel.displayName} · ${channel.characterName}`
       : channel.displayName;
-    const album = siteConfig?.siteName || 'احداث ريسبكت';
+    const album = siteConfig?.siteName || 'RESPECT LIVE';
     const artworkSrc =
-      activeReplay?.thumbnailUrl || channel.thumbnailUrl || channel.avatarUrl || STAGE_BACKDROP_URL;
+      activeReplay?.thumbnailUrl || channel.thumbnailUrl || channel.avatarUrl || '/icon.svg';
 
     if (typeof MediaMetadata !== 'undefined') {
       try {
@@ -1846,8 +2367,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           artist,
           album,
           artwork: [
-            { src: artworkSrc, sizes: '512x512', type: 'image/jpeg' },
-            { src: artworkSrc, sizes: '256x256', type: 'image/jpeg' },
+            { src: artworkSrc, sizes: '512x512' },
+            { src: artworkSrc, sizes: '256x256' },
           ],
         });
       } catch {
@@ -1998,10 +2519,24 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       }
 
       if (hlsRef.current && video.paused) {
-        try {
-          hlsRef.current.startLoad();
-        } catch {
-          // تجاهل في حال عدم الحاجة
+        let bufferedAhead = 0;
+        if (video.buffered.length > 0) {
+          for (let i = 0; i < video.buffered.length; i += 1) {
+            const s = video.buffered.start(i);
+            const e = video.buffered.end(i);
+            if (video.currentTime >= s - 0.5 && video.currentTime <= e) {
+              bufferedAhead = Math.max(0, e - video.currentTime);
+              break;
+            }
+          }
+        }
+        if (bufferedAhead < 1) {
+          try {
+            lastStartLoadAtRef.current = Date.now();
+            hlsRef.current.startLoad();
+          } catch {
+            // تجاهل في حال عدم الحاجة
+          }
         }
       }
       if (video.paused && !video.ended) {
@@ -2045,13 +2580,12 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       canvas.toBlob((blob) => {
         if (!blob) {
-          if (!useHlsProxyFallback) {
-            setUseHlsProxyFallback(true);
-          }
           setSnapshotNotice(
-            lang === 'ar' ? 'جرّب بعد تفعيل البروكسي' : 'Retrying via safe proxy...'
+            lang === 'ar'
+              ? 'تعذر حفظ اللقطة بسبب حماية المصدر — جرّب تفعيل البروكسي من إعدادات الشبكة'
+              : 'Snapshot blocked by source CORS — try Safe HLS Proxy in Network settings'
           );
-          scheduleUiTimeout(() => setSnapshotNotice(null), 2200);
+          scheduleUiTimeout(() => setSnapshotNotice(null), 2800);
           return;
         }
         const objectUrl = URL.createObjectURL(blob);
@@ -2064,15 +2598,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         scheduleUiTimeout(() => setSnapshotNotice(null), 2000);
       }, 'image/png');
     } catch {
-      if (!useHlsProxyFallback) {
-        setUseHlsProxyFallback(true);
-      }
       setSnapshotNotice(
-        lang === 'ar' ? 'جرّب بعد تفعيل البروكسي' : 'Retrying via safe proxy...'
+        lang === 'ar'
+          ? 'تعذر حفظ اللقطة بسبب حماية المصدر — جرّب تفعيل البروكسي من إعدادات الشبكة'
+          : 'Snapshot blocked by source CORS — try Safe HLS Proxy in Network settings'
       );
-      scheduleUiTimeout(() => setSnapshotNotice(null), 2200);
+      scheduleUiTimeout(() => setSnapshotNotice(null), 2800);
     }
-  }, [channel.slug, lang, useHlsProxyFallback, scheduleUiTimeout]);
+  }, [channel.slug, lang, scheduleUiTimeout]);
 
   const hotkeysEnabled = siteConfig?.scriptHotkeys !== false;
   useEffect(() => {
@@ -2118,11 +2651,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [compact, hotkeysEnabled, allowDvr, handleSkip, onToggleTheater, onUserUnmute, toggleFullscreen, togglePiP, setUserPlaying]);
 
-  // معالجة اللمس والنقر بدقة مع فك أي حظر صوتي فوراً عند النقر
+  // معالجة اللمس والنقر بدقة: اللمس يظهر/يخفي شريط التحكم دون إيقاف البث الحي، والنقر بالفأرة يبدل التشغيل
   const handleStageTap = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!effectivePlaybackUrl) return;
     if (autoplayBlockedMuted && !mutedExternalRef.current) {
       handleOneTapUnmute(e);
+    }
+
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      revealHudTemporarily();
+      return;
     }
 
     const rect = e.currentTarget.getBoundingClientRect();
@@ -2149,31 +2688,36 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
     lastTapRef.current = { time: now, side };
 
-    if (isFullscreen) {
-      if (fsControlsVisible) {
-        setFsControlsVisible(false);
-        setShowQualityMenu(false);
-        setShowToolsMenu(false);
+    const isTouchPointer =
+      lastPointerTypeRef.current === 'touch' || lastPointerTypeRef.current === 'pen';
+
+    if (isTouchPointer || compact) {
+      if (hudVisible && isPlaying) {
+        setHudVisible(false);
       } else {
-        revealFsControlsTemporarily();
+        revealHudTemporarily();
       }
-    } else if (!compact) {
+    } else {
+      mediaUnlocker.primeVideoElementSync(videoRef.current, volumeRef.current, isMuted);
       setUserPlaying((p) => !p);
+      revealHudTemporarily();
     }
   };
 
-  const handleSelectQuality = (opt: QualityLevelOption | 'Auto') => {
+  const handleSelectQuality = (opt: PlayerHudQualityOption | 'Auto') => {
     if (opt === 'Auto') {
       setSelectedQuality('Auto');
       setIsLocked(false);
       if (hlsRef.current) {
-        const asc = getSortedLevelIndicesAsc(hlsRef.current.levels);
-        const cap =
-          networkProfile === 'weak-saver' && asc.length > 0 ? asc[0] : -1;
+        const asc = PredictiveAbrController.sortLevelsAsc(toLevelInfoList(hlsRef.current.levels));
+        const lockLowest = networkProfile === 'survivor' || networkProfile === 'weak-saver';
+        const cap = lockLowest && asc.length > 0 ? asc[0].index : -1;
         hlsRef.current.autoLevelCapping = cap;
         hlsRef.current.currentLevel = -1;
       }
-      setAdaptationState(networkProfile === 'weak-saver' ? 'step-down' : 'stable');
+      setAdaptationState(
+        networkProfile === 'survivor' || networkProfile === 'weak-saver' ? 'step-down' : 'stable'
+      );
     } else {
       setSelectedQuality(opt.label);
       setActiveQuality(opt.label);
@@ -2181,7 +2725,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         hlsRef.current.currentLevel = opt.index;
       }
     }
-    setShowQualityMenu(false);
+    setSettingsOpen(false);
   };
 
   const handleBestQuality = () => {
@@ -2195,7 +2739,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     }
     setIsLocked(true);
     setAdaptationState('locked');
-    setShowQualityMenu(false);
+    setSettingsOpen(false);
   };
 
   const toggleLock = () => {
@@ -2211,12 +2755,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     } else {
       setSelectedQuality('Auto');
       if (hlsRef.current) {
-        const asc = getSortedLevelIndicesAsc(hlsRef.current.levels);
-        hlsRef.current.autoLevelCapping =
-          networkProfile === 'weak-saver' && asc.length > 0 ? asc[0] : -1;
+        const asc = PredictiveAbrController.sortLevelsAsc(toLevelInfoList(hlsRef.current.levels));
+        const lockLowest = networkProfile === 'survivor' || networkProfile === 'weak-saver';
+        hlsRef.current.autoLevelCapping = lockLowest && asc.length > 0 ? asc[0].index : -1;
         hlsRef.current.currentLevel = -1;
       }
-      setAdaptationState(networkProfile === 'weak-saver' ? 'step-down' : 'stable');
+      setAdaptationState(
+        networkProfile === 'survivor' || networkProfile === 'weak-saver' ? 'step-down' : 'stable'
+      );
     }
   };
 
@@ -2224,7 +2770,9 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     e.preventDefault();
     const trimmed = customHlsInput.trim();
     if (!trimmed.startsWith('https://')) {
-      setStreamError(lang === 'ar' ? 'يجب أن يبدأ رابط البث بـ https://' : 'Stream URL must start with https://');
+      setStreamError(
+        lang === 'ar' ? 'يجب أن يبدأ رابط البث بـ https://' : 'Stream URL must start with https://'
+      );
       return;
     }
     mediaUnlocker.markUnlocked();
@@ -2233,29 +2781,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     setUseHlsProxyFallback(false);
     setOverrideHlsUrl(trimmed);
     setUserPlaying(true);
+    setShowCustomHlsForm(false);
   };
-
-  const cycleSpeed = () => {
-    const idx = PLAYBACK_RATES.indexOf(playbackRate as (typeof PLAYBACK_RATES)[number]);
-    const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
-    setPlaybackRate(next);
-  };
-
-  const cycleSleepTimer = () => {
-    const steps = [0, 15, 30, 60];
-    const currentIdx = steps.findIndex((s) => sleepMinutes <= s);
-    const next = steps[(currentIdx + 1) % steps.length] ?? 0;
-    setSleepMinutes(next);
-  };
-
-  const adaptationLabel = useMemo(() => {
-    if (isReplayMode) return activeReplay?.kind === 'clip' ? t.clipsLabel : t.vodsLabel;
-    if (networkProfile === 'weak-saver') return isAr ? 'حماية الشبكة الضعيفة' : 'Weak-Net Shield';
-    if (adaptationState === 'locked') return isAr ? 'مثبّتة' : 'Locked';
-    if (adaptationState === 'step-down') return isAr ? 'تخفيف ذكي' : 'Stepping Down';
-    if (adaptationState === 'step-up') return isAr ? 'ترقية ذكية' : 'Stepping Up';
-    return isAr ? 'مستقر' : 'Stable';
-  }, [adaptationState, activeReplay?.kind, isReplayMode, isAr, networkProfile, t.clipsLabel, t.vodsLabel]);
 
   const visualFilterClass =
     visualPreset === 'bright'
@@ -2270,7 +2797,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const coverImage =
     activeReplay?.thumbnailUrl ||
     customStageBg ||
-    (channel.thumbnailUrl && !thumbBroken ? channel.thumbnailUrl : STAGE_BACKDROP_URL);
+    (channel.thumbnailUrl && !thumbBroken ? channel.thumbnailUrl : '');
   const stageBgPosX = Math.min(100, Math.max(0, Number(siteConfig?.playerStagePosX ?? 50)));
   const stageBgPosY = Math.min(100, Math.max(0, Number(siteConfig?.playerStagePosY ?? 50)));
   const stageBgOpacity = Math.min(100, Math.max(10, Number(siteConfig?.playerStageOpacity ?? 35))) / 100;
@@ -2278,578 +2805,38 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const hasSeekRange = seekEnd > seekStart + 1;
   const behindLiveSec = Math.max(0, seekEnd - currentTime);
   const isBehindLive = !isReplayMode && !isVodDuration && behindLiveSec > 8;
-
-  // قائمة التحكم المشتركة
-  const renderControlsDeck = (insideFullscreen: boolean) => (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className={
-        insideFullscreen
-          ? `absolute inset-x-3 bottom-3 z-30 rounded-2xl bg-black/75 rf-glass border border-white/15 px-3.5 py-2.5 space-y-2 transition-all duration-200 ${
-              fsControlsVisible || !isPlaying || showQualityMenu || showToolsMenu
-                ? 'opacity-100 translate-y-0 pointer-events-auto'
-                : 'opacity-0 translate-y-3 pointer-events-none'
-            }`
-          : 'rf-surface rounded-2xl px-3 sm:px-4 py-2.5 space-y-2'
-      }
-    >
-      {/* شريط التقديم والتأخير الزمني DVR/VOD */}
-      {!compact && allowDvr && hasSeekRange && (
-        <div className="flex items-center gap-2.5 text-[11px] font-tabular" dir="ltr">
-          <span className="min-w-[46px] text-center opacity-90">
-            {isVodDuration || isReplayMode
-              ? formatMediaTime(currentTime)
-              : isBehindLive
-                ? `-${formatMediaTime(behindLiveSec)}`
-                : 'LIVE'}
-          </span>
-          <input
-            type="range"
-            min={seekStart}
-            max={seekEnd}
-            step={0.5}
-            value={Math.min(seekEnd, Math.max(seekStart, currentTime))}
-            onChange={(e) => handleSeekTo(parseFloat(e.target.value))}
-            aria-label="Seek timeline"
-            className="rf-range flex-1 accent-[#8C00FF] cursor-pointer h-1.5 bg-[#7A00FF]/25 rounded-full"
-          />
-          <span className="min-w-[46px] text-center opacity-70">
-            {isVodDuration || isReplayMode
-              ? formatMediaTime(seekEnd)
-              : formatMediaTime(seekEnd - seekStart)}
-          </span>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              mediaUnlocker.primeVideoElementSync(videoRef.current, volumeRef.current, isMuted);
-              setUserPlaying((p) => !p);
-            }}
-            className={`min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl transition-colors ${
-              insideFullscreen
-                ? 'bg-white/12 hover:bg-white/22 text-white'
-                : 'rf-btn-primary'
-            }`}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
-          >
-            {isPlaying ? <PauseIcon className="w-5 h-5" /> : <PlayIcon className="w-5 h-5" />}
-          </button>
-
-          {!compact && allowDvr && (
-            <>
-              <button
-                type="button"
-                onClick={() => handleSkip(-10)}
-                title={t.rewind10}
-                className={`min-h-[42px] sm:min-h-[36px] px-2.5 rounded-xl text-[11px] font-tabular font-bold transition-colors whitespace-nowrap shrink-0 ${
-                  insideFullscreen
-                    ? 'bg-white/10 hover:bg-white/20 text-white'
-                    : 'rf-surface-soft hover:border-purple-400/50'
-                }`}
-              >
-                -10s
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSkip(10)}
-                title={t.forward10}
-                className={`min-h-[42px] sm:min-h-[36px] px-2.5 rounded-xl text-[11px] font-tabular font-bold transition-colors whitespace-nowrap shrink-0 ${
-                  insideFullscreen
-                    ? 'bg-white/10 hover:bg-white/20 text-white'
-                    : 'rf-surface-soft hover:border-purple-400/50'
-                }`}
-              >
-                +10s
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              mediaUnlocker.markUnlocked();
-              const nextMuted = !isMuted;
-              setIsMuted(nextMuted);
-              if (!nextMuted) {
-                setAutoplayBlockedMuted(false);
-                onUserUnmute?.();
-              }
-            }}
-            className={`min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl transition-colors ${
-              insideFullscreen
-                ? 'bg-white/10 hover:bg-white/20 text-white'
-                : 'rf-surface-soft hover:border-purple-400/50'
-            }`}
-            aria-label={isMuted ? 'Unmute' : 'Mute'}
-          >
-            {isMuted ? <MuteIcon className="w-5 h-5 text-amber-400" /> : <VolumeIcon className="w-5 h-5" />}
-          </button>
-
-          {!compact && (
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={isMuted ? 0 : volume}
-              onChange={(e) => {
-                mediaUnlocker.markUnlocked();
-                const val = parseFloat(e.target.value);
-                setVolume(val);
-                if (val > 0 && isMuted) {
-                  setIsMuted(false);
-                  setAutoplayBlockedMuted(false);
-                  onUserUnmute?.();
-                }
-              }}
-              aria-label="Volume"
-              className="rf-range w-16 sm:w-20 accent-[#8C00FF] cursor-pointer hidden sm:block bg-[#7A00FF]/25 rounded-full"
-            />
-          )}
-
-          {!compact && allowDvr && isBehindLive && (
-            <button
-              type="button"
-              onClick={handleJumpToLive}
-              className="min-h-[34px] px-2.5 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0"
-            >
-              {t.jumpToLive}
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 relative">
-          {!compact && allowSpeed && (
-            <button
-              type="button"
-              onClick={cycleSpeed}
-              title={t.speedLabel}
-              className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-tabular font-bold transition-colors whitespace-nowrap shrink-0 ${
-                insideFullscreen
-                  ? 'bg-white/10 hover:bg-white/20 text-white'
-                  : 'rf-surface-soft hover:border-purple-400/50'
-              }`}
-            >
-              {playbackRate}x
-            </button>
-          )}
-
-          {!compact && allowSnapshot && (
-            <button
-              type="button"
-              onClick={handleSnapshotFrame}
-              title={t.snapshotFrame}
-              className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl transition-colors ${
-                insideFullscreen
-                  ? 'bg-white/10 hover:bg-white/20 text-white'
-                  : 'rf-surface-soft hover:border-purple-400/50'
-              }`}
-              aria-label={t.snapshotFrame}
-            >
-              <CameraIcon className="w-4 h-4" />
-            </button>
-          )}
-
-          {!compact && allowCaptionsPolicy && (
-            <button
-              type="button"
-              onClick={handleToggleCaptions}
-              title={effectiveCaptions ? `${t.captionsLabel}: ON` : `${t.captionsLabel}: OFF`}
-              aria-label={t.captionsLabel}
-              className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
-                effectiveCaptions
-                  ? 'rf-btn-primary'
-                  : insideFullscreen
-                    ? 'bg-white/10 hover:bg-white/20 text-white'
-                    : 'rf-surface-soft hover:border-purple-400/50'
-              }`}
-            >
-              <CaptionsIcon className="w-4 h-4" />
-              <span className="hidden md:inline">{effectiveCaptions ? 'CC ON' : 'CC OFF'}</span>
-            </button>
-          )}
-
-          {!compact && onSaveBookmark && (
-            <button
-              type="button"
-              onClick={() => {
-                onSaveBookmark(currentTime, effectivePlaybackUrl);
-                setBookmarkSavedFlash(true);
-                scheduleUiTimeout(() => setBookmarkSavedFlash(false), 1200);
-              }}
-              title={t.saveMoment}
-              className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
-                bookmarkSavedFlash
-                  ? 'bg-emerald-500 text-slate-950'
-                  : insideFullscreen
-                    ? 'bg-white/10 hover:bg-white/20 text-white'
-                    : 'rf-surface-soft hover:border-purple-400/50'
-              }`}
-            >
-              <SparkIcon className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">{t.saveMoment}</span>
-            </button>
-          )}
-
-          {!compact && (allowAudioBoost || allowSleep) && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowToolsMenu((s) => !s);
-                  setShowQualityMenu(false);
-                }}
-                className={`min-w-[36px] min-h-[36px] px-2 rounded-xl flex items-center justify-center gap-1 text-[11px] font-bold transition-colors ${
-                  audioPreset !== 'normal' || visualPreset !== 'standard' || sleepMinutes > 0
-                    ? 'rf-btn-primary'
-                    : insideFullscreen
-                      ? 'bg-white/10 hover:bg-white/20 text-white'
-                      : 'rf-surface-soft hover:border-purple-400/50'
-                }`}
-                aria-label="Studio Audio & Video Tools"
-              >
-                <SlidersIcon className="w-4 h-4" />
-              </button>
-
-              {showToolsMenu && (
-                <div className="absolute bottom-11 end-0 w-64 rounded-2xl bg-[#1A191E]/95 rf-glass border border-[#C9A8FF]/25 p-3 shadow-2xl space-y-3 z-40 text-xs text-white">
-                  {allowAudioBoost && (
-                    <div className="space-y-1.5">
-                      <div className="font-bold text-purple-200 flex items-center gap-1.5">
-                        <ZapIcon className="w-3.5 h-3.5 text-amber-400" />
-                        <span>{t.audioBoost}</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1">
-                        {(
-                          [
-                            ['normal', isAr ? 'عادي' : 'Normal'],
-                            ['voice', isAr ? 'صوت واضح' : 'Voice'],
-                            ['bass', 'Bass'],
-                            ['boost150', '150%'],
-                            ['boost200', '200%'],
-                          ] as const
-                        ).map(([id, label]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => applyAudioBoostPreset(id)}
-                            className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
-                              audioPreset === id
-                                ? 'bg-[#7A00FF] text-white'
-                                : 'bg-white/10 hover:bg-white/20 text-purple-100'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="space-y-1.5 pt-2 border-t border-white/10">
-                    <div className="font-bold text-purple-200">{t.videoFilters}</div>
-                    <div className="grid grid-cols-2 gap-1">
-                      {(
-                        [
-                          ['standard', isAr ? 'افتراضي' : 'Default'],
-                          ['bright', isAr ? 'إضاءة +20%' : 'Bright'],
-                          ['vivid', isAr ? 'تباين حاد' : 'Vivid'],
-                          ['night', isAr ? 'مريح للعين' : 'Night Soft'],
-                        ] as const
-                      ).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setVisualPreset(id)}
-                          className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
-                            visualPreset === id
-                              ? 'bg-[#7A00FF] text-white'
-                              : 'bg-white/10 hover:bg-white/20 text-purple-100'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {allowSleep && (
-                    <div className="flex items-center justify-between pt-2 border-t border-white/10">
-                      <span className="font-bold text-purple-200">{t.sleepTimer}</span>
-                      <button
-                        type="button"
-                        onClick={cycleSleepTimer}
-                        className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 font-tabular font-bold"
-                      >
-                        {sleepMinutes > 0 ? `${sleepMinutes}m` : isAr ? 'إيقاف' : 'Off'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {!compact && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowQualityMenu((v) => !v);
-                  setShowToolsMenu(false);
-                }}
-                className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-tabular font-bold transition-colors whitespace-nowrap shrink-0 ${
-                  insideFullscreen
-                    ? 'bg-white/12 hover:bg-white/22 text-white'
-                    : 'rf-surface-soft hover:border-purple-400/50'
-                }`}
-              >
-                {selectedQuality === 'Auto' ? `Auto · ${activeQuality}` : selectedQuality}
-              </button>
-
-              {showQualityMenu && (
-                <div className="absolute bottom-11 end-0 w-56 rounded-2xl bg-[#1A191E]/95 rf-glass border border-[#C9A8FF]/25 p-2 shadow-2xl space-y-1 z-40 text-xs text-white">
-                  <button
-                    type="button"
-                    onClick={handleBestQuality}
-                    className="w-full text-start px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 font-bold"
-                  >
-                    ★ {t.bestQuality}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectQuality('Auto')}
-                    className={`w-full text-start px-3 py-1.5 rounded-xl transition-colors ${
-                      selectedQuality === 'Auto' ? 'bg-[#7A00FF] text-white' : 'hover:bg-white/10'
-                    }`}
-                  >
-                    {t.qualityAuto}
-                  </button>
-                  {levelOptions.map((lvl) => (
-                    <button
-                      key={lvl.index}
-                      type="button"
-                      onClick={() => handleSelectQuality(lvl)}
-                      className={`w-full text-start px-3 py-1.5 rounded-xl font-tabular transition-colors ${
-                        selectedQuality === lvl.label ? 'bg-[#7A00FF] text-white' : 'hover:bg-white/10'
-                      }`}
-                    >
-                      {lvl.label}
-                    </button>
-                  ))}
-                  <div className="pt-1 mt-1 border-t border-white/10 flex items-center justify-between px-2 py-1">
-                    <span className="text-[11px] text-purple-200">{t.lockQuality}</span>
-                    <button
-                      type="button"
-                      onClick={toggleLock}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 ${
-                        isLocked ? 'bg-amber-500 text-black' : 'bg-white/10 text-white'
-                      }`}
-                    >
-                      <LockIcon className="w-3 h-3" />
-                      <span>{isLocked ? 'ON' : 'OFF'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {!compact && (
-            <button
-              type="button"
-              onClick={() => setAspectMode((m) => (m === 'contain' ? 'cover' : 'contain'))}
-              className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-semibold hidden sm:inline-flex items-center transition-colors whitespace-nowrap shrink-0 ${
-                insideFullscreen
-                  ? 'bg-white/10 hover:bg-white/20 text-white'
-                  : 'rf-surface-soft hover:border-purple-400/50'
-              }`}
-            >
-              {aspectMode === 'cover' ? t.aspectFill : t.aspectFit}
-            </button>
-          )}
-
-          {!compact && (
-            <button
-              type="button"
-              onClick={togglePiP}
-              className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl transition-colors ${
-                isInPip
-                  ? 'rf-btn-primary'
-                  : insideFullscreen
-                    ? 'bg-white/10 hover:bg-white/20 text-white'
-                    : 'rf-surface-soft hover:border-purple-400/50'
-              }`}
-              aria-label="Picture in Picture"
-              title={isAr ? 'صورة داخل صورة (استمرار الصوت)' : 'Picture in Picture'}
-            >
-              <PipIcon className="w-4 h-4" />
-            </button>
-          )}
-
-          {!compact && onToggleTheater && !insideFullscreen && (
-            <button
-              type="button"
-              onClick={onToggleTheater}
-              className={`min-w-[36px] min-h-[36px] hidden sm:flex items-center justify-center rounded-xl transition-colors ${
-                isTheater ? 'rf-btn-primary' : 'rf-surface-soft hover:border-purple-400/50'
-              }`}
-              aria-label={isTheater ? t.exitTheaterMode : t.theaterMode}
-            >
-              <TheaterIcon className="w-4 h-4" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl transition-colors ${
-              insideFullscreen
-                ? 'bg-white/15 hover:bg-white/25 text-white'
-                : 'rf-surface-soft hover:border-purple-400/50'
-            }`}
-            aria-label="Fullscreen"
-          >
-            <FullscreenIcon className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  isBehindLiveRef.current = isBehindLive;
 
   return (
-    <div className="space-y-2.5">
-      {/* شريط معلومات البث الفوري + زر لوحة فحص الشبكة */}
-      {!compact && !isFullscreen && (
-        <div className="rf-surface rounded-2xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
-            <span className="inline-flex items-center gap-1.5 font-bold">
-              {isReplayMode ? (
-                <ClockIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              ) : isChannelLive ? (
-                <span className="rs-eq-bars shrink-0" aria-hidden="true">
-                  <span className="rs-eq-bar" />
-                  <span className="rs-eq-bar" />
-                  <span className="rs-eq-bar" />
-                </span>
-              ) : (
-                <ClockIcon className="w-3.5 h-3.5 text-purple-400/70 shrink-0" />
-              )}
-              <span>
-                {isReplayMode
-                  ? activeReplay?.kind === 'clip'
-                    ? t.clipsLabel
-                    : t.vodsLabel
-                  : isChannelLive
-                    ? t.liveBadge
-                    : t.offlineBadge}
-              </span>
-            </span>
-
-            {!isReplayMode && showViewers && (
-              <span className="inline-flex items-center gap-1.5 font-bold font-tabular text-purple-900 dark:text-purple-100">
-                <EyeIcon className="w-4 h-4 text-[#7A00FF] dark:text-[#C9A8FF]" />
-                <span>{liveViewers.toLocaleString()}</span>
-                <span className="font-normal opacity-75">{t.viewers}</span>
-                {channel.viewerDelta1h !== 0 && (
-                  <span
-                    className={`font-tabular text-[11px] ${
-                      channel.viewerDelta1h > 0 ? 'text-emerald-500' : 'text-rose-400'
-                    }`}
-                  >
-                    {channel.viewerDelta1h > 0 ? `+${channel.viewerDelta1h}` : channel.viewerDelta1h}
-                  </span>
-                )}
-              </span>
-            )}
-
-            {!isReplayMode && isChannelLive && (
-              <span className="inline-flex items-center gap-1 font-tabular text-purple-800/80 dark:text-purple-200/80">
-                <ClockIcon className="w-3.5 h-3.5 opacity-75" />
-                <span>{uptimeText}</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-purple-800/85 dark:text-purple-200/85">
-            {showTelemetry && effectivePlaybackUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTelemetryOpen((o) => {
-                    const next = !o;
-                    if (next) setTelemetry(telemetryRef.current);
-                    return next;
-                  });
-                }}
-                className={`min-h-[38px] px-3 py-1 rounded-xl font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
-                  telemetryOpen
-                    ? 'rf-btn-primary'
-                    : 'rf-surface-soft hover:border-purple-400/50'
-                }`}
-              >
-                <SignalIcon className="w-3.5 h-3.5" />
-                <span className="font-tabular">{activeQuality}</span>
-                {telemetryOpen && (
-                  <>
-                    <span className="hidden sm:inline opacity-80 font-tabular">
-                      · {telemetry.stabilityScore}%
-                    </span>
-                    {telemetry.fps !== null && (
-                      <span className="hidden md:inline opacity-80 font-tabular">
-                        · {telemetry.fps}fps
-                      </span>
-                    )}
-                  </>
-                )}
-              </button>
-            )}
-
-            {isReplayMode && onExitReplay ? (
-              <button
-                type="button"
-                onClick={onExitReplay}
-                className="px-3 py-1 rounded-xl rf-btn-primary text-[11px] font-bold whitespace-nowrap"
-              >
-                {t.backToLive}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => refreshChannelStatus(true)}
-                disabled={refreshing}
-                className="px-2.5 py-1 rounded-xl rf-surface-soft hover:border-purple-400/50 font-semibold flex items-center gap-1 whitespace-nowrap disabled:opacity-60"
-              >
-                <RefreshIcon className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                <span>{t.refreshStream}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* مسرح الفيديو النظيف */}
+    <div className="space-y-3">
+      {/* مسرح السينما الموحد */}
       <div
         ref={containerRef}
+        onPointerDownCapture={(e) => {
+          lastPointerTypeRef.current = e.pointerType || 'mouse';
+        }}
         onMouseMove={() => {
-          if (isFullscreen && effectivePlaybackUrl) revealFsControlsTemporarily();
+          if (effectivePlaybackUrl && lastPointerTypeRef.current !== 'touch') {
+            revealHudTemporarily();
+          }
+        }}
+        onMouseLeave={() => {
+          if (effectivePlaybackUrl && isPlaying && !settingsOpen && lastPointerTypeRef.current !== 'touch') {
+            setHudVisible(false);
+          }
         }}
         onClick={handleStageTap}
-        className={`relative w-full aspect-video overflow-hidden bg-black group select-none ${
+        className={`relative w-full aspect-video overflow-hidden bg-[#090710] group select-none ${
           isFullscreen
             ? 'rounded-none border-0'
-            : 'rounded-3xl border border-[#C9A8FF]/20 shadow-2xl bg-[#0D0D0F]'
+            : 'sm:rounded-3xl border border-black/10 dark:border-white/[0.1] shadow-[0_24px_60px_-20px_rgba(11,11,15,0.8)]'
         }`}
       >
         <video
           ref={videoRef}
           crossOrigin={
             useHlsProxyFallback ||
-            isDirectCorsReadyUrl(effectivePlaybackUrl) ||
+            isDirectCorsReadyHost(effectivePlaybackUrl) ||
             effectivePlaybackUrl?.includes('.playback.live-video.net')
               ? 'anonymous'
               : undefined
@@ -2864,14 +2851,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             }
           }}
           disableRemotePlayback={false}
-          {...({ 'x-webkit-airplay': 'allow' } as Record<string, string>)}
+          {...({ 'x-webkit-airplay': 'allow', 'webkit-playsinline': 'true' } as Record<string, string>)}
           className={`w-full h-full bg-black block transition-[filter] duration-200 ${visualFilterClass} ${
             aspectMode === 'cover' ? 'object-cover' : 'object-contain'
           }`}
         />
 
         {watermarkText && !compact && effectivePlaybackUrl && (
-          <div className="absolute top-3 end-3 z-10 pointer-events-none px-2.5 py-1 rounded-lg bg-black/45 border border-white/10 text-[10px] font-bold text-white/75 tracking-wide">
+          <div className="absolute top-14 end-4 z-10 pointer-events-none px-2.5 py-1 rounded-lg bg-black/50 border border-white/15 text-[10px] font-bold text-white/80 tracking-wide">
             {watermarkText}
           </div>
         )}
@@ -2881,17 +2868,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           <button
             type="button"
             onClick={handleOneTapUnmute}
-            className="absolute top-4 start-1/2 -translate-x-1/2 z-30 min-h-[42px] px-4 py-2 rounded-2xl rf-btn-primary text-xs font-extrabold flex items-center gap-2 shadow-2xl rs-pulse-glow rf-enter"
+            className="absolute top-1/2 start-1/2 -translate-x-1/2 -translate-y-1/2 z-30 min-h-[46px] px-5 py-2.5 rounded-2xl rf-btn-primary text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-2xl rs-pulse-glow rf-enter"
           >
             <VolumeIcon className="w-4 h-4" />
-            <span>{isAr ? 'اضغط لتفعيل الصوت الكامل' : 'Tap to Unmute Full Audio'}</span>
+            <span>{isAr ? 'اضغط لتفعيل الصوت' : 'Tap to Unmute Audio'}</span>
           </button>
         )}
 
         {/* وميض تقديم/ترجيع بالنقر المزدوج */}
         {tapSkipFeedback && (
           <div
-            className={`absolute top-1/2 -translate-y-1/2 z-30 pointer-events-none px-4 py-2 rounded-2xl bg-black/75 rf-glass text-white font-tabular text-sm font-bold ${
+            className={`absolute top-1/2 -translate-y-1/2 z-30 pointer-events-none px-4 py-2 rounded-2xl bg-black/80 rf-glass text-white font-tabular text-sm font-bold border border-white/15 ${
               tapSkipFeedback === 'back' ? 'left-6' : 'right-6'
             }`}
           >
@@ -2899,115 +2886,207 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           </div>
         )}
 
-        {/* إشعار التقاط اللقطة */}
-        {snapshotNotice && (
-          <div className="absolute top-4 start-1/2 -translate-x-1/2 z-30 pointer-events-none px-4 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold shadow-lg">
-            {snapshotNotice}
+        {/* إشعار التقاط اللقطة أو حالة PiP (مخفي في وضع ملء الشاشة ومضبوط لمنتصف الشاشة في RTL) */}
+        {snapshotNotice && !isFullscreen && (
+          <div className="absolute top-14 inset-x-0 z-30 flex justify-center px-4 pointer-events-none">
+            <div className="px-4 py-1.5 rounded-xl bg-emerald-400 text-slate-950 text-xs font-bold shadow-lg max-w-[90%] text-center">
+              {snapshotNotice}
+            </div>
           </div>
         )}
 
-        {/* تنبيه انقطاع الشبكة مع استئناف تلقائي عند العودة */}
+        {/* تنبيه انقطاع الشبكة */}
         {isBrowserOffline && effectivePlaybackUrl && (
-          <div className="absolute top-3 start-3 z-20 px-3 py-1.5 rounded-xl bg-amber-500/90 text-slate-950 text-[11px] font-bold flex items-center gap-2 pointer-events-none shadow-lg">
+          <div className="absolute top-14 start-4 z-20 px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-[11px] font-bold flex items-center gap-2 pointer-events-none shadow-lg">
             <SignalIcon className="w-3.5 h-3.5 shrink-0" />
             <span>
               {isAr
-                ? 'انقطع اتصال الإنترنت — سيُستأنف البث تلقائياً فور عودة الشبكة'
-                : 'Internet offline — playback will resume automatically'}
+                ? 'انقطع الإنترنت — سيُستأنف البث تلقائياً'
+                : 'Offline — playback will resume automatically'}
             </span>
           </div>
         )}
 
-        {/* شريط التوصيل العائم غير الحاجز للرؤية عند استعادة البث للشبكات الضعيفة */}
+        {/* شريط التوصيل العائم غير الحاجز للرؤية */}
         {hasRenderedFrame &&
           !isBrowserOffline &&
           (loadingStream || reconnectingAttempt > 0) &&
           effectivePlaybackUrl &&
           !streamError && (
-            <div className="absolute top-3 start-3 z-20 px-3 py-1.5 rounded-xl bg-black/75 rf-glass border border-[#C9A8FF]/30 text-white text-[11px] font-bold flex items-center gap-2 pointer-events-none">
+            <div className="absolute top-14 start-4 z-20 px-3 py-1.5 rounded-xl bg-black/75 rf-glass border border-white/15 text-white text-[11px] font-bold flex items-center gap-2 pointer-events-none">
               <span className="w-3 h-3 rounded-full border-2 border-[#8C00FF] border-t-transparent animate-spin" />
               <span>
                 {reconnectingAttempt > 0
                   ? isAr
-                    ? `استعادة تلقائية (${reconnectingAttempt}/${maxReconnects})...`
-                    : `Auto-reconnecting (${reconnectingAttempt}/${maxReconnects})...`
+                    ? `استعادة (${reconnectingAttempt}/${maxReconnects})...`
+                    : `Reconnecting (${reconnectingAttempt}/${maxReconnects})...`
                   : isAr
-                    ? 'تخزين ذكي للشبكة...'
-                    : 'Smart network buffer...'}
+                    ? 'تحسين البث...'
+                    : 'Buffering...'}
               </span>
             </div>
           )}
 
-        {/* واجهة التحميل الأولي أو عدم اتصال القناة */}
+        {/* مسرح القناة غير المتصلة أو جاري الاتصال — مطابق لصفحة 27 من دليل الهوية البصرية RESPECT LIVE */}
         {!effectivePlaybackUrl && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-0 flex flex-col items-center justify-center p-4 sm:p-6 text-center bg-[#0D0D0F]"
+            className={`absolute inset-0 flex flex-col items-center justify-center text-center bg-[#090710] overflow-hidden ${
+              compact ? 'p-3' : 'p-4 sm:p-8'
+            }`}
           >
-            <img
-              src={coverImage}
-              alt={channel.displayName}
-              referrerPolicy="no-referrer"
-              decoding="async"
-              onError={() => setThumbBroken(true)}
+            <RespectSkylineBackdrop className="absolute inset-0 w-full h-full object-cover" />
+
+            {coverImage && (
+              <img
+                src={coverImage}
+                alt={channel.displayName}
+                referrerPolicy="no-referrer"
+                decoding="async"
+                onError={() => setThumbBroken(true)}
+                style={{
+                  objectPosition: `${stageBgPosX}% ${stageBgPosY}%`,
+                  opacity: stageBgOpacity * 0.72,
+                }}
+                className="absolute inset-0 w-full h-full object-cover pointer-events-none mix-blend-luminosity"
+              />
+            )}
+
+            <div
+              className="absolute inset-0 pointer-events-none"
               style={{
-                objectPosition: `${stageBgPosX}% ${stageBgPosY}%`,
-                opacity: stageBgOpacity,
+                background:
+                  'radial-gradient(ellipse 82% 72% at 50% 45%, rgba(122,0,255,0.20) 0%, rgba(11,10,16,0.78) 65%, rgba(8,7,14,0.95) 100%)',
               }}
-              className="absolute inset-0 w-full h-full object-cover pointer-events-none grayscale-[55%]"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D0F] via-[#170746]/80 to-[#0D0D0F]/65" />
 
-            <div className="relative z-10 max-w-md w-full space-y-3.5 text-white">
-              <div className="text-lg sm:text-xl font-display-rf font-extrabold text-white drop-shadow">
-                {refreshing || (isChannelLive && !proxyError)
-                  ? isAr
-                    ? 'جاري الاتصال بالبث المباشر...'
-                    : 'Connecting to live stream...'
-                  : isChannelLive
-                    ? isAr
-                      ? 'تعذر فتح تدفق البث حالياً'
-                      : 'Stream temporarily unavailable'
-                    : isAr
-                      ? 'القناة غير متصلة الآن'
-                      : 'Channel Offline'}
+            <div className={`relative z-10 w-full max-w-lg text-white ${compact ? 'space-y-2' : 'space-y-3 sm:space-y-4'}`}>
+              {/* القفل البصري العلوي: خطوط أفقية + الشارة السداسية ثلاثية الأبعاد + RESPECT LIVE */}
+              <div className="flex flex-col items-center gap-2">
+                <div className="flex items-center justify-center gap-3 w-full">
+                  <span
+                    className={`h-px bg-gradient-to-r from-transparent to-[#C9A8FF]/70 ${
+                      compact ? 'w-8' : 'w-12 sm:w-20'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <RespectHexBadge sizePx={compact ? 38 : 54} />
+                  <span
+                    className={`h-px bg-gradient-to-l from-transparent to-[#C9A8FF]/70 ${
+                      compact ? 'w-8' : 'w-12 sm:w-20'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </div>
+
+                <RespectStackedWordmark
+                  size={compact ? 'xs' : 'md'}
+                  forceLightText
+                  className="items-center text-center"
+                />
               </div>
-              <p className="text-xs sm:text-sm text-purple-100/85 leading-relaxed">
-                {refreshing || (isChannelLive && !proxyError)
-                  ? isAr
-                    ? `يتم الآن تحضير بث ${channel.displayName} للتشغيل الفوري...`
-                    : `Preparing ${channel.displayName} live stream...`
-                  : proxyError ||
-                    (isAr
-                      ? `${channel.displayName} لا يبث حالياً. يمكنك تحديث الحالة، أو مشاهدة اللقطات والبثوث المسجلة بالأسفل.`
-                      : `${channel.displayName} is not live right now. Refresh or watch recorded clips and broadcasts below.`)}
-              </p>
 
-              <div className="flex items-center justify-center gap-2">
+              {/* عنوان الحالة الرئيسي */}
+              <div className="space-y-1">
+                <h2
+                  className={`font-display-rf font-extrabold text-white tracking-tight ${
+                    compact ? 'text-sm sm:text-base' : 'text-lg sm:text-2xl'
+                  }`}
+                >
+                  {refreshing || (isChannelLive && !proxyError)
+                    ? isAr
+                      ? 'جاري الاتصال بالبث المباشر...'
+                      : 'Connecting to live stream...'
+                    : isChannelLive
+                      ? isAr
+                        ? 'تعذر فتح تدفق البث حالياً'
+                        : 'Stream temporarily unavailable'
+                      : isAr
+                        ? 'البث متوقف حالياً'
+                        : 'Stream Offline'}
+                </h2>
+
+                {!compact && (
+                  <p className="text-xs sm:text-sm font-bold text-[#C9A8FF]">
+                    {refreshing || (isChannelLive && !proxyError)
+                      ? isAr
+                        ? `جاري تحضير بث ${channel.displayName} بأعلى جودة...`
+                        : `Preparing ${channel.displayName} stream...`
+                      : proxyError ||
+                        (isAr
+                          ? 'ترقبونا قريباً — يمكنك تحديث الحالة أو مشاهدة الإعادات بالأسفل'
+                          : `${channel.displayName} is offline — stay tuned or watch VODs below`)}
+                  </p>
+                )}
+              </div>
+
+              {/* بطاقة القناة المدمجة + أزرار الإجراء الواضحة */}
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+                {!compact && (
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/55 border border-white/15 text-xs font-bold text-white/95">
+                    {channel.avatarUrl ? (
+                      <img
+                        src={channel.avatarUrl}
+                        alt={channel.displayName}
+                        referrerPolicy="no-referrer"
+                        className={`w-6 h-6 rounded-full object-cover ring-1 ${
+                          isChannelLive ? 'ring-emerald-400/80' : 'ring-white/25 grayscale-[30%]'
+                        }`}
+                      />
+                    ) : (
+                      <span className="w-6 h-6 rounded-full bg-[#7A00FF]/45 flex items-center justify-center text-[10px]">
+                        {channel.displayName.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <span className="truncate max-w-[140px]">{channel.displayName}</span>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => refreshChannelStatus(true)}
                   disabled={refreshing}
-                  className="min-h-[42px] px-5 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-2 disabled:opacity-60"
+                  className={`${
+                    compact ? 'min-h-[36px] px-3 py-1 text-[11px]' : 'min-h-[44px] px-5 py-2 text-xs'
+                  } rounded-xl rf-btn-primary font-bold inline-flex items-center gap-2 disabled:opacity-60`}
                 >
                   <RefreshIcon className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
                   <span>{t.refreshStream}</span>
                 </button>
+
+                {!compact && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomHlsForm((v) => !v)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/18 border border-white/15 text-xs font-semibold text-white/90 transition-colors"
+                  >
+                    {showCustomHlsForm
+                      ? isAr
+                        ? 'إخفاء الرابط المخصص'
+                        : 'Hide Custom HLS'
+                      : isAr
+                        ? 'رابط HLS مخصص'
+                        : 'Custom HLS URL'}
+                  </button>
+                )}
               </div>
 
-              {!compact && (
-                <form onSubmit={handleLoadCustomHls} className="pt-3 border-t border-purple-300/20 flex gap-2">
+              {!compact && showCustomHlsForm && (
+                <form
+                  onSubmit={handleLoadCustomHls}
+                  className="pt-1 flex flex-col sm:flex-row gap-2 max-w-sm mx-auto"
+                >
                   <input
                     type="url"
                     dir="ltr"
                     value={customHlsInput}
                     onChange={(e) => setCustomHlsInput(e.target.value)}
                     placeholder={t.testCustomHlsPlaceholder}
-                    className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0D0D0F]/85 border border-[#C9A8FF]/25 text-xs text-white placeholder:text-[#A9A3C2]/60 focus:outline-none focus:border-[#8C00FF]"
+                    className="flex-1 min-w-0 min-h-[42px] px-3 py-2 rounded-xl bg-black/80 border border-white/20 text-xs text-white placeholder:text-white/45 focus:outline-none focus:border-[#8C00FF]"
                   />
                   <button
                     type="submit"
-                    className="px-3.5 py-2 rounded-lg bg-[#7A00FF]/35 hover:bg-[#7A00FF]/55 border border-[#C9A8FF]/30 text-xs font-bold whitespace-nowrap transition-colors"
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-[#7A00FF] hover:bg-[#8C00FF] text-white text-xs font-bold whitespace-nowrap transition-colors"
                   >
                     {t.loadCustomHls}
                   </button>
@@ -3021,17 +3100,19 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         {streamError && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-0 z-20 bg-[#0D0D0F]/92 rf-glass flex flex-col items-center justify-center gap-3 p-5 text-center text-white"
+            className="absolute inset-0 z-20 bg-[#0B0B0F]/92 rf-glass flex flex-col items-center justify-center gap-3.5 p-5 text-center text-white"
           >
             <p className="text-xs sm:text-sm text-rose-200 max-w-md">{streamError}</p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   reconnectCountRef.current = 0;
+                  proxyFallbackTriedRef.current = false;
+                  authRefreshTriedRef.current = false;
                   setStreamError(null);
                   setProxyError(null);
-                  setNetworkProfile('weak-saver');
+                  setNetworkProfile('survivor');
                   if (isReplayMode && activeReplay) {
                     setUseHlsProxyFallback((p) => !p);
                     setReloadNonce((n) => n + 1);
@@ -3041,15 +3122,16 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                     refreshChannelStatus(true);
                   }
                 }}
-                className="min-h-[40px] px-5 py-2 rounded-xl rf-btn-primary text-xs font-bold"
+                className="min-h-[44px] px-5 py-2 rounded-xl rf-btn-primary text-xs font-bold inline-flex items-center gap-2"
               >
-                {t.refreshStream}
+                <RefreshIcon className="w-4 h-4" />
+                <span>{t.refreshStream}</span>
               </button>
               {isReplayMode && onExitReplay && (
                 <button
                   type="button"
                   onClick={onExitReplay}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-purple-500/25 hover:bg-purple-500/40 text-xs font-bold transition-colors"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-bold transition-colors"
                 >
                   {t.backToLive}
                 </button>
@@ -3059,100 +3141,160 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         )}
 
         {/* مؤشر التحميل الأولي قبل ظهور أول إطار */}
-        {!hasRenderedFrame && (loadingStream || reconnectingAttempt > 0) && effectivePlaybackUrl && !streamError && (
-          <div className="absolute inset-0 z-20 bg-[#0D0D0F]/80 rf-glass flex flex-col items-center justify-center gap-3 text-white p-6 pointer-events-none">
-            <div className="w-10 h-10 rounded-full border-2 border-[#8C00FF] border-t-transparent animate-spin" />
-            <p className="text-xs font-medium text-[#C9A8FF] text-center">
-              {reconnectingAttempt > 0
-                ? isAr
-                  ? `جاري استعادة البث (${reconnectingAttempt}/${maxReconnects})...`
-                  : `Reconnecting stream (${reconnectingAttempt}/${maxReconnects})...`
-                : t.prebuffering}
-            </p>
-            <div className="w-48 space-y-1.5 animate-pulse">
-              <div className="h-1.5 rounded-full bg-[#C9A8FF]/25" />
-              <div className="h-1.5 w-32 mx-auto rounded-full bg-[#C9A8FF]/15" />
+        {!hasRenderedFrame &&
+          (loadingStream || reconnectingAttempt > 0) &&
+          effectivePlaybackUrl &&
+          !streamError && (
+            <div className="absolute inset-0 z-20 bg-[#0B0B0F]/85 rf-glass flex flex-col items-center justify-center gap-3 text-white p-6 pointer-events-none">
+              <div className="w-10 h-10 rounded-full border-2 border-[#8C00FF] border-t-transparent animate-spin" />
+              <p className="text-xs font-medium text-[#D6CFEC] text-center">
+                {reconnectingAttempt > 0
+                  ? isAr
+                    ? `جاري استعادة البث (${reconnectingAttempt}/${maxReconnects})...`
+                    : `Reconnecting stream (${reconnectingAttempt}/${maxReconnects})...`
+                  : t.prebuffering}
+              </p>
             </div>
-          </div>
-        )}
+          )}
 
-        {(effectivePlaybackUrl && (isFullscreen || compact)) && renderControlsDeck(true)}
+        {/* واجهة التحكم السينمائية الموحدة داخل المشغّل */}
+        {effectivePlaybackUrl && (
+          <PlayerHudOverlay
+            channel={channel}
+            activeReplay={activeReplay}
+            lang={lang}
+            compact={compact}
+            isFullscreen={isFullscreen}
+            isTheater={isTheater}
+            hasPlaybackUrl={Boolean(effectivePlaybackUrl)}
+            hudVisible={hudVisible}
+            isPlaying={isPlaying}
+            isMuted={isMuted}
+            volume={volume}
+            playbackRate={playbackRate}
+            aspectMode={aspectMode}
+            visualPreset={visualPreset}
+            audioPreset={audioPreset}
+            networkProfile={networkProfile}
+            smartContinuity={smartContinuity}
+            useProxy={useHlsProxyFallback}
+            isConnectionWeak={isConnectionWeak}
+            selectedQuality={selectedQuality}
+            activeQuality={activeQuality}
+            isLocked={isLocked}
+            levelOptions={levelOptions}
+            isChannelLive={isChannelLive}
+            liveViewers={liveViewers}
+            uptimeText={uptimeText}
+            showViewers={showViewers}
+            showTelemetry={showTelemetry}
+            telemetryOpen={telemetryOpen}
+            stabilityScore={telemetry.stabilityScore}
+            fps={telemetry.fps}
+            bufferSeconds={bufferSeconds}
+            bandwidthMbps={bandwidthMbps}
+            allowDvr={allowDvr}
+            allowSpeed={allowSpeed}
+            allowAudioBoost={allowAudioBoost}
+            allowSnapshot={allowSnapshot}
+            allowSleep={allowSleep}
+            allowCaptions={allowCaptionsPolicy}
+            captionsActive={effectiveCaptions}
+            hasSeekRange={hasSeekRange}
+            seekStart={seekStart}
+            seekEnd={seekEnd}
+            currentTime={currentTime}
+            isVodDuration={isVodDuration}
+            isBehindLive={isBehindLive}
+            behindLiveSec={behindLiveSec}
+            sleepMinutes={sleepMinutes}
+            isInPip={isInPip}
+            refreshing={refreshing}
+            bookmarkSavedFlash={bookmarkSavedFlash}
+            settingsOpen={settingsOpen}
+            onSetSettingsOpen={(open) => {
+              setSettingsOpen(open);
+              if (open) setHudVisible(true);
+            }}
+            onTogglePlay={() => {
+              mediaUnlocker.primeVideoElementSync(videoRef.current, volumeRef.current, isMuted);
+              setUserPlaying((p) => !p);
+              revealHudTemporarily();
+            }}
+            onToggleMute={() => {
+              mediaUnlocker.markUnlocked();
+              const nextMuted = !isMuted;
+              setIsMuted(nextMuted);
+              if (!nextMuted) {
+                setAutoplayBlockedMuted(false);
+                onUserUnmute?.();
+              }
+              revealHudTemporarily();
+            }}
+            onChangeVolume={(val) => {
+              mediaUnlocker.markUnlocked();
+              setVolume(val);
+              if (val > 0 && isMuted) {
+                setIsMuted(false);
+                setAutoplayBlockedMuted(false);
+                onUserUnmute?.();
+              }
+              revealHudTemporarily();
+            }}
+            onSeekTo={(val) => {
+              handleSeekTo(val);
+              revealHudTemporarily();
+            }}
+            onSkip={(delta) => {
+              handleSkip(delta);
+              revealHudTemporarily();
+            }}
+            onJumpToLive={() => {
+              handleJumpToLive();
+              revealHudTemporarily();
+            }}
+            onSelectQuality={handleSelectQuality}
+            onBestQuality={handleBestQuality}
+            onToggleLock={toggleLock}
+            onSetPlaybackRate={setPlaybackRate}
+            onToggleAspect={() => setAspectMode((m) => (m === 'contain' ? 'cover' : 'contain'))}
+            onSetVisualPreset={setVisualPreset}
+            onSetAudioPreset={applyAudioBoostPreset}
+            onSetSleepMinutes={setSleepMinutes}
+            onSnapshotFrame={handleSnapshotFrame}
+            onToggleCaptions={handleToggleCaptions}
+            onSaveBookmark={
+              onSaveBookmark
+                ? () => {
+                    onSaveBookmark(currentTime, effectivePlaybackUrl);
+                    setBookmarkSavedFlash(true);
+                    scheduleUiTimeout(() => setBookmarkSavedFlash(false), 1200);
+                  }
+                : undefined
+            }
+            onToggleNetworkProfile={() =>
+              setNetworkProfile((p) => (p === 'survivor' ? 'auto' : p === 'auto' ? 'survivor' : 'auto'))
+            }
+            onSelectNetworkProfile={(profile) => setNetworkProfile(profile)}
+            onToggleSmartContinuity={() => setSmartContinuity((v) => !v)}
+            onToggleProxy={() => setUseHlsProxyFallback((v) => !v)}
+            onToggleTelemetry={() => {
+              setTelemetryOpen((o) => {
+                const next = !o;
+                if (next) setTelemetry(telemetryRef.current);
+                return next;
+              });
+            }}
+            onRefreshChannel={() => refreshChannelStatus(true)}
+            onExitReplay={onExitReplay}
+            onTogglePip={togglePiP}
+            onToggleTheater={onToggleTheater}
+            onToggleFullscreen={toggleFullscreen}
+          />
+        )}
       </div>
 
-      {/* شريط التحكم الدائم */}
-      {effectivePlaybackUrl && !isFullscreen && !compact && renderControlsDeck(false)}
-
-      {/* شريط الملخص اللحظي السريع أسفل المشغّل */}
-      {!compact && !isFullscreen && showTelemetry && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-[11px] text-purple-800/80 dark:text-[#A9A3C2]">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 font-semibold">
-              <SignalIcon className="w-3.5 h-3.5 text-[#7A00FF] dark:text-[#C9A8FF]" />
-              <span>
-                {t.adaptationIndicator}: {adaptationLabel}
-              </span>
-            </span>
-            {effectivePlaybackUrl && (
-              <>
-                <span className="font-tabular opacity-85">
-                  {t.bufferHealth}: {bufferSeconds}s
-                </span>
-                {bandwidthMbps !== null && (
-                  <span className="font-tabular opacity-85" dir="ltr">
-                    {bandwidthMbps} Mbps
-                  </span>
-                )}
-              </>
-            )}
-            {audioPreset !== 'normal' && (
-              <span className="font-bold text-amber-500">EQ: {audioPreset.toUpperCase()}</span>
-            )}
-            {sleepMinutes > 0 && (
-              <span className="font-tabular font-bold text-purple-600 dark:text-purple-300">
-                ⏱ {sleepMinutes}m
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {effectivePlaybackUrl && (
-              <button
-                type="button"
-                onClick={() =>
-                  setNetworkProfile((p) => (p === 'weak-saver' ? 'auto' : 'weak-saver'))
-                }
-                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${
-                  networkProfile === 'weak-saver' || isConnectionWeak
-                    ? 'bg-amber-500/20 text-amber-500 dark:text-amber-300'
-                    : 'opacity-75 hover:opacity-100'
-                }`}
-              >
-                {networkProfile === 'weak-saver'
-                  ? isAr
-                    ? 'وضع الشبكة الضعيفة: ON'
-                    : 'Weak-Net Mode: ON'
-                  : isAr
-                    ? 'حماية الشبكة الضعيفة'
-                    : 'Weak-Net Saver'}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setSmartContinuity((v) => !v)}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${
-                smartContinuity
-                  ? 'bg-[#7A00FF]/18 text-[#7A00FF] dark:text-[#C9A8FF]'
-                  : 'opacity-70 hover:opacity-100'
-              }`}
-            >
-              {t.smartContinuity}: {smartContinuity ? 'ON' : 'OFF'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* لوحة الفحص والتليميتري العميقة القابلة للفتح */}
+      {/* لوحة الفحص والتليميتري العميقة القابلة للفتح من زر إشارة البث داخل المشغّل */}
       {!compact && !isFullscreen && showTelemetry && telemetryOpen && effectivePlaybackUrl && (
         <PlayerTelemetryPanel
           telemetry={telemetry}

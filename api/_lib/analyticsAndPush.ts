@@ -21,16 +21,30 @@ export interface StoredPushSubscription {
   updatedAt: string;
 }
 
+export interface HourlyStreamerStat {
+  slug: string;
+  displayName: string;
+  peakViewers: number;
+  peakAt: string;
+  viewersSum: number;
+  samples: number;
+  liveMinutes: number;
+  category?: string;
+  title?: string;
+}
+
 export interface HourlyStatBucket {
   hourKey: string;
   totalViewersSum: number;
   samplesCount: number;
   avgViewers: number;
   peakViewers: number;
+  peakAt?: string;
   activeChannelsMax: number;
   topChannelSlug: string;
   topChannelName: string;
   topChannelViewers: number;
+  streamers?: Record<string, HourlyStreamerStat>;
   updatedAt: string;
 }
 
@@ -38,9 +52,13 @@ export interface DailyStreamerStat {
   slug: string;
   displayName: string;
   peakViewers: number;
+  peakAt?: string;
+  peakTitle?: string;
+  lastCategory?: string;
   viewersSum: number;
   samples: number;
   liveMinutes: number;
+  sessionsCount?: number;
 }
 
 export interface DailyStatBucket {
@@ -61,6 +79,7 @@ export interface Daily24hReportPayload {
   date: string;
   generatedAt: string;
   peakViewers: number;
+  peakAt?: string;
   avgViewers: number;
   totalLiveHours: number;
   activeChannelsPeak: number;
@@ -70,6 +89,8 @@ export interface Daily24hReportPayload {
     slug: string;
     displayName: string;
     peakViewers: number;
+    peakAt?: string;
+    avgViewers?: number;
     liveMinutes: number;
     liveHours: number;
   }>;
@@ -116,6 +137,8 @@ const MAX_HOURLY_ENTRIES = 744; // ~31 days of hourly buckets
 const MAX_DAILY_ENTRIES = 400; // >1 full year
 const MAX_SUBSCRIPTIONS = 5000;
 const LIVE_RENOTIFY_COOLDOWN_MS = 180_000; // 3 minutes anti-flap cooldown
+const MIN_SAMPLE_INTERVAL_MS = 18_000; // 18 seconds deduplication guard
+const MAX_REASONABLE_VIEWERS = 2_500_000;
 
 const ALLOWED_PUSH_SUFFIXES = [
   'fcm.googleapis.com',
@@ -128,7 +151,7 @@ const ALLOWED_PUSH_SUFFIXES = [
 ];
 
 let analyticsStore: PersistedAnalyticsStore = {
-  version: 1,
+  version: 2,
   hourly: [],
   daily: {},
   lastSampleAt: 0,
@@ -159,6 +182,12 @@ export interface BroadcastFeedItem {
 }
 const recentBroadcasts: BroadcastFeedItem[] = [];
 let latestRosterRef: KickStreamItem[] = [];
+
+function sanitizeViewerCount(raw: unknown): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0 || num > MAX_REASONABLE_VIEWERS) return 0;
+  return Math.round(num);
+}
 
 export function getRiyadhDateKey(ts: number | Date = Date.now()): string {
   const date = ts instanceof Date ? ts : new Date(ts);
@@ -194,6 +223,12 @@ export function getRiyadhHourKey(ts: number | Date = Date.now()): string {
   } catch {
     return new Date(date.getTime() + 3 * 3600_000).toISOString().slice(0, 13);
   }
+}
+
+function parseRiyadhHourKeyToMs(hourKey: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})$/.exec(hourKey);
+  if (!m) return 0;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), 0, 0) - 3 * 3600_000;
 }
 
 function getRiyadhMinutesOfDay(ts: number = Date.now()): number {
@@ -242,6 +277,93 @@ function schedulePushFlush(): void {
   if (typeof pushFlushTimer.unref === 'function') pushFlushTimer.unref();
 }
 
+function sanitizeAndNormalizeAnalyticsStore(): void {
+  const dedupHourly = new Map<string, HourlyStatBucket>();
+  for (const h of analyticsStore.hourly) {
+    if (!h || typeof h.hourKey !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(h.hourKey)) continue;
+    const samplesCount = Math.max(1, Math.round(Number(h.samplesCount) || 1));
+    const totalViewersSum = Math.max(0, Math.round(Number(h.totalViewersSum) || 0));
+    const weightedAvg = Math.round(totalViewersSum / samplesCount);
+    const peakViewers = Math.max(weightedAvg, sanitizeViewerCount(h.peakViewers));
+    const cleanStreamers: Record<string, HourlyStreamerStat> = {};
+    if (h.streamers && typeof h.streamers === 'object') {
+      for (const [slugKey, st] of Object.entries(h.streamers)) {
+        if (!st || !st.slug) continue;
+        const stSamples = Math.max(1, Math.round(Number(st.samples) || 1));
+        const stSum = Math.max(0, Math.round(Number(st.viewersSum) || 0));
+        cleanStreamers[slugKey.toLowerCase()] = {
+          slug: st.slug,
+          displayName: st.displayName || st.slug,
+          peakViewers: Math.max(Math.round(stSum / stSamples), sanitizeViewerCount(st.peakViewers)),
+          peakAt: st.peakAt || h.updatedAt || new Date().toISOString(),
+          viewersSum: stSum,
+          samples: stSamples,
+          liveMinutes: Math.min(60, Math.max(0, Number(st.liveMinutes) || 0)),
+          ...(st.category ? { category: st.category } : {}),
+          ...(st.title ? { title: st.title } : {}),
+        };
+      }
+    }
+    dedupHourly.set(h.hourKey, {
+      hourKey: h.hourKey,
+      totalViewersSum,
+      samplesCount,
+      avgViewers: weightedAvg,
+      peakViewers,
+      peakAt: h.peakAt || h.updatedAt || new Date().toISOString(),
+      activeChannelsMax: Math.max(0, Math.round(Number(h.activeChannelsMax) || 0)),
+      topChannelSlug: h.topChannelSlug || '',
+      topChannelName: h.topChannelName || '',
+      topChannelViewers: sanitizeViewerCount(h.topChannelViewers),
+      streamers: cleanStreamers,
+      updatedAt: h.updatedAt || new Date().toISOString(),
+    });
+  }
+  analyticsStore.hourly = Array.from(dedupHourly.values())
+    .sort((a, b) => a.hourKey.localeCompare(b.hourKey))
+    .slice(-MAX_HOURLY_ENTRIES);
+
+  const cleanDaily: Record<string, DailyStatBucket> = {};
+  for (const [dayKey, d] of Object.entries(analyticsStore.daily || {})) {
+    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) continue;
+    const samplesCount = Math.max(1, Math.round(Number(d.samplesCount) || 1));
+    const totalViewersSum = Math.max(0, Math.round(Number(d.totalViewersSum) || 0));
+    const weightedAvg = Math.round(totalViewersSum / samplesCount);
+    const activeMax = Math.max(0, Math.round(Number(d.activeChannelsMax) || 0));
+    const cleanStreamers: Record<string, DailyStreamerStat> = {};
+    for (const [slugKey, st] of Object.entries(d.streamers || {})) {
+      if (!st || !st.slug) continue;
+      const stSamples = Math.max(1, Math.round(Number(st.samples) || 1));
+      const stSum = Math.max(0, Math.round(Number(st.viewersSum) || 0));
+      cleanStreamers[slugKey.toLowerCase()] = {
+        slug: st.slug,
+        displayName: st.displayName || st.slug,
+        peakViewers: Math.max(Math.round(stSum / stSamples), sanitizeViewerCount(st.peakViewers)),
+        peakAt: st.peakAt || d.peakAt || d.updatedAt || new Date().toISOString(),
+        ...(st.peakTitle ? { peakTitle: st.peakTitle } : {}),
+        ...(st.lastCategory ? { lastCategory: st.lastCategory } : {}),
+        viewersSum: stSum,
+        samples: stSamples,
+        liveMinutes: Math.min(1440, Math.max(0, Number(st.liveMinutes) || 0)),
+        sessionsCount: Math.max(1, Math.round(Number(st.sessionsCount) || 1)),
+      };
+    }
+    cleanDaily[dayKey] = {
+      dayKey,
+      totalViewersSum,
+      samplesCount,
+      avgViewers: weightedAvg,
+      peakViewers: Math.max(weightedAvg, sanitizeViewerCount(d.peakViewers)),
+      peakAt: d.peakAt || d.updatedAt || new Date().toISOString(),
+      activeChannelsMax: activeMax,
+      totalLiveMinutes: Math.min(Math.max(1, activeMax) * 1440, Math.max(0, Number(d.totalLiveMinutes) || 0)),
+      streamers: cleanStreamers,
+      updatedAt: d.updatedAt || new Date().toISOString(),
+    };
+  }
+  analyticsStore.daily = cleanDaily;
+}
+
 function loadStoresFromDisk(): void {
   if (initialized) return;
   initialized = true;
@@ -252,7 +374,7 @@ function loadStoresFromDisk(): void {
       const raw = JSON.parse(fs.readFileSync(ANALYTICS_FILE, 'utf8')) as Partial<PersistedAnalyticsStore>;
       if (raw && typeof raw === 'object') {
         analyticsStore = {
-          version: 1,
+          version: 2,
           hourly: Array.isArray(raw.hourly) ? raw.hourly.slice(-MAX_HOURLY_ENTRIES) : [],
           daily: raw.daily && typeof raw.daily === 'object' ? raw.daily : {},
           lastSampleAt: typeof raw.lastSampleAt === 'number' ? raw.lastSampleAt : 0,
@@ -260,6 +382,7 @@ function loadStoresFromDisk(): void {
             typeof raw.lastDailyReportDate === 'string' ? raw.lastDailyReportDate : '',
           latestDailyReport: raw.latestDailyReport ?? null,
         };
+        sanitizeAndNormalizeAnalyticsStore();
       }
     }
   } catch {
@@ -662,18 +785,38 @@ function pruneOldAnalytics(): void {
 export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
   loadStoresFromDisk();
   if (!Array.isArray(streams) || streams.length === 0) return;
-  latestRosterRef = streams;
+
+  // Deduplicate by slug keeping live preference & sanitized viewer counts
+  const dedupMap = new Map<string, KickStreamItem>();
+  for (const raw of streams) {
+    if (!raw || !raw.slug) continue;
+    const key = raw.slug.trim().toLowerCase();
+    const existing = dedupMap.get(key);
+    const sanitizedViewers = raw.isLive ? sanitizeViewerCount(raw.viewersCount) : 0;
+    const normalized: KickStreamItem = {
+      ...raw,
+      viewersCount: sanitizedViewers,
+    };
+    if (!existing || (!existing.isLive && normalized.isLive) || (normalized.isLive && sanitizedViewers > existing.viewersCount)) {
+      dedupMap.set(key, normalized);
+    }
+  }
+
+  const dedupedStreams = Array.from(dedupMap.values());
+  if (dedupedStreams.length === 0) return;
+  latestRosterRef = dedupedStreams;
 
   const now = Date.now();
-  const liveChannels = streams.filter((s) => s.isLive);
-  const totalViewers = liveChannels.reduce((acc, s) => acc + (s.viewersCount || 0), 0);
+  const liveChannels = dedupedStreams.filter((s) => s.isLive);
+  const totalViewers = liveChannels.reduce((acc, s) => acc + sanitizeViewerCount(s.viewersCount), 0);
   const topChannel = [...liveChannels].sort((a, b) => b.viewersCount - a.viewersCount)[0] || null;
 
   // 1. Live transition detection (Offline -> Live)
   const liveSlugsNow = new Set(liveChannels.map((s) => s.slug.toLowerCase()));
   const detectedEvents: LiveTransitionEvent[] = [];
+  const newlyStartedSlugs = new Set<string>();
 
-  for (const ch of streams) {
+  for (const ch of dedupedStreams) {
     const slug = ch.slug.toLowerCase();
     const prevState = liveStateMap.get(slug);
     if (ch.isLive) {
@@ -681,6 +824,7 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
         liveStateMap.set(slug, { isLive: true, lastLiveAt: now, lastNotifiedAt: 0 });
       } else {
         const wasOffline = !prevState || !prevState.isLive;
+        if (wasOffline) newlyStartedSlugs.add(slug);
         const cooldownElapsed = !prevState || now - prevState.lastNotifiedAt >= LIVE_RENOTIFY_COOLDOWN_MS;
         if (wasOffline && cooldownElapsed) {
           const ev: LiveTransitionEvent = {
@@ -715,7 +859,6 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
     }
   }
 
-  // Also clear any previously known slug that disappeared completely from the array
   for (const [slug, st] of liveStateMap.entries()) {
     if (st.isLive && !liveSlugsNow.has(slug)) {
       liveStateMap.set(slug, {
@@ -731,10 +874,15 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
     void dispatchLiveTransitionPush(detectedEvents).catch(() => {});
   }
 
-  // 2. Accumulate 24/7 Hourly & Daily Statistics
-  const elapsedMinutesRaw =
-    analyticsStore.lastSampleAt > 0 ? (now - analyticsStore.lastSampleAt) / 60_000 : 0.75;
-  const elapsedMinutes = Math.min(5, Math.max(0.25, elapsedMinutesRaw));
+  // Guard against double-counting rapid bursts (< 18s apart)
+  if (analyticsStore.lastSampleAt > 0 && now - analyticsStore.lastSampleAt < MIN_SAMPLE_INTERVAL_MS) {
+    return;
+  }
+
+  // 2. Accumulate 24/7 Hourly & Daily Statistics (platform + per-streamer)
+  const rawDiffMin = analyticsStore.lastSampleAt > 0 ? (now - analyticsStore.lastSampleAt) / 60_000 : 0.75;
+  // On cold restart after downtime (>10 min), credit only 1 polling cycle (0.75m) to avoid inflating hours
+  const elapsedMinutes = rawDiffMin > 10 ? 0.75 : Math.min(2.5, Math.max(0.25, rawDiffMin));
   analyticsStore.lastSampleAt = now;
 
   const hourKey = getRiyadhHourKey(now);
@@ -750,10 +898,12 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
       samplesCount: 1,
       avgViewers: totalViewers,
       peakViewers: totalViewers,
+      peakAt: nowIso,
       activeChannelsMax: liveChannels.length,
       topChannelSlug: topChannel?.slug || '',
       topChannelName: topChannel?.displayName || '',
       topChannelViewers: topChannel?.viewersCount || 0,
+      streamers: {},
       updatedAt: nowIso,
     };
     analyticsStore.hourly.push(hourBucket);
@@ -761,8 +911,9 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
     hourBucket.totalViewersSum += totalViewers;
     hourBucket.samplesCount += 1;
     hourBucket.avgViewers = Math.round(hourBucket.totalViewersSum / hourBucket.samplesCount);
-    if (totalViewers >= hourBucket.peakViewers) {
-      hourBucket.peakViewers = totalViewers;
+    if (totalViewers > hourBucket.peakViewers || !hourBucket.peakAt) {
+      hourBucket.peakViewers = Math.max(totalViewers, hourBucket.peakViewers);
+      hourBucket.peakAt = nowIso;
       if (topChannel) {
         hourBucket.topChannelSlug = topChannel.slug;
         hourBucket.topChannelName = topChannel.displayName;
@@ -772,7 +923,38 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
     if (liveChannels.length > hourBucket.activeChannelsMax) {
       hourBucket.activeChannelsMax = liveChannels.length;
     }
+    if (!hourBucket.streamers) hourBucket.streamers = {};
     hourBucket.updatedAt = nowIso;
+  }
+
+  for (const ch of liveChannels) {
+    const slug = ch.slug.toLowerCase();
+    const v = sanitizeViewerCount(ch.viewersCount);
+    const prevHourSt = hourBucket.streamers![slug];
+    if (!prevHourSt) {
+      hourBucket.streamers![slug] = {
+        slug: ch.slug,
+        displayName: ch.displayName,
+        peakViewers: v,
+        peakAt: nowIso,
+        viewersSum: v,
+        samples: 1,
+        liveMinutes: Number(Math.min(60, elapsedMinutes).toFixed(2)),
+        category: ch.category,
+        title: ch.title?.slice(0, 140),
+      };
+    } else {
+      prevHourSt.displayName = ch.displayName || prevHourSt.displayName;
+      if (v > prevHourSt.peakViewers || !prevHourSt.peakAt) {
+        prevHourSt.peakViewers = Math.max(v, prevHourSt.peakViewers);
+        prevHourSt.peakAt = nowIso;
+        if (ch.title) prevHourSt.title = ch.title.slice(0, 140);
+      }
+      if (ch.category) prevHourSt.category = ch.category;
+      prevHourSt.viewersSum += v;
+      prevHourSt.samples += 1;
+      prevHourSt.liveMinutes = Number(Math.min(60, prevHourSt.liveMinutes + elapsedMinutes).toFixed(2));
+    }
   }
 
   // Daily bucket upsert (retained 400 days)
@@ -796,40 +978,52 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
   dayBucket.totalViewersSum += totalViewers;
   dayBucket.samplesCount += 1;
   dayBucket.avgViewers = Math.round(dayBucket.totalViewersSum / dayBucket.samplesCount);
-  if (totalViewers >= dayBucket.peakViewers) {
-    dayBucket.peakViewers = totalViewers;
+  if (totalViewers > dayBucket.peakViewers || !dayBucket.peakAt) {
+    dayBucket.peakViewers = Math.max(totalViewers, dayBucket.peakViewers);
     dayBucket.peakAt = nowIso;
   }
   if (liveChannels.length > dayBucket.activeChannelsMax) {
     dayBucket.activeChannelsMax = liveChannels.length;
   }
   dayBucket.totalLiveMinutes = Number(
-    (dayBucket.totalLiveMinutes + liveChannels.length * elapsedMinutes).toFixed(2)
+    Math.min(
+      Math.max(1, dayBucket.activeChannelsMax) * 1440,
+      dayBucket.totalLiveMinutes + liveChannels.length * elapsedMinutes
+    ).toFixed(2)
   );
   dayBucket.updatedAt = nowIso;
 
   for (const ch of liveChannels) {
     const slug = ch.slug.toLowerCase();
+    const v = sanitizeViewerCount(ch.viewersCount);
     const prevSt = dayBucket.streamers[slug];
     if (!prevSt) {
-      if (Object.keys(dayBucket.streamers).length < 220) {
+      if (Object.keys(dayBucket.streamers).length < 240) {
         dayBucket.streamers[slug] = {
           slug: ch.slug,
           displayName: ch.displayName,
-          peakViewers: ch.viewersCount || 0,
-          viewersSum: ch.viewersCount || 0,
+          peakViewers: v,
+          peakAt: nowIso,
+          peakTitle: ch.title?.slice(0, 140),
+          lastCategory: ch.category,
+          viewersSum: v,
           samples: 1,
-          liveMinutes: Number(elapsedMinutes.toFixed(2)),
+          liveMinutes: Number(Math.min(1440, elapsedMinutes).toFixed(2)),
+          sessionsCount: 1,
         };
       }
     } else {
       prevSt.displayName = ch.displayName || prevSt.displayName;
-      if ((ch.viewersCount || 0) > prevSt.peakViewers) {
-        prevSt.peakViewers = ch.viewersCount || 0;
+      if (v > prevSt.peakViewers || !prevSt.peakAt) {
+        prevSt.peakViewers = Math.max(v, prevSt.peakViewers);
+        prevSt.peakAt = nowIso;
+        if (ch.title) prevSt.peakTitle = ch.title.slice(0, 140);
       }
-      prevSt.viewersSum += ch.viewersCount || 0;
+      if (ch.category) prevSt.lastCategory = ch.category;
+      prevSt.viewersSum += v;
       prevSt.samples += 1;
-      prevSt.liveMinutes = Number((prevSt.liveMinutes + elapsedMinutes).toFixed(2));
+      prevSt.liveMinutes = Number(Math.min(1440, prevSt.liveMinutes + elapsedMinutes).toFixed(2));
+      prevSt.sessionsCount = (prevSt.sessionsCount || 1) + (newlyStartedSlugs.has(slug) ? 1 : 0);
     }
   }
 
@@ -837,92 +1031,153 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
   scheduleAnalyticsFlush();
 }
 
-export function buildDaily24hReport(targetDate?: string, manualNonce?: string): Daily24hReportPayload {
+function resolveDateRangeWindow(options: {
+  range?: string;
+  from?: string;
+  to?: string;
+}): {
+  range: 'today' | '7d' | 'month' | 'year' | 'custom';
+  fromKey: string;
+  toKey: string;
+  useHourly: boolean;
+  todayKey: string;
+} {
+  const range =
+    options.range === 'today' ||
+    options.range === '7d' ||
+    options.range === 'month' ||
+    options.range === 'year' ||
+    options.range === 'custom'
+      ? options.range
+      : '7d';
+
+  const todayKey = getRiyadhDateKey();
+  let fromKey = todayKey;
+  let toKey = todayKey;
+
+  if (range === 'today') {
+    fromKey = todayKey;
+    toKey = todayKey;
+  } else if (range === '7d') {
+    fromKey = getRiyadhDateKey(Date.now() - 6 * 86_400_000);
+  } else if (range === 'month') {
+    fromKey = getRiyadhDateKey(Date.now() - 29 * 86_400_000);
+  } else if (range === 'year') {
+    fromKey = getRiyadhDateKey(Date.now() - 365 * 86_400_000);
+  } else if (range === 'custom') {
+    const validFrom =
+      options.from && /^\d{4}-\d{2}-\d{2}$/.test(options.from) ? options.from : todayKey;
+    const validTo =
+      options.to && /^\d{4}-\d{2}-\d{2}$/.test(options.to) ? options.to : todayKey;
+    fromKey = validFrom <= validTo ? validFrom : validTo;
+    toKey = validFrom <= validTo ? validTo : validFrom;
+  }
+
+  const dayDiff = Math.max(
+    1,
+    Math.round((new Date(toKey).getTime() - new Date(fromKey).getTime()) / 86_400_000) + 1
+  );
+  const useHourly = range === 'today' || (range === 'custom' && dayDiff <= 2);
+
+  return { range, fromKey, toKey, useHourly, todayKey };
+}
+
+/**
+ * Pure single-calendar-day summary (never blends yesterday's peak into today).
+ * Used for Firestore daily_stats synchronization and daily archive consistency.
+ */
+export function buildCalendarDayReport(targetDate?: string): Daily24hReportPayload {
   loadStoresFromDisk();
   const todayKey = getRiyadhDateKey();
   const dateKey =
     targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? targetDate : todayKey;
 
-  // Use last 24 hourly buckets if querying today or recent 24h rolling window
-  const recentHours =
-    dateKey === todayKey
-      ? analyticsStore.hourly.slice(-24)
-      : analyticsStore.hourly.filter((h) => h.hourKey.startsWith(dateKey));
-
   const dayBucket = analyticsStore.daily[dateKey];
-  const prevDateKey = getRiyadhDateKey(Date.now() - 24 * 3600_000);
-  const prevDayBucket = dateKey === todayKey ? analyticsStore.daily[prevDateKey] : undefined;
+  const dayHours = analyticsStore.hourly.filter((h) => h.hourKey.startsWith(dateKey));
 
   let peakViewers = dayBucket?.peakViewers || 0;
-  let avgViewers = dayBucket?.avgViewers || 0;
+  let peakAt = dayBucket?.peakAt || '';
+  let totalViewersSum = dayBucket?.totalViewersSum || 0;
+  let samplesCount = dayBucket?.samplesCount || 0;
   let activeChannelsPeak = dayBucket?.activeChannelsMax || 0;
   let totalLiveMinutes = dayBucket?.totalLiveMinutes || 0;
-  let samplesCount = dayBucket?.samplesCount || 0;
 
-  if (recentHours.length > 0) {
-    const hourPeaks = recentHours.map((h) => h.peakViewers);
-    const hourAvgs = recentHours.map((h) => h.avgViewers);
-    const hourChannels = recentHours.map((h) => h.activeChannelsMax);
-    peakViewers = Math.max(peakViewers, ...hourPeaks);
-    avgViewers = Math.round(hourAvgs.reduce((a, b) => a + b, 0) / hourAvgs.length);
-    activeChannelsPeak = Math.max(activeChannelsPeak, ...hourChannels);
-    samplesCount = Math.max(
-      samplesCount,
-      recentHours.reduce((a, h) => a + h.samplesCount, 0)
-    );
+  if (samplesCount === 0 && dayHours.length > 0) {
+    for (const h of dayHours) {
+      totalViewersSum += h.totalViewersSum;
+      samplesCount += h.samplesCount;
+      if (h.peakViewers > peakViewers) {
+        peakViewers = h.peakViewers;
+        peakAt = h.peakAt || h.updatedAt;
+      }
+      if (h.activeChannelsMax > activeChannelsPeak) activeChannelsPeak = h.activeChannelsMax;
+    }
   }
 
-  // Merge streamer stats from today + yesterday if rolling 24h window
+  const avgViewers = samplesCount > 0 ? Math.round(totalViewersSum / samplesCount) : 0;
+
   const mergedStreamers = new Map<
     string,
-    { slug: string; displayName: string; peakViewers: number; liveMinutes: number }
+    { slug: string; displayName: string; peakViewers: number; peakAt?: string; viewersSum: number; samples: number; liveMinutes: number }
   >();
 
-  const absorbDay = (bucket: DailyStatBucket | undefined, weight: number) => {
-    if (!bucket) return;
-    for (const s of Object.values(bucket.streamers || {})) {
-      const slug = s.slug.toLowerCase();
-      const prev = mergedStreamers.get(slug);
-      if (!prev) {
-        mergedStreamers.set(slug, {
-          slug: s.slug,
-          displayName: s.displayName,
-          peakViewers: s.peakViewers,
-          liveMinutes: Math.round(s.liveMinutes * weight),
-        });
-      } else {
-        prev.peakViewers = Math.max(prev.peakViewers, s.peakViewers);
-        prev.liveMinutes += Math.round(s.liveMinutes * weight);
-      }
-    }
-  };
-
-  absorbDay(dayBucket, 1);
-  if (dateKey === todayKey && prevDayBucket) {
-    // Include proportional share of yesterday if early in the Riyadh day
-    const elapsedFracToday = Math.min(1, getRiyadhMinutesOfDay() / 1440);
-    const yesterdayWeight = Math.max(0, 1 - elapsedFracToday);
-    if (yesterdayWeight > 0.05) {
-      absorbDay(prevDayBucket, yesterdayWeight);
-      totalLiveMinutes += Math.round(prevDayBucket.totalLiveMinutes * yesterdayWeight);
+  if (dayBucket) {
+    for (const s of Object.values(dayBucket.streamers || {})) {
+      mergedStreamers.set(s.slug.toLowerCase(), {
+        slug: s.slug,
+        displayName: s.displayName,
+        peakViewers: s.peakViewers,
+        peakAt: s.peakAt,
+        viewersSum: s.viewersSum,
+        samples: s.samples,
+        liveMinutes: s.liveMinutes,
+      });
     }
   }
 
-  // Always seed from live roster if server just booted with zero recorded buckets
-  if (mergedStreamers.size === 0 && latestRosterRef.length > 0) {
+  if (mergedStreamers.size === 0 && dateKey === todayKey && latestRosterRef.length > 0) {
     const liveNow = latestRosterRef.filter((s) => s.isLive);
-    const sumViewers = liveNow.reduce((a, s) => a + (s.viewersCount || 0), 0);
+    const sumViewers = liveNow.reduce((a, s) => a + sanitizeViewerCount(s.viewersCount), 0);
+    const nowIso = new Date().toISOString();
     peakViewers = Math.max(peakViewers, sumViewers);
-    avgViewers = Math.max(avgViewers, sumViewers);
+    if (!peakAt) peakAt = nowIso;
     activeChannelsPeak = Math.max(activeChannelsPeak, liveNow.length);
     for (const ch of liveNow) {
+      const v = sanitizeViewerCount(ch.viewersCount);
       mergedStreamers.set(ch.slug.toLowerCase(), {
         slug: ch.slug,
         displayName: ch.displayName,
-        peakViewers: ch.viewersCount || 0,
-        liveMinutes: Math.max(1, Math.round(totalLiveMinutes / Math.max(1, liveNow.length))),
+        peakViewers: v,
+        peakAt: nowIso,
+        viewersSum: v,
+        samples: 1,
+        liveMinutes: 1,
       });
     }
+    return {
+      id: `daily_${dateKey}`,
+      date: dateKey,
+      generatedAt: nowIso,
+      peakViewers,
+      peakAt,
+      avgViewers: avgViewers || sumViewers,
+      totalLiveHours: Number((totalLiveMinutes / 60).toFixed(1)),
+      activeChannelsPeak,
+      uniqueStreamersLive: mergedStreamers.size,
+      samplesCount: Math.max(1, samplesCount),
+      topStreamers: Array.from(mergedStreamers.values())
+        .sort((a, b) => b.peakViewers - a.peakViewers)
+        .slice(0, 5)
+        .map((s) => ({
+          slug: s.slug,
+          displayName: s.displayName,
+          peakViewers: s.peakViewers,
+          peakAt: s.peakAt,
+          avgViewers: s.samples > 0 ? Math.round(s.viewersSum / s.samples) : s.peakViewers,
+          liveMinutes: Math.round(s.liveMinutes),
+          liveHours: Number((s.liveMinutes / 60).toFixed(1)),
+        })),
+    };
   }
 
   const topStreamers = Array.from(mergedStreamers.values())
@@ -930,11 +1185,13 @@ export function buildDaily24hReport(targetDate?: string, manualNonce?: string): 
       if (b.peakViewers !== a.peakViewers) return b.peakViewers - a.peakViewers;
       return b.liveMinutes - a.liveMinutes;
     })
-    .slice(0, 3)
+    .slice(0, 5)
     .map((s) => ({
       slug: s.slug,
       displayName: s.displayName,
       peakViewers: s.peakViewers,
+      peakAt: s.peakAt,
+      avgViewers: s.samples > 0 ? Math.round(s.viewersSum / s.samples) : s.peakViewers,
       liveMinutes: Math.round(s.liveMinutes),
       liveHours: Number((s.liveMinutes / 60).toFixed(1)),
     }));
@@ -944,6 +1201,127 @@ export function buildDaily24hReport(targetDate?: string, manualNonce?: string): 
     date: dateKey,
     generatedAt: new Date().toISOString(),
     peakViewers,
+    peakAt: peakAt || dayBucket?.updatedAt || new Date().toISOString(),
+    avgViewers,
+    totalLiveHours: Number((totalLiveMinutes / 60).toFixed(1)),
+    activeChannelsPeak,
+    uniqueStreamersLive: mergedStreamers.size,
+    samplesCount: Math.max(1, samplesCount),
+    topStreamers,
+  };
+}
+
+export function buildDaily24hReport(targetDate?: string, manualNonce?: string): Daily24hReportPayload {
+  loadStoresFromDisk();
+  const todayKey = getRiyadhDateKey();
+  const dateKey =
+    targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? targetDate : todayKey;
+
+  if (dateKey !== todayKey) {
+    const cal = buildCalendarDayReport(dateKey);
+    return { ...cal, ...(manualNonce ? { manualNonce } : {}) };
+  }
+
+  const now = Date.now();
+  const cutoff24h = now - 24 * 3600_000;
+  const recentHours = analyticsStore.hourly.filter((h) => {
+    const ms = parseRiyadhHourKeyToMs(h.hourKey);
+    return ms >= cutoff24h - 3599_000 && ms <= now + 3600_000;
+  });
+
+  if (recentHours.length === 0) {
+    const cal = buildCalendarDayReport(todayKey);
+    return { ...cal, ...(manualNonce ? { manualNonce } : {}) };
+  }
+
+  let peakViewers = 0;
+  let peakAt = '';
+  let totalViewersSum = 0;
+  let samplesCount = 0;
+  let activeChannelsPeak = 0;
+  let totalLiveMinutes = 0;
+
+  const mergedStreamers = new Map<
+    string,
+    { slug: string; displayName: string; peakViewers: number; peakAt?: string; viewersSum: number; samples: number; liveMinutes: number }
+  >();
+
+  for (const h of recentHours) {
+    totalViewersSum += h.totalViewersSum;
+    samplesCount += h.samplesCount;
+    if (h.peakViewers > peakViewers) {
+      peakViewers = h.peakViewers;
+      peakAt = h.peakAt || h.updatedAt;
+    }
+    if (h.activeChannelsMax > activeChannelsPeak) {
+      activeChannelsPeak = h.activeChannelsMax;
+    }
+
+    const stEntries = Object.values(h.streamers || {});
+    if (stEntries.length > 0) {
+      for (const s of stEntries) {
+        totalLiveMinutes += s.liveMinutes;
+        const key = s.slug.toLowerCase();
+        const prev = mergedStreamers.get(key);
+        if (!prev) {
+          mergedStreamers.set(key, {
+            slug: s.slug,
+            displayName: s.displayName,
+            peakViewers: s.peakViewers,
+            peakAt: s.peakAt,
+            viewersSum: s.viewersSum,
+            samples: s.samples,
+            liveMinutes: s.liveMinutes,
+          });
+        } else {
+          if (s.peakViewers > prev.peakViewers) {
+            prev.peakViewers = s.peakViewers;
+            prev.peakAt = s.peakAt;
+          }
+          prev.viewersSum += s.viewersSum;
+          prev.samples += s.samples;
+          prev.liveMinutes += s.liveMinutes;
+        }
+      }
+    }
+  }
+
+  // Fallback for legacy pre-v2 hourly buckets that did not record per-hour streamer maps
+  if (mergedStreamers.size === 0) {
+    const cal = buildCalendarDayReport(todayKey);
+    return {
+      ...cal,
+      peakViewers: Math.max(peakViewers, cal.peakViewers),
+      avgViewers: samplesCount > 0 ? Math.round(totalViewersSum / samplesCount) : cal.avgViewers,
+      activeChannelsPeak: Math.max(activeChannelsPeak, cal.activeChannelsPeak),
+      samplesCount: Math.max(1, samplesCount, cal.samplesCount),
+      ...(manualNonce ? { manualNonce } : {}),
+    };
+  }
+
+  const avgViewers = samplesCount > 0 ? Math.round(totalViewersSum / samplesCount) : 0;
+  const topStreamers = Array.from(mergedStreamers.values())
+    .sort((a, b) => {
+      if (b.peakViewers !== a.peakViewers) return b.peakViewers - a.peakViewers;
+      return b.liveMinutes - a.liveMinutes;
+    })
+    .slice(0, 5)
+    .map((s) => ({
+      slug: s.slug,
+      displayName: s.displayName,
+      peakViewers: s.peakViewers,
+      peakAt: s.peakAt,
+      avgViewers: s.samples > 0 ? Math.round(s.viewersSum / s.samples) : s.peakViewers,
+      liveMinutes: Math.round(s.liveMinutes),
+      liveHours: Number((s.liveMinutes / 60).toFixed(1)),
+    }));
+
+  return {
+    id: `daily_${dateKey}`,
+    date: dateKey,
+    generatedAt: new Date().toISOString(),
+    peakViewers,
+    peakAt: peakAt || new Date().toISOString(),
     avgViewers,
     totalLiveHours: Number((totalLiveMinutes / 60).toFixed(1)),
     activeChannelsPeak,
@@ -1063,8 +1441,6 @@ export async function triggerDailyReportCheck(force = false, sendPush = true): P
   const todayKey = getRiyadhDateKey();
   const nowMinutes = getRiyadhMinutesOfDay();
 
-  // Automated daily report fires once every 24h after 00:05 Riyadh time for yesterday,
-  // or when explicitly forced by an admin.
   if (!force) {
     const yesterdayKey = getRiyadhDateKey(Date.now() - 24 * 3600_000);
     const hasYesterdayData = Boolean(analyticsStore.daily[yesterdayKey]);
@@ -1167,43 +1543,7 @@ export function getStatsHistory(options: {
   to?: string;
 }) {
   loadStoresFromDisk();
-  const range =
-    options.range === 'today' ||
-    options.range === '7d' ||
-    options.range === 'month' ||
-    options.range === 'year' ||
-    options.range === 'custom'
-      ? options.range
-      : '7d';
-
-  const todayKey = getRiyadhDateKey();
-  let fromKey = todayKey;
-  let toKey = todayKey;
-
-  if (range === 'today') {
-    fromKey = todayKey;
-    toKey = todayKey;
-  } else if (range === '7d') {
-    fromKey = getRiyadhDateKey(Date.now() - 6 * 86_400_000);
-  } else if (range === 'month') {
-    fromKey = getRiyadhDateKey(Date.now() - 29 * 86_400_000);
-  } else if (range === 'year') {
-    fromKey = getRiyadhDateKey(Date.now() - 365 * 86_400_000);
-  } else if (range === 'custom') {
-    const validFrom =
-      options.from && /^\d{4}-\d{2}-\d{2}$/.test(options.from) ? options.from : todayKey;
-    const validTo =
-      options.to && /^\d{4}-\d{2}-\d{2}$/.test(options.to) ? options.to : todayKey;
-    fromKey = validFrom <= validTo ? validFrom : validTo;
-    toKey = validFrom <= validTo ? validTo : validFrom;
-  }
-
-  // Hourly resolution for today, or daily resolution for multi-day ranges
-  const dayDiff = Math.max(
-    1,
-    Math.round((new Date(toKey).getTime() - new Date(fromKey).getTime()) / 86_400_000) + 1
-  );
-  const useHourly = range === 'today' || (range === 'custom' && dayDiff <= 2);
+  const { range, fromKey, toKey, useHourly, todayKey } = resolveDateRangeWindow(options);
 
   const series: Array<{
     key: string;
@@ -1211,57 +1551,17 @@ export function getStatsHistory(options: {
     dateLabel: string;
     avgViewers: number;
     peakViewers: number;
+    peakAt: string;
     activeChannels: number;
     liveHours: number;
+    samplesCount: number;
     topChannelSlug: string;
     topChannelName: string;
   }> = [];
 
-  if (useHourly) {
-    const filtered = analyticsStore.hourly.filter((h) => {
-      const d = h.hourKey.slice(0, 10);
-      return d >= fromKey && d <= toKey;
-    });
-    for (const h of filtered) {
-      series.push({
-        key: h.hourKey,
-        label: `${h.hourKey.slice(11, 13)}:00`,
-        dateLabel: h.hourKey.slice(5, 10),
-        avgViewers: h.avgViewers,
-        peakViewers: h.peakViewers,
-        activeChannels: h.activeChannelsMax,
-        liveHours: Number(((h.activeChannelsMax * Math.min(60, h.samplesCount)) / 60).toFixed(1)),
-        topChannelSlug: h.topChannelSlug,
-        topChannelName: h.topChannelName || h.topChannelSlug,
-      });
-    }
-  } else {
-    const dayKeys = Object.keys(analyticsStore.daily)
-      .filter((k) => k >= fromKey && k <= toKey)
-      .sort();
-    for (const dk of dayKeys) {
-      const b = analyticsStore.daily[dk];
-      const top = Object.values(b.streamers || {}).sort((x, y) => y.peakViewers - x.peakViewers)[0];
-      series.push({
-        key: dk,
-        label: dk.slice(5, 10),
-        dateLabel: dk,
-        avgViewers: b.avgViewers,
-        peakViewers: b.peakViewers,
-        activeChannels: b.activeChannelsMax,
-        liveHours: Number((b.totalLiveMinutes / 60).toFixed(1)),
-        topChannelSlug: top?.slug || '',
-        topChannelName: top?.displayName || top?.slug || '—',
-      });
-    }
-  }
-
-  // Merge top streamers & totals across the selected date range
-  const matchingDays = Object.keys(analyticsStore.daily)
-    .filter((k) => k >= fromKey && k <= toKey)
-    .map((k) => analyticsStore.daily[k]);
-
   let peakViewers = 0;
+  let peakAt = '';
+  let peakHourKey = '';
   let viewersWeightedSum = 0;
   let samplesCount = 0;
   let totalLiveMinutes = 0;
@@ -1269,28 +1569,151 @@ export function getStatsHistory(options: {
 
   const streamerAcc = new Map<
     string,
-    { slug: string; displayName: string; peakViewers: number; liveMinutes: number }
+    { slug: string; displayName: string; peakViewers: number; peakAt: string; viewersSum: number; samples: number; liveMinutes: number }
   >();
 
-  for (const d of matchingDays) {
-    if (d.peakViewers > peakViewers) peakViewers = d.peakViewers;
-    if (d.activeChannelsMax > activeChannelsPeak) activeChannelsPeak = d.activeChannelsMax;
-    viewersWeightedSum += d.totalViewersSum;
-    samplesCount += d.samplesCount;
-    totalLiveMinutes += d.totalLiveMinutes;
-    for (const s of Object.values(d.streamers || {})) {
-      const k = s.slug.toLowerCase();
-      const prev = streamerAcc.get(k);
-      if (!prev) {
-        streamerAcc.set(k, {
-          slug: s.slug,
-          displayName: s.displayName,
-          peakViewers: s.peakViewers,
-          liveMinutes: s.liveMinutes,
-        });
-      } else {
-        if (s.peakViewers > prev.peakViewers) prev.peakViewers = s.peakViewers;
-        prev.liveMinutes += s.liveMinutes;
+  if (useHourly) {
+    const filtered = analyticsStore.hourly
+      .filter((h) => {
+        const d = h.hourKey.slice(0, 10);
+        return d >= fromKey && d <= toKey;
+      })
+      .sort((a, b) => a.hourKey.localeCompare(b.hourKey));
+
+    for (const h of filtered) {
+      const stList = Object.values(h.streamers || {});
+      const hourLiveMinutes =
+        stList.length > 0
+          ? stList.reduce((acc, s) => acc + s.liveMinutes, 0)
+          : Math.min(24 * 60, h.activeChannelsMax * Math.min(60, h.samplesCount * 0.75));
+
+      series.push({
+        key: h.hourKey,
+        label: `${h.hourKey.slice(11, 13)}:00`,
+        dateLabel: h.hourKey.slice(0, 10),
+        avgViewers: h.avgViewers,
+        peakViewers: h.peakViewers,
+        peakAt: h.peakAt || h.updatedAt,
+        activeChannels: h.activeChannelsMax,
+        liveHours: Number((hourLiveMinutes / 60).toFixed(1)),
+        samplesCount: h.samplesCount,
+        topChannelSlug: h.topChannelSlug,
+        topChannelName: h.topChannelName || h.topChannelSlug,
+      });
+
+      if (h.peakViewers > peakViewers) {
+        peakViewers = h.peakViewers;
+        peakAt = h.peakAt || h.updatedAt;
+        peakHourKey = h.hourKey;
+      }
+      if (h.activeChannelsMax > activeChannelsPeak) activeChannelsPeak = h.activeChannelsMax;
+      viewersWeightedSum += h.totalViewersSum;
+      samplesCount += h.samplesCount;
+      totalLiveMinutes += hourLiveMinutes;
+
+      for (const s of stList) {
+        const k = s.slug.toLowerCase();
+        const prev = streamerAcc.get(k);
+        if (!prev) {
+          streamerAcc.set(k, {
+            slug: s.slug,
+            displayName: s.displayName,
+            peakViewers: s.peakViewers,
+            peakAt: s.peakAt,
+            viewersSum: s.viewersSum,
+            samples: s.samples,
+            liveMinutes: s.liveMinutes,
+          });
+        } else {
+          if (s.peakViewers > prev.peakViewers) {
+            prev.peakViewers = s.peakViewers;
+            prev.peakAt = s.peakAt;
+          }
+          prev.viewersSum += s.viewersSum;
+          prev.samples += s.samples;
+          prev.liveMinutes += s.liveMinutes;
+        }
+      }
+    }
+  }
+
+  // For multi-day ranges OR supplementing hourly streamers if legacy hourly lacked map
+  const matchingDays = Object.keys(analyticsStore.daily)
+    .filter((k) => k >= fromKey && k <= toKey)
+    .sort()
+    .map((k) => analyticsStore.daily[k]);
+
+  if (!useHourly) {
+    for (const b of matchingDays) {
+      const top = Object.values(b.streamers || {}).sort((x, y) => y.peakViewers - x.peakViewers)[0];
+      series.push({
+        key: b.dayKey,
+        label: b.dayKey.slice(5, 10),
+        dateLabel: b.dayKey,
+        avgViewers: b.avgViewers,
+        peakViewers: b.peakViewers,
+        peakAt: b.peakAt || b.updatedAt,
+        activeChannels: b.activeChannelsMax,
+        liveHours: Number((b.totalLiveMinutes / 60).toFixed(1)),
+        samplesCount: b.samplesCount,
+        topChannelSlug: top?.slug || '',
+        topChannelName: top?.displayName || top?.slug || '—',
+      });
+
+      if (b.peakViewers > peakViewers) {
+        peakViewers = b.peakViewers;
+        peakAt = b.peakAt || b.updatedAt;
+      }
+      if (b.activeChannelsMax > activeChannelsPeak) activeChannelsPeak = b.activeChannelsMax;
+      viewersWeightedSum += b.totalViewersSum;
+      samplesCount += b.samplesCount;
+      totalLiveMinutes += b.totalLiveMinutes;
+
+      for (const s of Object.values(b.streamers || {})) {
+        const k = s.slug.toLowerCase();
+        const prev = streamerAcc.get(k);
+        if (!prev) {
+          streamerAcc.set(k, {
+            slug: s.slug,
+            displayName: s.displayName,
+            peakViewers: s.peakViewers,
+            peakAt: s.peakAt || b.peakAt || b.updatedAt,
+            viewersSum: s.viewersSum,
+            samples: s.samples,
+            liveMinutes: s.liveMinutes,
+          });
+        } else {
+          if (s.peakViewers > prev.peakViewers) {
+            prev.peakViewers = s.peakViewers;
+            prev.peakAt = s.peakAt || b.peakAt || b.updatedAt;
+          }
+          prev.viewersSum += s.viewersSum;
+          prev.samples += s.samples;
+          prev.liveMinutes += s.liveMinutes;
+        }
+      }
+    }
+  } else {
+    // Reconcile day totals for the hourly window (e.g. liveMinutes & daily peak/streamers if needed)
+    for (const d of matchingDays) {
+      if (d.peakViewers > peakViewers) {
+        peakViewers = d.peakViewers;
+        peakAt = d.peakAt || d.updatedAt;
+      }
+      if (d.activeChannelsMax > activeChannelsPeak) activeChannelsPeak = d.activeChannelsMax;
+      if (streamerAcc.size === 0) {
+        for (const s of Object.values(d.streamers || {})) {
+          streamerAcc.set(s.slug.toLowerCase(), {
+            slug: s.slug,
+            displayName: s.displayName,
+            peakViewers: s.peakViewers,
+            peakAt: s.peakAt || d.peakAt || d.updatedAt,
+            viewersSum: s.viewersSum,
+            samples: s.samples,
+            liveMinutes: s.liveMinutes,
+          });
+        }
+        if (totalLiveMinutes === 0) totalLiveMinutes = d.totalLiveMinutes;
       }
     }
   }
@@ -1306,17 +1729,21 @@ export function getStatsHistory(options: {
       slug: s.slug,
       displayName: s.displayName,
       peakViewers: s.peakViewers,
+      peakAt: s.peakAt,
+      avgViewers: s.samples > 0 ? Math.round(s.viewersSum / s.samples) : s.peakViewers,
       liveMinutes: Math.round(s.liveMinutes),
       liveHours: Number((s.liveMinutes / 60).toFixed(1)),
     }));
 
   const availableDates = Object.keys(analyticsStore.daily).sort();
+  const activeDaysCount = matchingDays.length > 0 ? matchingDays.length : series.length > 0 ? 1 : 0;
 
   return {
     ok: true,
     range,
     from: fromKey,
     to: toKey,
+    resolution: useHourly ? ('hourly' as const) : ('daily' as const),
     availableRange: {
       earliestDate: availableDates[0] || todayKey,
       latestDate: availableDates[availableDates.length - 1] || todayKey,
@@ -1324,13 +1751,220 @@ export function getStatsHistory(options: {
     },
     summary: {
       peakViewers,
+      peakAt: peakAt || new Date().toISOString(),
+      peakHourKey: peakHourKey || undefined,
       avgViewers,
       totalLiveHours: Number((totalLiveMinutes / 60).toFixed(1)),
       activeChannelsPeak,
-      activeDaysCount: matchingDays.length,
+      activeDaysCount,
       samplesCount,
     },
     series,
     topStreamers,
+  };
+}
+
+export function getStreamerStatsHistory(options: {
+  slug: string;
+  range?: string;
+  from?: string;
+  to?: string;
+}) {
+  loadStoresFromDisk();
+  const slugLower = (options.slug || '').trim().replace(/^@/, '').toLowerCase();
+  const { range, fromKey, toKey, useHourly, todayKey } = resolveDateRangeWindow(options);
+  const availableDates = Object.keys(analyticsStore.daily).sort();
+
+  const liveChannel = latestRosterRef.find((s) => s.slug.toLowerCase() === slugLower);
+  let displayName = liveChannel?.displayName || options.slug;
+
+  const series: Array<{
+    key: string;
+    label: string;
+    dateLabel: string;
+    avgViewers: number;
+    peakViewers: number;
+    peakAt: string;
+    liveHours: number;
+    samples: number;
+    sessionsCount?: number;
+    title?: string;
+    category?: string;
+  }> = [];
+
+  let peakViewers = 0;
+  let peakAt = '';
+  let peakTitle = liveChannel?.title || '';
+  let lastCategory = liveChannel?.category || '';
+  let viewersSum = 0;
+  let samplesCount = 0;
+  let totalLiveMinutes = 0;
+  let sessionsCount = 0;
+  let bestRank: number | null = null;
+  let sharePctSum = 0;
+  let shareSamples = 0;
+
+  if (useHourly) {
+    const filtered = analyticsStore.hourly
+      .filter((h) => {
+        const d = h.hourKey.slice(0, 10);
+        return d >= fromKey && d <= toKey;
+      })
+      .sort((a, b) => a.hourKey.localeCompare(b.hourKey));
+
+    for (const h of filtered) {
+      const st = h.streamers?.[slugLower];
+      if (!st) continue;
+      if (st.displayName) displayName = st.displayName;
+      if (st.category) lastCategory = st.category;
+      const avg = st.samples > 0 ? Math.round(st.viewersSum / st.samples) : st.peakViewers;
+      series.push({
+        key: h.hourKey,
+        label: `${h.hourKey.slice(11, 13)}:00`,
+        dateLabel: h.hourKey.slice(0, 10),
+        avgViewers: avg,
+        peakViewers: st.peakViewers,
+        peakAt: st.peakAt || h.peakAt || h.updatedAt,
+        liveHours: Number((st.liveMinutes / 60).toFixed(2)),
+        samples: st.samples,
+        title: st.title,
+        category: st.category,
+      });
+
+      if (st.peakViewers > peakViewers) {
+        peakViewers = st.peakViewers;
+        peakAt = st.peakAt || h.peakAt || h.updatedAt;
+        if (st.title) peakTitle = st.title;
+      }
+      viewersSum += st.viewersSum;
+      samplesCount += st.samples;
+      totalLiveMinutes += st.liveMinutes;
+
+      if (h.avgViewers > 0) {
+        sharePctSum += Math.min(100, (avg / h.avgViewers) * 100);
+        shareSamples += 1;
+      }
+
+      const ranked = Object.values(h.streamers || {}).sort((a, b) => b.peakViewers - a.peakViewers);
+      const rIdx = ranked.findIndex((item) => item.slug.toLowerCase() === slugLower);
+      if (rIdx >= 0) {
+        const rank = rIdx + 1;
+        bestRank = bestRank === null ? rank : Math.min(bestRank, rank);
+      }
+    }
+    if (series.length > 0) {
+      const daySt = analyticsStore.daily[todayKey]?.streamers?.[slugLower];
+      sessionsCount = daySt?.sessionsCount || 1;
+    }
+  } else {
+    const dayKeys = Object.keys(analyticsStore.daily)
+      .filter((k) => k >= fromKey && k <= toKey)
+      .sort();
+
+    for (const dk of dayKeys) {
+      const b = analyticsStore.daily[dk];
+      const st = b.streamers?.[slugLower];
+      if (!st) continue;
+      if (st.displayName) displayName = st.displayName;
+      if (st.lastCategory) lastCategory = st.lastCategory;
+      const avg = st.samples > 0 ? Math.round(st.viewersSum / st.samples) : st.peakViewers;
+      series.push({
+        key: dk,
+        label: dk.slice(5, 10),
+        dateLabel: dk,
+        avgViewers: avg,
+        peakViewers: st.peakViewers,
+        peakAt: st.peakAt || b.peakAt || b.updatedAt,
+        liveHours: Number((st.liveMinutes / 60).toFixed(1)),
+        samples: st.samples,
+        sessionsCount: st.sessionsCount || 1,
+        title: st.peakTitle,
+        category: st.lastCategory,
+      });
+
+      if (st.peakViewers > peakViewers) {
+        peakViewers = st.peakViewers;
+        peakAt = st.peakAt || b.peakAt || b.updatedAt;
+        if (st.peakTitle) peakTitle = st.peakTitle;
+      }
+      viewersSum += st.viewersSum;
+      samplesCount += st.samples;
+      totalLiveMinutes += st.liveMinutes;
+      sessionsCount += st.sessionsCount || 1;
+
+      if (b.avgViewers > 0) {
+        sharePctSum += Math.min(100, (avg / b.avgViewers) * 100);
+        shareSamples += 1;
+      }
+
+      const ranked = Object.values(b.streamers || {}).sort((a, b) => b.peakViewers - a.peakViewers);
+      const rIdx = ranked.findIndex((item) => item.slug.toLowerCase() === slugLower);
+      if (rIdx >= 0) {
+        const rank = rIdx + 1;
+        bestRank = bestRank === null ? rank : Math.min(bestRank, rank);
+      }
+    }
+  }
+
+  // Reconcile with verified live state if currently live & no buckets or higher live viewers
+  if (liveChannel?.isLive && toKey >= todayKey) {
+    const liveV = sanitizeViewerCount(liveChannel.viewersCount);
+    const nowIso = new Date().toISOString();
+    if (liveV > peakViewers) {
+      peakViewers = liveV;
+      peakAt = nowIso;
+      peakTitle = liveChannel.title || peakTitle;
+    }
+    if (series.length === 0 && liveV > 0) {
+      const hourKey = getRiyadhHourKey();
+      series.push({
+        key: useHourly ? hourKey : todayKey,
+        label: useHourly ? `${hourKey.slice(11, 13)}:00` : todayKey.slice(5, 10),
+        dateLabel: todayKey,
+        avgViewers: liveV,
+        peakViewers: liveV,
+        peakAt: nowIso,
+        liveHours: 0.1,
+        samples: 1,
+        sessionsCount: 1,
+        title: liveChannel.title,
+        category: liveChannel.category,
+      });
+      samplesCount = 1;
+      viewersSum = liveV;
+      sessionsCount = 1;
+    }
+  }
+
+  const avgViewers = samplesCount > 0 ? Math.round(viewersSum / samplesCount) : 0;
+
+  return {
+    ok: true,
+    slug: liveChannel?.slug || options.slug,
+    displayName,
+    range,
+    from: fromKey,
+    to: toKey,
+    resolution: useHourly ? ('hourly' as const) : ('daily' as const),
+    availableRange: {
+      earliestDate: availableDates[0] || todayKey,
+      latestDate: availableDates[availableDates.length - 1] || todayKey,
+      totalDaysTracked: availableDates.length,
+    },
+    summary: {
+      peakViewers,
+      peakAt,
+      peakTitle,
+      avgViewers,
+      totalLiveMinutes: Math.round(totalLiveMinutes),
+      totalLiveHours: Number((totalLiveMinutes / 60).toFixed(1)),
+      sessionsCount,
+      activeBucketsCount: series.length,
+      samplesCount,
+      bestRank,
+      avgSharePct: shareSamples > 0 ? Number((sharePctSum / shareSamples).toFixed(1)) : 0,
+      lastCategory,
+    },
+    series,
   };
 }

@@ -10,7 +10,7 @@
 }
 
 :root {
-  /* متغيرات لوحة الإدارة الديناميكية متوافقة مع هوية RESPECT V1.0 */
+  /* متغيرات لوحة الإدارة الديناميكية متوافقة مع هوية RESPECT LIVE */
   --rf-primary: #7A00FF;
   --rf-secondary: #8C00FF;
   --rf-primary-deep: #5B0DF5;
@@ -23,15 +23,16 @@
   --rf-font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --rf-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --rf-radius: 18px;
-  --rf-blur: 20px;
+  --rf-blur: 18px;
   --rf-max-width: 1280px;
   --rf-ticker-speed: 24s;
 
   /* رموز الهوية البصرية الرسمية RESPECT LIVE */
-  --rs-ink: #0D0D0F;
-  --rs-panel: #1A191E;
-  --rs-midnight: #1D043E;
-  --rs-arena: #170746;
+  --rs-ink: #0B0B0F;
+  --rs-panel: #15141B;
+  --rs-panel-elevated: #1D1B26;
+  --rs-midnight: #1B043B;
+  --rs-arena: #15063D;
   --rs-violet: var(--rf-primary, #7A00FF);
   --rs-violet-hi: var(--rf-secondary, #8C00FF);
   --rs-deep: #5B0DF5;
@@ -39,20 +40,25 @@
   --rs-lilac: #C9A8FF;
   --rs-white: #FFFFFF;
   --rs-muted: #A9A3C2;
-  --rs-line: rgba(201, 168, 255, 0.18);
+  --rs-line: rgba(201, 168, 255, 0.14);
+  --rs-line-strong: rgba(201, 168, 255, 0.26);
   --rs-grad-primary: linear-gradient(135deg, var(--rs-violet-hi, #8C00FF) 0%, var(--rs-deep, #5B0DF5) 100%);
-  --rs-grad-arena: radial-gradient(circle at 50% 35%, #5C249F 0%, #170746 55%, #050020 100%);
-  --rs-grad-mark: linear-gradient(180deg, #FFFFFF 0%, #9C9C9C 100%);
-  --rs-glow: 0 0 28px color-mix(in srgb, var(--rs-violet, #7A00FF) 55%, transparent);
-  --rs-glow-hover: 0 0 44px color-mix(in srgb, var(--rs-violet, #7A00FF) 80%, transparent);
+  --rs-grad-arena: radial-gradient(circle at 50% 30%, #4E1C8E 0%, #17063F 58%, #070214 100%);
+  --rs-glow: 0 0 24px color-mix(in srgb, var(--rs-violet, #7A00FF) 42%, transparent);
+  --rs-glow-hover: 0 0 36px color-mix(in srgb, var(--rs-violet, #7A00FF) 68%, transparent);
   --rs-radius-lg: var(--rf-radius, 18px);
   --rs-radius-md: 12px;
   --rs-radius-sm: 8px;
 }
 
+html,
+body {
+  overflow-x: clip;
+}
+
 html {
   font-family: var(--rf-font-body);
-  line-height: 1.7;
+  line-height: 1.65;
   scroll-behavior: smooth;
   -webkit-tap-highlight-color: transparent;
 }
@@ -63,13 +69,13 @@ html[data-smooth-scroll="off"] {
 
 .font-display-rf {
   font-family: var(--rf-font-display);
-  line-height: 1.38;
+  line-height: 1.35;
 }
 
 .font-display-en {
   font-family: var(--rf-font-display-en);
   text-transform: uppercase;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   line-height: 1.25;
 }
 
@@ -85,10 +91,10 @@ html[data-smooth-scroll="off"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* تمويه زجاجي قابل للتحكم من لوحة الإدارة */
+/* تمويه زجاجي متحكم به للأشرطة العائمة والمشغل فقط */
 .rf-glass {
-  backdrop-filter: blur(var(--rf-blur, 20px));
-  -webkit-backdrop-filter: blur(var(--rf-blur, 20px));
+  backdrop-filter: blur(var(--rf-blur, 18px));
+  -webkit-backdrop-filter: blur(var(--rf-blur, 18px));
 }
 
 @media (max-width: 767px) {
@@ -120,75 +126,75 @@ html[data-animations="off"] *::after {
   display: none;
 }
 
-/* خلفية RESPECT الحبرية الداكنة (#0D0D0F 60%) + شبكة معمارية 4% + توهج زاويتين متقابلتين */
+/* خلفية RESPECT الحبرية الداكنة المتوازنة */
 .rf-royal-bg {
   background-color: var(--rs-ink);
   background-image:
-    radial-gradient(ellipse 64% 38% at 12% 0%, color-mix(in srgb, var(--rs-violet) 24%, transparent), transparent 64%),
-    radial-gradient(ellipse 54% 36% at 92% 96%, color-mix(in srgb, var(--rs-deep) 20%, transparent), transparent 64%),
-    linear-gradient(to right, rgba(201, 168, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(201, 168, 255, 0.04) 1px, transparent 1px);
-  background-size: auto, auto, 48px 48px, 48px 48px;
+    radial-gradient(ellipse 68% 36% at 14% 0%, color-mix(in srgb, var(--rs-violet) 20%, transparent), transparent 65%),
+    radial-gradient(ellipse 52% 34% at 88% 98%, color-mix(in srgb, var(--rs-deep) 16%, transparent), transparent 64%),
+    linear-gradient(to right, rgba(201, 168, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(201, 168, 255, 0.03) 1px, transparent 1px);
+  background-size: auto, auto, 56px 56px, 56px 56px;
   background-position: 0 0, 0 0, top center, top center;
 }
 
 .rf-light-bg {
-  background-color: #F7F4FF;
+  background-color: #F6F3FC;
   background-image:
-    radial-gradient(ellipse 68% 40% at 12% 0%, color-mix(in srgb, var(--rf-primary) 12%, transparent), transparent 60%),
-    radial-gradient(ellipse 52% 38% at 90% 88%, color-mix(in srgb, var(--rf-secondary) 9%, transparent), transparent 58%),
-    linear-gradient(172deg, #FCF9FF 0%, #EFE9FF 52%, #F7F4FF 100%);
+    radial-gradient(ellipse 65% 36% at 12% 0%, color-mix(in srgb, var(--rf-primary) 10%, transparent), transparent 60%),
+    radial-gradient(ellipse 50% 34% at 90% 90%, color-mix(in srgb, var(--rf-secondary) 8%, transparent), transparent 58%),
+    linear-gradient(175deg, #FCFAFF 0%, #F1ECFB 54%, #F6F3FC 100%);
 }
 
-/* شريط التنقل الجانبي الثابت لسطح المكتب */
+/* شريط التنقل الجانبي لسطح المكتب */
 .rf-studio-rail {
   background: rgba(255, 255, 255, 0.94);
-  border-color: rgba(122, 0, 255, 0.16);
+  border-color: rgba(122, 0, 255, 0.14);
 }
 
 .dark .rf-studio-rail {
-  background: linear-gradient(180deg, rgba(13, 13, 15, 0.96) 0%, rgba(18, 17, 22, 0.96) 100%);
+  background: linear-gradient(180deg, rgba(13, 12, 18, 0.96) 0%, rgba(16, 15, 22, 0.96) 100%);
   border-color: var(--rs-line);
 }
 
-/* البطاقات الرسمية (.rs-card / .rf-surface) بانحناء 18px وتدرج نيون خافت */
+/* أسطح البطاقات النظيفة بمستوى بروز واحد متسق */
 .rf-surface {
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid rgba(122, 0, 255, 0.16);
+  background: #FFFFFF;
+  border: 1px solid rgba(122, 0, 255, 0.13);
   border-radius: var(--rf-radius, 18px);
-  box-shadow: 0 14px 34px -18px rgba(29, 4, 62, 0.14);
+  box-shadow: 0 10px 28px -18px rgba(23, 10, 46, 0.14);
 }
 
 .dark .rf-surface {
-  background: linear-gradient(160deg, color-mix(in srgb, var(--rs-violet) 14%, transparent) 0%, var(--rs-panel) 100%);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--rs-violet) 9%, var(--rs-panel-elevated)) 0%, var(--rs-panel) 100%);
   border: 1px solid var(--rs-line);
   box-shadow:
-    0 20px 46px -22px rgba(5, 0, 12, 0.88),
-    inset 0 1px 0 rgba(201, 168, 255, 0.08);
+    0 18px 40px -22px rgba(4, 2, 10, 0.86),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .rf-surface-soft {
-  background: rgba(242, 236, 255, 0.9);
-  border: 1px solid rgba(122, 0, 255, 0.14);
+  background: rgba(242, 236, 255, 0.85);
+  border: 1px solid rgba(122, 0, 255, 0.12);
 }
 
 .dark .rf-surface-soft {
-  background: rgba(26, 25, 30, 0.88);
+  background: rgba(24, 22, 32, 0.88);
   border: 1px solid var(--rs-line);
 }
 
-/* حلبة البث الرسمية Hero Arena Stage */
+/* حلبة البث الرئيسية Hero Arena Stage */
 .rs-arena-stage {
   position: relative;
   background: var(--rs-grad-arena);
-  border: 1px solid color-mix(in srgb, var(--rs-lilac) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rs-lilac) 24%, transparent);
   border-radius: var(--rf-radius, 18px);
   box-shadow:
-    0 24px 60px -24px rgba(5, 0, 20, 0.92),
-    0 0 42px -10px color-mix(in srgb, var(--rs-violet) 48%, transparent);
+    0 24px 56px -24px rgba(5, 0, 20, 0.92),
+    0 0 38px -14px color-mix(in srgb, var(--rs-violet) 44%, transparent);
 }
 
-/* ضوء مسح قطري سينمائي فوق المنصة والحلبة */
+/* ضوء مسح قطري سينمائي */
 .rs-card-sweep {
   position: relative;
   overflow: hidden;
@@ -201,7 +207,7 @@ html[data-animations="off"] *::after {
   background: linear-gradient(
     115deg,
     transparent 35%,
-    rgba(201, 168, 255, 0.14) 50%,
+    rgba(201, 168, 255, 0.12) 50%,
     transparent 65%
   );
   transform: translate3d(-45%, 0, 0);
@@ -210,22 +216,22 @@ html[data-animations="off"] *::after {
   z-index: 2;
 }
 
-/* بطاقات سداسية ومؤشرات قياس سداسية (PDF ص11 و 16) */
+/* شكل سداسي وهالة محكومة */
 .rs-hex {
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
 
 .rs-hex-shell {
-  filter: drop-shadow(0 0 18px color-mix(in srgb, var(--rs-violet) 34%, transparent));
-  transition: transform 220ms var(--rf-ease-out), filter 220ms ease;
+  filter: drop-shadow(0 0 16px color-mix(in srgb, var(--rs-violet) 32%, transparent));
+  transition: transform 200ms var(--rf-ease-out), filter 200ms ease;
 }
 
 .rs-hex-shell:hover {
-  transform: translateY(-5px) scale(1.03);
-  filter: drop-shadow(0 0 32px color-mix(in srgb, var(--rs-violet-hi) 64%, transparent));
+  transform: translateY(-3px) scale(1.025);
+  filter: drop-shadow(0 0 26px color-mix(in srgb, var(--rs-violet-hi) 58%, transparent));
 }
 
-/* بطاقات سينمائية بحركة سلسة دون استنزاف ذاكرة المعالج الرسومي */
+/* بطاقات سينمائية سلسة التجاوب */
 .rf-card-cinematic {
   transition:
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -236,60 +242,60 @@ html[data-animations="off"] *::after {
 @media (hover: hover) {
   .rf-card-cinematic:hover {
     transform: translateY(-3px);
-    border-color: color-mix(in srgb, var(--rs-lilac) 56%, rgba(255, 255, 255, 0.22));
+    border-color: color-mix(in srgb, var(--rs-lilac) 48%, rgba(255, 255, 255, 0.18));
     box-shadow:
-      var(--rs-glow),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      0 14px 32px -14px color-mix(in srgb, var(--rs-violet) 45%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
   }
 }
 
 .rf-card-cinematic:active {
-  transform: scale(0.985);
+  transform: scale(0.988);
 }
 
-/* زر الإجراء الرئيسي الديناميكي (.rs-btn) */
+/* زر الإجراء الرئيسي */
 .rf-btn-primary {
   background: var(--rs-grad-primary);
   color: #FFFFFF;
   box-shadow:
-    var(--rs-glow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    0 6px 20px -6px color-mix(in srgb, var(--rs-violet) 65%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
   transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    filter 180ms ease,
-    box-shadow 200ms var(--rf-ease-out);
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 160ms ease,
+    box-shadow 180ms var(--rf-ease-out);
 }
 
 .rf-btn-primary:hover:not(:disabled) {
-  transform: translateY(-2px);
-  filter: brightness(1.1);
+  transform: translateY(-1px);
+  filter: brightness(1.08);
   box-shadow:
-    var(--rs-glow-hover),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    0 10px 26px -6px color-mix(in srgb, var(--rs-violet-hi) 78%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .rf-btn-primary:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .rs-btn-secondary {
-  border: 1.5px solid rgba(201, 168, 255, 0.42);
-  background: rgba(26, 25, 30, 0.72);
+  border: 1px solid rgba(201, 168, 255, 0.34);
+  background: rgba(21, 20, 27, 0.78);
   color: #EAE0FF;
   transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 180ms ease,
-    background-color 180ms ease;
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
 
 html:not(.dark) .rs-btn-secondary {
-  border-color: rgba(122, 0, 255, 0.36);
-  background: rgba(122, 0, 255, 0.1);
+  border-color: rgba(122, 0, 255, 0.26);
+  background: rgba(122, 0, 255, 0.08);
   color: #4B0CA8;
 }
 
 .rs-btn-secondary:hover:not(:disabled) {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   border-color: var(--rs-violet-hi);
 }
 
@@ -297,13 +303,13 @@ html:not(.dark) .rs-btn-secondary {
 @keyframes rsNeonPulse {
   0%, 100% {
     box-shadow:
-      0 0 24px color-mix(in srgb, var(--rs-violet) 52%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.24);
+      0 6px 22px -4px color-mix(in srgb, var(--rs-violet) 52%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
   50% {
     box-shadow:
-      0 0 42px color-mix(in srgb, var(--rs-violet-hi) 86%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.34);
+      0 8px 34px -2px color-mix(in srgb, var(--rs-violet-hi) 78%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.3);
   }
 }
 
@@ -311,7 +317,7 @@ html:not(.dark) .rs-btn-secondary {
   animation: rsNeonPulse 2.8s ease-in-out infinite;
 }
 
-/* أشرطة موجة البث الحي (3 أعمدة متحركة بـ GPU scaleY) */
+/* أشرطة موجة البث الحي */
 @keyframes rsEqDance {
   0%, 100% {
     transform: scaleY(0.35);
@@ -348,53 +354,94 @@ html:not(.dark) .rs-btn-secondary {
   animation-duration: 0.96s;
 }
 
-/* شريط التمرير السمعي والبصري للمشغّل */
+/* شريط التقديم والصوت الاحترافي للمشغل (مع دعم --range-pct لتلوين المسار المكتمل) */
 input[type="range"].rf-range {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
+  touch-action: none;
+  min-height: 28px;
+  padding: 6px 0;
 }
+
 input[type="range"].rf-range::-webkit-slider-runnable-track {
   height: 5px;
   border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--range-color, #8C00FF) 0%,
+    var(--range-color, #8C00FF) var(--range-pct, 0%),
+    rgba(255, 255, 255, 0.22) var(--range-pct, 0%),
+    rgba(255, 255, 255, 0.22) 100%
+  );
+  transition: height 140ms ease;
 }
+
+input[type="range"].rf-range:hover::-webkit-slider-runnable-track {
+  height: 7px;
+}
+
 input[type="range"].rf-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   height: 14px;
   width: 14px;
   border-radius: 9999px;
-  background: #ffffff;
-  border: 2px solid var(--rs-violet-hi, #8C00FF);
+  background: #FFFFFF;
+  border: 2.5px solid var(--range-color, #8C00FF);
   margin-top: -4.5px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
   transition: transform 140ms ease;
 }
-input[type="range"].rf-range:hover::-webkit-slider-thumb {
-  transform: scale(1.18);
+
+input[type="range"].rf-range:hover::-webkit-slider-thumb,
+input[type="range"].rf-range:active::-webkit-slider-thumb {
+  transform: scale(1.22);
+  margin-top: -3.5px;
 }
 
-/* شعار النص الرسمي واضح ومقروء 100% على كل المتصفحات والأجهزة بدون أي اختفاء */
+input[type="range"].rf-range::-moz-range-track {
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+input[type="range"].rf-range::-moz-range-progress {
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--range-color, #8C00FF);
+}
+
+input[type="range"].rf-range::-moz-range-thumb {
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 2.5px solid var(--range-color, #8C00FF);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+/* شعار النص الرسمي */
 .rf-logo-text {
   color: #FFFFFF;
-  text-shadow: 0 2px 14px color-mix(in srgb, var(--rs-violet) 52%, transparent);
+  text-shadow: 0 2px 14px color-mix(in srgb, var(--rs-violet) 48%, transparent);
 }
 
 html:not(.dark) .rf-logo-text {
   color: #170A2E;
-  text-shadow: 0 1px 10px rgba(122, 0, 255, 0.16);
+  text-shadow: 0 1px 10px rgba(122, 0, 255, 0.14);
 }
 
-/* تفاعل الأيقونات الهندسية */
+/* تفاعل الأيقونات */
 .rf-icon-glow {
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms ease;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease;
 }
 
 button:hover .rf-icon-glow,
 a:hover .rf-icon-glow {
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--rs-violet-hi) 68%, transparent));
-  transform: scale(1.06);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--rs-violet-hi) 62%, transparent));
+  transform: scale(1.05);
 }
 
 button:active .rf-icon-glow,
@@ -406,7 +453,7 @@ a:active .rf-icon-glow {
 @keyframes rfFadeSlideIn {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -488,7 +535,7 @@ html[dir="rtl"] .rf-ticker-track {
 }
 
 .rf-enter {
-  animation: rfFadeSlideIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rfFadeSlideIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .rf-ken-burns {

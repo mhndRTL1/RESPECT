@@ -6,7 +6,7 @@ interface PlayerTelemetryPanelProps {
   telemetry: StreamTelemetrySnapshot;
   lang: Language;
   useProxy: boolean;
-  onChangeNetworkProfile: (profile: 'auto' | 'weak-saver' | 'low-latency') => void;
+  onChangeNetworkProfile: (profile: 'auto' | 'survivor' | 'weak-saver' | 'low-latency') => void;
   onReconnect: () => void;
   onToggleProxyRoute: () => void;
   onClose?: () => void;
@@ -65,19 +65,24 @@ export const PlayerTelemetryPanel: React.FC<PlayerTelemetryPanelProps> = ({
   const bufPoints = buildSparklinePoints(telemetry.bufferHistory, 160, 42, 0);
 
   const profiles: Array<{
-    id: 'auto' | 'weak-saver' | 'low-latency';
+    id: 'auto' | 'survivor' | 'weak-saver' | 'low-latency';
     label: string;
     desc: string;
   }> = [
     {
       id: 'auto',
       label: isAr ? 'تلقائي متوازن' : 'Smart Auto',
-      desc: isAr ? 'تكيف تلقائي مع سرعة الشبكة' : 'Balanced dynamic ABR',
+      desc: isAr ? 'تكيف تنبؤي ذكي مع سرعة الشبكة' : 'Predictive buffer-runway ABR',
+    },
+    {
+      id: 'survivor',
+      label: isAr ? 'وضع الصمود الفائق' : 'Ultra Survivor',
+      desc: isAr ? 'أقصى مخزن مؤقت وتسريع تبديل المسار للشبكات المتقطعة' : 'Max runway & aggressive failover',
     },
     {
       id: 'weak-saver',
-      label: isAr ? 'أضعف شبكة (مضاد التقطيع)' : 'Weak Network Saver',
-      desc: isAr ? 'مخزن مؤقت أكبر وبداية فورية بأقل دقة' : 'Larger buffer & low-bitrate start',
+      label: isAr ? 'توفير البيانات' : 'Weak-Net Saver',
+      desc: isAr ? 'بداية بأقل دقة واستهلاك منخفض للإنترنت' : 'Low-bitrate start & low data use',
     },
     {
       id: 'low-latency',
@@ -85,6 +90,34 @@ export const PlayerTelemetryPanel: React.FC<PlayerTelemetryPanelProps> = ({
       desc: isAr ? 'أقرب ما يكون للحافة المباشرة' : 'Closest sync to live edge',
     },
   ];
+
+  const linkClassMeta: Record<string, { label: string; cls: string }> = {
+    excellent: {
+      label: isAr ? 'ممتاز' : 'Excellent',
+      cls: 'text-emerald-600 dark:text-emerald-300 bg-emerald-500/12 border-emerald-500/30',
+    },
+    good: {
+      label: isAr ? 'جيد' : 'Good',
+      cls: 'text-sky-600 dark:text-sky-300 bg-sky-500/12 border-sky-500/30',
+    },
+    jittery: {
+      label: isAr ? 'متذبذب' : 'Jittery',
+      cls: 'text-amber-600 dark:text-amber-300 bg-amber-500/12 border-amber-500/30',
+    },
+    weak: {
+      label: isAr ? 'ضعيف' : 'Weak',
+      cls: 'text-orange-600 dark:text-orange-300 bg-orange-500/12 border-orange-500/30',
+    },
+    critical: {
+      label: isAr ? 'حرج' : 'Critical',
+      cls: 'text-rose-600 dark:text-rose-300 bg-rose-500/12 border-rose-500/30',
+    },
+    offline: {
+      label: isAr ? 'منقطع' : 'Offline',
+      cls: 'text-rose-600 dark:text-rose-300 bg-rose-500/18 border-rose-500/40',
+    },
+  };
+  const linkInfo = linkClassMeta[telemetry.linkClass || 'good'] || linkClassMeta.good;
 
   const routeLabel =
     telemetry.routeMode === 'proxy'
@@ -121,7 +154,13 @@ export const PlayerTelemetryPanel: React.FC<PlayerTelemetryPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div
+            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 ${linkInfo.cls}`}
+          >
+            <span>{isAr ? 'حالة الخط:' : 'Link:'}</span>
+            <span>{linkInfo.label}</span>
+          </div>
           <div
             className={`px-3 py-1.5 rounded-xl border text-xs font-bold font-tabular flex items-center gap-1.5 ${stabilityTone}`}
           >
@@ -146,7 +185,7 @@ export const PlayerTelemetryPanel: React.FC<PlayerTelemetryPanelProps> = ({
         <div className="text-[11px] font-bold opacity-80">
           {isAr ? 'وضع التكيّف مع سرعة الإنترنت' : 'Network Adaptation Profile'}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           {profiles.map((p) => {
             const active = telemetry.networkProfile === p.id;
             return (
@@ -301,7 +340,76 @@ export const PlayerTelemetryPanel: React.FC<PlayerTelemetryPanelProps> = ({
 
         <div className="p-3 rounded-2xl rf-surface-soft">
           <div className="text-[11px] opacity-70">{isAr ? 'حالة الصوت' : 'Audio Pipeline'}</div>
-          <div className="font-bold text-xs mt-1 truncate text-emerald-400">{telemetry.audioState}</div>
+          <div className="font-bold text-xs mt-1 truncate text-emerald-600 dark:text-emerald-400">
+            {telemetry.audioState}
+          </div>
+        </div>
+
+        <div className="p-3 rounded-2xl rf-surface-soft">
+          <div className="text-[11px] opacity-70">{isAr ? 'أول بايت والتذبذب' : 'TTFB & Jitter'}</div>
+          <div className="font-tabular font-extrabold text-sm mt-0.5" dir="ltr">
+            {telemetry.ttfbMs !== null && telemetry.ttfbMs !== undefined ? `${telemetry.ttfbMs}ms` : '—'}
+          </div>
+          <div className="text-[10px] opacity-65 font-tabular mt-0.5" dir="ltr">
+            {isAr ? 'تذبذب' : 'Jitter'}: {telemetry.jitterMs ?? 0}ms
+          </div>
+        </div>
+
+        <div className="p-3 rounded-2xl rf-surface-soft">
+          <div className="text-[11px] opacity-70">{isAr ? 'معدل تغيّر المخزن' : 'Buffer Drain (dB/dt)'}</div>
+          <div
+            className={`font-tabular font-extrabold text-sm mt-0.5 ${
+              (telemetry.drainVelocity ?? 0) > 0.25
+                ? 'text-rose-500 dark:text-rose-400'
+                : (telemetry.drainVelocity ?? 0) < -0.1
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : ''
+            }`}
+            dir="ltr"
+          >
+            {(telemetry.drainVelocity ?? 0) > 0 ? '-' : '+'}
+            {Math.abs(telemetry.drainVelocity ?? 0).toFixed(2)}s/s
+          </div>
+          <div className="text-[10px] opacity-65 mt-0.5">
+            {(telemetry.drainVelocity ?? 0) > 0.25
+              ? isAr
+                ? 'استنزاف سريع'
+                : 'Draining'
+              : (telemetry.drainVelocity ?? 0) < -0.1
+                ? isAr
+                  ? 'شحن جيد'
+                  : 'Filling'
+                : isAr
+                  ? 'متوازن'
+                  : 'Steady'}
+          </div>
+        </div>
+
+        <div className="p-3 rounded-2xl rf-surface-soft">
+          <div className="text-[11px] opacity-70">{isAr ? 'معدل المزامنة الدقيقة' : 'Buffer-Guard Rate'}</div>
+          <div className="font-tabular font-extrabold text-sm mt-0.5 text-purple-600 dark:text-purple-300" dir="ltr">
+            {(telemetry.microRate ?? 1).toFixed(2)}×
+          </div>
+          <div className="text-[10px] opacity-65 mt-0.5">
+            {telemetry.lowEndGuard
+              ? isAr
+                ? 'حماية الأجهزة الضعيفة: نشطة'
+                : 'Low-end guard: ON'
+              : isAr
+                ? 'وضع الأداء الكامل'
+                : 'Full device mode'}
+          </div>
+        </div>
+
+        <div className="p-3 rounded-2xl rf-surface-soft">
+          <div className="text-[11px] opacity-70">{isAr ? 'إنقاذ المسار التلقائي' : 'Auto-Rescue Saves'}</div>
+          <div className="font-tabular font-extrabold text-sm mt-0.5 text-emerald-600 dark:text-emerald-400" dir="ltr">
+            {(telemetry.hedgedWins ?? 0) + (telemetry.failoverSaves ?? 0)}
+          </div>
+          <div className="text-[10px] opacity-65 font-tabular mt-0.5" dir="ltr">
+            {isAr ? 'سباق' : 'Hedge'}: {telemetry.hedgedWins ?? 0} · {isAr ? 'تحويل' : 'Failover'}:{' '}
+            {telemetry.failoverSaves ?? 0}
+          </div>
         </div>
       </div>
 

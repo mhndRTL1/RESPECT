@@ -1,25 +1,20 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import { Readable } from 'node:stream';
-import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import { handleHlsProxyRequest } from './api/_lib/hlsProxyCore.ts';
 import {
   PROXY_URL,
   RESPECT_ROSTER,
   RESPECT_ROSTER_MAP,
   clearSharedCache,
-  fetchAllowedHlsUpstream,
   fetchKickChannelChatReal,
   fetchKickChannelReal,
   fetchKickReplaysReal,
   fetchKickStreamsReal,
-  isAllowedHlsUrl,
-  isDangerousUpstreamMime,
-  resolveHlsMediaContentType,
-  resolveSignedHlsUri,
+  isPrivateOrLocalHost,
   sanitizeSlug,
   searchKickChannelsReal,
   setSecurityHeaders,
@@ -27,12 +22,14 @@ import {
   verifyAdminBearerToken,
 } from './api/_lib/kickShared.ts';
 import {
+  buildCalendarDayReport,
   buildDaily24hReport,
   dispatchBroadcastPush,
   getNotificationFeedSnapshot,
   getPublicVapidKey,
   getPushStats,
   getStatsHistory,
+  getStreamerStatsHistory,
   removePushSubscription,
   renderDailyReportSvg,
   sendTestPushToEndpoint,
@@ -51,8 +48,6 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
-const MAX_SEGMENT_BYTES = 25 * 1024 * 1024;
 const MAX_RATE_KEYS = 2000;
 
 function createRateLimiter(maxRequests: number, windowMs: number) {
@@ -229,6 +224,25 @@ async function startServer() {
     res.json(getStatsHistory({ range, from, to }));
   });
 
+  app.get('/api/stats/streamer', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const slug = sanitizeSlug(typeof req.query.slug === 'string' ? req.query.slug : '');
+    if (!slug) {
+      res.status(400).json({ ok: false, error: 'Invalid streamer slug' });
+      return;
+    }
+    const range = typeof req.query.range === 'string' ? req.query.range : '7d';
+    const from = typeof req.query.from === 'string' ? req.query.from : undefined;
+    const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+    res.json(getStreamerStatsHistory({ slug, range, from, to }));
+  });
+
+  app.get('/api/stats/calendar-day', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+    res.json({ ok: true, report: buildCalendarDayReport(date) });
+  });
+
   app.get('/api/stats/daily-report', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const date = typeof req.query.date === 'string' ? req.query.date : undefined;
@@ -244,6 +258,223 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(svg);
+  });
+
+  const allowedImageHosts = [
+    'kick.com',
+    '.kick.com',
+    '.kick-cdn.com',
+    '.cloudfront.net',
+    '.akamaized.net',
+    '.fastly.net',
+    '.amazonaws.com',
+    '.jtvnw.net',
+    '.googleusercontent.com',
+    '.discordapp.com',
+    '.discordapp.net',
+    'ui-avatars.com',
+  ];
+
+  const isAllowedImageTarget = (candidate: URL): boolean => {
+    if (candidate.protocol !== 'https:' || candidate.username || candidate.password) {
+      return false;
+    }
+    const h = candidate.hostname.toLowerCase();
+    if (isPrivateOrLocalHost(h)) {
+      return false;
+    }
+    return allowedImageHosts.some((s) =>
+      s.startsWith('.') ? h.endsWith(s) : h === s || h.endsWith(`.${s}`)
+    );
+  };
+
+  interface CachedProxyImage {
+    contentType: string;
+    buffer: Buffer;
+    expiresAt: number;
+    staleUntil: number;
+    isLiveThumb: boolean;
+  }
+  const IMAGE_PROXY_CACHE_MAX_ENTRIES = 60;
+  const IMAGE_PROXY_CACHE_MAX_BYTES = 1.5 * 1024 * 1024;
+  const imageProxyCache = new Map<string, CachedProxyImage>();
+  const imageProxyInflight = new Map<string, Promise<CachedProxyImage | { status: number; error?: string }>>();
+
+  const getCachedImage = (key: string, allowStale: boolean): CachedProxyImage | null => {
+    const entry = imageProxyCache.get(key);
+    if (!entry) return null;
+    const now = Date.now();
+    if (now <= entry.expiresAt || (allowStale && now <= entry.staleUntil)) {
+      imageProxyCache.delete(key);
+      imageProxyCache.set(key, entry);
+      return entry;
+    }
+    if (now > entry.staleUntil) {
+      imageProxyCache.delete(key);
+    }
+    return null;
+  };
+
+  const setCachedImage = (key: string, entry: CachedProxyImage): void => {
+    if (entry.buffer.byteLength > IMAGE_PROXY_CACHE_MAX_BYTES) return;
+    if (imageProxyCache.has(key)) imageProxyCache.delete(key);
+    while (imageProxyCache.size >= IMAGE_PROXY_CACHE_MAX_ENTRIES) {
+      const oldestKey = imageProxyCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      imageProxyCache.delete(oldestKey);
+    }
+    imageProxyCache.set(key, entry);
+  };
+
+  app.get('/api/image-proxy', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ ok: false, error: 'Invalid URL' });
+      return;
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      res.status(400).json({ ok: false, error: 'HTTPS URL required' });
+      return;
+    }
+    if (isPrivateOrLocalHost(parsed.hostname.toLowerCase())) {
+      res.status(403).json({ ok: false, error: 'Host forbidden' });
+      return;
+    }
+    if (!isAllowedImageTarget(parsed)) {
+      res.status(403).json({ ok: false, error: 'Image host not allowlisted' });
+      return;
+    }
+
+    const cacheKey = parsed.toString();
+    const freshHit = getCachedImage(cacheKey, false);
+    if (freshHit) {
+      res.setHeader('Content-Type', freshHit.contentType);
+      res.setHeader('Cache-Control', freshHit.isLiveThumb ? 'public, max-age=60' : 'public, max-age=3600');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Image-Proxy-Cache', 'HIT');
+      res.send(freshHit.buffer);
+      return;
+    }
+
+    const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+    const isLiveThumb =
+      parsed.hostname.toLowerCase() === 'web.kick.com' &&
+      parsed.pathname.includes('/thumbnail.jpeg');
+
+    const fetchWithHopValidation = async (
+      startUrl: URL,
+      extraHeaders: Record<string, string>,
+      signal: AbortSignal
+    ): Promise<Response | null> => {
+      let current = startUrl;
+      for (let hop = 0; hop < 4; hop++) {
+        const resp = await fetch(current.toString(), {
+          headers: {
+            Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+            ...extraHeaders,
+          },
+          signal,
+          redirect: 'manual',
+        });
+        if (resp.status >= 300 && resp.status < 400) {
+          const location = resp.headers.get('location');
+          if (!location) return resp;
+          let nextUrl: URL;
+          try {
+            nextUrl = new URL(location, current);
+          } catch {
+            return null;
+          }
+          if (!isAllowedImageTarget(nextUrl)) {
+            return null;
+          }
+          current = nextUrl;
+          continue;
+        }
+        return resp;
+      }
+      return null;
+    };
+
+    let task = imageProxyInflight.get(cacheKey);
+    if (!task) {
+      task = (async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 9000);
+        try {
+          let upstream = await fetchWithHopValidation(parsed, {}, controller.signal);
+          if (upstream && upstream.status === 403) {
+            upstream = await fetchWithHopValidation(
+              parsed,
+              { Referer: 'https://kick.com/' },
+              controller.signal
+            );
+          }
+          if (upstream && upstream.status === 429) {
+            const stale = getCachedImage(cacheKey, true);
+            if (stale) return stale;
+            await new Promise((r) => setTimeout(r, 650));
+            upstream = await fetchWithHopValidation(parsed, {}, controller.signal);
+          }
+          if (!upstream) {
+            return { status: 403, error: 'Redirect target not allowed' };
+          }
+          if (!upstream.ok) {
+            const stale = getCachedImage(cacheKey, true);
+            if (stale) return stale;
+            return { status: upstream.status };
+          }
+          const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+          if (!ct.startsWith('image/') || ct.includes('svg')) {
+            return { status: 415, error: 'Unsupported image content type' };
+          }
+          const len = Number(upstream.headers.get('content-length') || '0');
+          if (Number.isFinite(len) && len > MAX_IMAGE_BYTES) {
+            return { status: 413, error: 'Image exceeds 8MB limit' };
+          }
+          const buf = Buffer.from(await upstream.arrayBuffer());
+          if (buf.byteLength > MAX_IMAGE_BYTES) {
+            return { status: 413, error: 'Image exceeds 8MB limit' };
+          }
+          const now = Date.now();
+          const entry: CachedProxyImage = {
+            contentType: ct.split(';')[0],
+            buffer: buf,
+            expiresAt: now + (isLiveThumb ? 60_000 : 10 * 60_000),
+            staleUntil: now + (isLiveThumb ? 5 * 60_000 : 30 * 60_000),
+            isLiveThumb,
+          };
+          setCachedImage(cacheKey, entry);
+          return entry;
+        } catch {
+          const stale = getCachedImage(cacheKey, true);
+          if (stale) return stale;
+          return { status: 502 };
+        } finally {
+          clearTimeout(timer);
+          imageProxyInflight.delete(cacheKey);
+        }
+      })();
+      imageProxyInflight.set(cacheKey, task);
+    }
+
+    const result = await task;
+    if ('buffer' in result) {
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('Cache-Control', result.isLiveThumb ? 'public, max-age=60' : 'public, max-age=3600');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Image-Proxy-Cache', 'MISS');
+      res.send(result.buffer);
+      return;
+    }
+    if (result.error) {
+      res.status(result.status).json({ ok: false, error: result.error });
+      return;
+    }
+    res.status(result.status).end();
   });
 
   app.post('/api/admin/push-broadcast', async (req, res) => {
@@ -577,156 +808,7 @@ async function startServer() {
   app.get('/api/hls-proxy', hlsRateLimiter, async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
     const proxyAll = req.query.proxyAll === '1';
-    const parsed = isAllowedHlsUrl(rawUrl);
-    if (!parsed) {
-      res.status(400).json({ error: 'رابط البث غير مسموح به' });
-      return;
-    }
-
-    const controller = new AbortController();
-    let ttfbTimer: NodeJS.Timeout | null = setTimeout(() => controller.abort(), 9000);
-    let streamIdleTimer: NodeJS.Timeout | null = null;
-    const clearTimers = () => {
-      if (ttfbTimer) {
-        clearTimeout(ttfbTimer);
-        ttfbTimer = null;
-      }
-      if (streamIdleTimer) {
-        clearTimeout(streamIdleTimer);
-        streamIdleTimer = null;
-      }
-    };
-    const bumpIdleTimer = () => {
-      if (streamIdleTimer) clearTimeout(streamIdleTimer);
-      streamIdleTimer = setTimeout(() => controller.abort(), 15000);
-    };
-
-    req.on('close', () => {
-      clearTimers();
-      controller.abort();
-    });
-
-    try {
-      const upstreamHeaders: Record<string, string> = {
-        Origin: 'https://kick.com',
-        Referer: 'https://kick.com/',
-        Accept: '*/*',
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      };
-      if (typeof req.headers.range === 'string' && req.headers.range.startsWith('bytes=')) {
-        upstreamHeaders.Range = req.headers.range;
-      }
-
-      const { res: upstreamRes, finalUrl } = await fetchAllowedHlsUpstream(
-        parsed,
-        upstreamHeaders,
-        controller.signal
-      );
-
-      if (ttfbTimer) {
-        clearTimeout(ttfbTimer);
-        ttfbTimer = null;
-      }
-
-      if (!upstreamRes.ok && upstreamRes.status !== 206) {
-        res.status(upstreamRes.status).end();
-        return;
-      }
-
-      const rawContentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
-      if (isDangerousUpstreamMime(rawContentType)) {
-        res.status(415).json({ error: 'Unsupported media type from upstream' });
-        return;
-      }
-
-      const isPlaylist =
-        rawContentType.toLowerCase().includes('mpegurl') || finalUrl.pathname.endsWith('.m3u8');
-      const maxAllowedBytes = isPlaylist ? MAX_PLAYLIST_BYTES : MAX_SEGMENT_BYTES;
-      const declaredLen = Number(upstreamRes.headers.get('content-length') || '0');
-      if (Number.isFinite(declaredLen) && declaredLen > maxAllowedBytes) {
-        res.status(413).json({ error: 'Upstream media payload exceeds size limit' });
-        return;
-      }
-
-      res.status(upstreamRes.status);
-      res.setHeader(
-        'Content-Type',
-        resolveHlsMediaContentType(rawContentType, finalUrl.pathname, isPlaylist)
-      );
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-
-      const acceptRanges = upstreamRes.headers.get('accept-ranges');
-      const contentRange = upstreamRes.headers.get('content-range');
-      const contentLength = upstreamRes.headers.get('content-length');
-      if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
-      if (contentRange) res.setHeader('Content-Range', contentRange);
-      if (contentLength && !isPlaylist) {
-        res.setHeader('Content-Length', contentLength);
-      }
-
-      if (isPlaylist) {
-        bumpIdleTimer();
-        const text = await upstreamRes.text();
-        if (Buffer.byteLength(text, 'utf8') > MAX_PLAYLIST_BYTES) {
-          res.status(413).end();
-          return;
-        }
-        const base = new URL('.', finalUrl);
-        const rewritten = text
-          .split('\n')
-          .map((line) => {
-            const trimmed = line.trim();
-            if (!trimmed) return line;
-            if (trimmed.startsWith('#')) {
-              return line.replace(/URI="([^"]+)"/g, (_m, uri: string) => {
-                const safeProxied = resolveSignedHlsUri(uri, base, finalUrl, proxyAll);
-                return safeProxied ? `URI="${safeProxied}"` : 'URI=""';
-              });
-            }
-            return resolveSignedHlsUri(trimmed, base, finalUrl, proxyAll) || '';
-          })
-          .join('\n');
-        res.send(rewritten);
-        return;
-      }
-
-      if (upstreamRes.body) {
-        const nodeStream = Readable.fromWeb(upstreamRes.body as unknown as NodeReadableStream);
-        let streamedBytes = 0;
-        bumpIdleTimer();
-        await new Promise<void>((resolve, reject) => {
-          nodeStream.on('data', (chunk: Buffer) => {
-            streamedBytes += chunk.length;
-            if (streamedBytes > MAX_SEGMENT_BYTES) {
-              nodeStream.destroy(new Error('Segment size limit exceeded'));
-              return;
-            }
-            bumpIdleTimer();
-          });
-          nodeStream.on('error', reject);
-          res.on('error', reject);
-          res.on('finish', resolve);
-          nodeStream.pipe(res);
-        });
-        return;
-      }
-
-      const arrayBuf = await upstreamRes.arrayBuffer();
-      if (arrayBuf.byteLength > MAX_SEGMENT_BYTES) {
-        res.status(413).end();
-        return;
-      }
-      res.send(Buffer.from(arrayBuf));
-    } catch {
-      if (!res.headersSent) {
-        res.status(502).json({ error: 'تعذر جلب تدفق البث' });
-      } else {
-        res.end();
-      }
-    } finally {
-      clearTimers();
-    }
+    await handleHlsProxyRequest(req, res, rawUrl, proxyAll);
   });
 
   if (!IS_PROD) {

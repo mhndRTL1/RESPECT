@@ -5,11 +5,11 @@ interface IconProps {
   className?: string;
 }
 
-// الشعار الرسمي المطابق لملف الهوية البصرية (حرف R بمثلثات حادة وفراغ سهم مؤشر ↖ يتجه لأعلى اليسار ويلتقي بالساق عند نقطة التقاطع)
+// الشعار الرسمي المطابق لملف الهوية البصرية (حرف R بزوايا هندسية حادة وفراغ سهم مؤشر ↖ يتقاطع مع الساق القطرية)
 const R_MARK_PATH =
-  'M17 14 H83 L52 45 L82 75 L72 85 L45 58 L17 86 Z M29 26 H56 L45 37 L50 42 L43 49 L38 44 L29 53 Z';
+  'M18 14 H84 L52 46 L81 75 L71 85 L45 59 L18 86 Z M31 27 H55 L44 38 L49 43 L42 50 L37 45 L31 51 Z';
 
-// الرمز المجرّد الرسمي R Mark بتدرج فضي معدني (أبيض -> رمادي فضي)
+// الرمز المجرّد الرسمي R Mark بتدرج فضي معدني (أبيض -> فضي ناعم)
 export const RespectRMark: React.FC<{
   className?: string;
   variant?: 'gradient' | 'mono-white' | 'mono-ink';
@@ -27,10 +27,10 @@ export const RespectRMark: React.FC<{
     <svg viewBox="0 0 100 100" fill="none" className={`${className} shrink-0`} aria-hidden="true">
       {variant === 'gradient' && (
         <defs>
-          <linearGradient id={gradId} x1="50" y1="14" x2="50" y2="86" gradientUnits="userSpaceOnUse">
+          <linearGradient id={gradId} x1="25" y1="14" x2="75" y2="86" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="68%" stopColor="#E6E1F4" />
-            <stop offset="100%" stopColor="#9C9C9C" />
+            <stop offset="62%" stopColor="#EDE7FA" />
+            <stop offset="100%" stopColor="#B8A9D6" />
           </linearGradient>
         </defs>
       )}
@@ -39,71 +39,102 @@ export const RespectRMark: React.FC<{
   );
 };
 
-// الشارة السداسية الرسمية بزوايا مسطحة الأعلى ومنحنية + هالة نيون منقطة (تحذف الهالة والإطار < 48px حسب ص 4)
+// الشارة السداسية ثلاثية الأبعاد المطابقة تماماً لصفحات الهوية البصرية (2، 5، 13، 18، 20، 27)
 export const RespectHexBadge: React.FC<{
   sizePx?: number;
   className?: string;
   variant?: 'neon' | 'dark';
-}> = ({ sizePx = 56, className = '', variant = 'neon' }) => {
+}> = ({ sizePx, className = '', variant = 'neon' }) => {
   const uid = useId().replace(/:/g, '');
   const hexGradId = `rsHexGrad_${uid}`;
+  const rimGradId = `rsHexRim_${uid}`;
+  const clipId = `rsHexClip_${uid}`;
   const markGradId = `rsHexMark_${uid}`;
+  const shadowId = `rsHexShadow_${uid}`;
+  const hexPath =
+    'M36 12 H84 Q91 12 95 18 L113 53 Q117 60 113 67 L95 102 Q91 108 84 108 H36 Q29 108 25 102 L7 67 Q3 60 7 53 L25 18 Q29 12 36 12 Z';
 
-  if (sizePx < 48) {
-    return (
-      <div
-        style={{ width: sizePx, height: sizePx }}
-        className={`inline-flex items-center justify-center shrink-0 ${className}`}
-      >
-        <RespectRMark className="w-[82%] h-[82%]" />
-      </div>
-    );
-  }
+  const sizeStyle = sizePx ? { width: sizePx, height: sizePx } : undefined;
+  const fallbackSizeClass = !sizePx && !/\bw-\S+/.test(className) ? 'w-11 h-11' : '';
 
   return (
     <div
-      style={{ width: sizePx, height: sizePx }}
-      className={`relative inline-flex items-center justify-center shrink-0 ${className}`}
+      style={sizeStyle}
+      className={`relative inline-flex items-center justify-center shrink-0 ${fallbackSizeClass} ${className}`}
     >
-      <svg viewBox="0 0 120 120" fill="none" className="w-full h-full" aria-hidden="true">
+      <svg
+        viewBox="0 0 120 120"
+        fill="none"
+        className="w-full h-full drop-shadow-[0_4px_14px_rgba(122,0,255,0.52)]"
+        aria-hidden="true"
+      >
         <defs>
-          <linearGradient id={hexGradId} x1="16" y1="14" x2="104" y2="106" gradientUnits="userSpaceOnUse">
+          <linearGradient id={hexGradId} x1="12" y1="10" x2="108" y2="110" gradientUnits="userSpaceOnUse">
             {variant === 'dark' ? (
               <>
-                <stop offset="0%" stopColor="#1F1C28" />
-                <stop offset="100%" stopColor="#0D0D0F" />
+                <stop offset="0%" stopColor="#261D3D" />
+                <stop offset="55%" stopColor="#151121" />
+                <stop offset="100%" stopColor="#0B0A10" />
               </>
             ) : (
               <>
-                <stop offset="0%" stopColor="#8C00FF" />
-                <stop offset="50%" stopColor="#7A00FF" />
-                <stop offset="100%" stopColor="#5B0DF5" />
+                <stop offset="0%" stopColor="#9E3BFF" />
+                <stop offset="48%" stopColor="#7A00FF" />
+                <stop offset="100%" stopColor="#3B0099" />
               </>
             )}
           </linearGradient>
-          <linearGradient id={markGradId} x1="50" y1="14" x2="50" y2="86" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="70%" stopColor="#EAE4FA" />
-            <stop offset="100%" stopColor="#9C9C9C" />
+          <linearGradient id={rimGradId} x1="14" y1="12" x2="106" y2="108" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#E9D5FF" stopOpacity="0.88" />
+            <stop offset="50%" stopColor="#A855F7" stopOpacity="0.6" />
+            <stop offset="100%" stopColor="#7A00FF" stopOpacity="0.92" />
           </linearGradient>
+          <linearGradient id={markGradId} x1="30" y1="14" x2="72" y2="86" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="72%" stopColor="#F2ECFF" />
+            <stop offset="100%" stopColor="#C4B5E3" />
+          </linearGradient>
+          <clipPath id={clipId}>
+            <path d={hexPath} />
+          </clipPath>
+          <filter id={shadowId} x="-15%" y="-15%" width="130%" height="135%">
+            <feDropShadow dx="0" dy="3" stdDeviation="2.5" floodColor="#180044" floodOpacity="0.65" />
+          </filter>
         </defs>
-        {/* هالة نيون منقطة بزوايا ناعمة */}
+
+        {/* جسم السداسي ثلاثي الأبعاد */}
+        <path d={hexPath} fill={`url(#${hexGradId})`} />
+
+        {/* أسطح الإضاءة والانكسار القطري */}
+        <g clipPath={`url(#${clipId})`}>
+          <polygon
+            points="0,0 82,0 18,120 0,120"
+            fill={variant === 'dark' ? '#7A00FF' : '#C084FC'}
+            fillOpacity={variant === 'dark' ? '0.18' : '0.26'}
+          />
+          <polygon
+            points="72,0 120,0 120,58 34,120 14,120"
+            fill="#1D0052"
+            fillOpacity={variant === 'dark' ? '0.45' : '0.32'}
+          />
+          <polygon
+            points="86,18 120,42 120,104 42,120"
+            fill={variant === 'dark' ? '#5B0DF5' : '#8C00FF'}
+            fillOpacity="0.34"
+          />
+          <path d="M18 14 H102" stroke="#FFFFFF" strokeOpacity="0.38" strokeWidth="2.5" />
+        </g>
+
+        {/* الحافة المضيئة للسداسي */}
         <path
-          d="M38 11 H82 Q89 11 93 17 L111 53 Q115 60 111 67 L93 103 Q89 109 82 109 H38 Q31 109 27 103 L9 67 Q5 60 9 53 L27 17 Q31 11 38 11 Z"
-          stroke={variant === 'dark' ? 'rgba(201,168,255,0.42)' : '#C9A8FF'}
-          strokeOpacity={variant === 'dark' ? 0.55 : 0.68}
-          strokeWidth="2"
-          strokeDasharray="3.2 4.8"
+          d={hexPath}
+          stroke={`url(#${rimGradId})`}
+          strokeWidth="2.4"
           strokeLinejoin="round"
         />
-        <path
-          d="M42 18 H78 Q84 18 87 23 L103 54 Q106 60 103 66 L87 97 Q84 102 78 102 H42 Q36 102 33 97 L17 66 Q14 60 17 54 L33 23 Q36 18 42 18 Z"
-          fill={`url(#${hexGradId})`}
-          stroke={variant === 'dark' ? 'rgba(201,168,255,0.48)' : 'rgba(255,255,255,0.34)'}
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-        <g transform="translate(31 31) scale(0.58)">
+
+        {/* حرف R الهندسي داخل السداسي */}
+        <g transform="translate(26 25) scale(0.68)" filter={`url(#${shadowId})`}>
           <path fillRule="evenodd" clipRule="evenodd" d={R_MARK_PATH} fill={`url(#${markGradId})`} />
         </g>
       </svg>
@@ -112,11 +143,81 @@ export const RespectHexBadge: React.FC<{
 };
 
 export const RespectDarkBadge: React.FC<{ sizePx?: number; className?: string }> = ({
-  sizePx = 56,
+  sizePx,
   className = '',
 }) => <RespectHexBadge sizePx={sizePx} className={className} variant="dark" />;
 
-// القفل الرسمي لبثوث ريسبكت (أفقي / عمودي) مطابق لصفحة 5 و 6
+// الكلمة المطبوعية المائلة ثنائية السطور (RESPECT / LIVE) المطابقة لملف الهوية البصرية
+export const RespectStackedWordmark: React.FC<{
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  subtitle?: string;
+  forceLightText?: boolean;
+  showPlayChevron?: boolean;
+  className?: string;
+}> = ({
+  size = 'sm',
+  subtitle,
+  forceLightText = false,
+  showPlayChevron = false,
+  className = '',
+}) => {
+  const topClass =
+    size === 'lg'
+      ? 'text-2xl sm:text-3xl leading-[0.88]'
+      : size === 'md'
+        ? 'text-lg sm:text-xl leading-[0.9]'
+        : size === 'xs'
+          ? 'text-[13px] leading-[0.92]'
+          : 'text-[15px] sm:text-base leading-[0.9]';
+  const bottomClass =
+    size === 'lg'
+      ? 'text-lg sm:text-2xl leading-[0.92]'
+      : size === 'md'
+        ? 'text-sm sm:text-base leading-[0.94]'
+        : size === 'xs'
+          ? 'text-[10px] leading-[0.95]'
+          : 'text-[11px] sm:text-xs leading-[0.95]';
+
+  return (
+    <div dir="ltr" className={`inline-flex flex-col items-start text-left select-none ${className}`}>
+      <span
+        className={`font-live-kanit uppercase tracking-[0.06em] -skew-x-6 ${topClass} ${
+          forceLightText ? 'text-white drop-shadow-[0_2px_10px_rgba(122,0,255,0.45)]' : 'rf-logo-text'
+        }`}
+      >
+        RESPECT
+      </span>
+      <span className="inline-flex items-center gap-1.5 mt-0.5">
+        <span
+          className={`font-live-kanit uppercase tracking-[0.12em] -skew-x-6 text-[#7A00FF] dark:text-[#9D4EDD] ${
+            forceLightText ? '!text-[#A855F7]' : ''
+          } ${bottomClass}`}
+        >
+          LIVE
+        </span>
+        {showPlayChevron && (
+          <svg viewBox="0 0 12 12" className="w-2.5 h-2.5 text-[#8C00FF] shrink-0" aria-hidden="true">
+            <polygon points="2,1 11,6 2,11" fill="currentColor" />
+          </svg>
+        )}
+        {subtitle && (
+          <span
+            dir="auto"
+            className={`text-[10px] font-bold ps-1.5 border-s ${
+              forceLightText
+                ? 'border-white/25 text-[#D8CCF4]'
+                : 'border-purple-900/20 dark:border-white/20 text-[#5A4B78] dark:text-[#C9A8FF]'
+            } whitespace-nowrap`}
+          >
+            {subtitle}
+          </span>
+        )}
+      </span>
+    </div>
+  );
+};
+
+// القفل الرسمي لبثوث ريسبكت (أفقي / عمودي) مطابق لصفحات 3، 13، 20، 26، 27
 export const RespectLiveLockup: React.FC<{
   layout?: 'horizontal' | 'stacked';
   isLive?: boolean;
@@ -126,71 +227,163 @@ export const RespectLiveLockup: React.FC<{
   if (layout === 'stacked') {
     return (
       <div className={`inline-flex flex-col items-center text-center gap-2.5 ${className}`}>
-        <RespectHexBadge sizePx={68} />
-        <div className="space-y-1">
-          <div className="font-display-en text-2xl sm:text-3xl font-black text-white tracking-[0.22em]">
-            RESPECT
-          </div>
-          <div className="flex items-center justify-center gap-2 text-xs">
-            <span className="text-[#C9A8FF]/70">—</span>
-            {isLive && <span className="w-2 h-2 rounded-full bg-[#2EE6A6]" />}
-            <span className="font-live-kanit text-[#C9A8FF]">LIVE</span>
-            <span className="text-[#C9A8FF]/70">—</span>
-          </div>
-          <div className="font-display-rf text-xs font-bold text-[#D5C9EB]">{subtitleAr}</div>
+        <div className="flex items-center justify-center gap-3 w-full">
+          <span className="h-px w-8 sm:w-12 bg-gradient-to-r from-transparent to-[#C9A8FF]/65" aria-hidden="true" />
+          <RespectHexBadge sizePx={58} />
+          <span className="h-px w-8 sm:w-12 bg-gradient-to-l from-transparent to-[#C9A8FF]/65" aria-hidden="true" />
+        </div>
+        <RespectStackedWordmark size="lg" forceLightText className="items-center text-center" />
+        <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#D5C9EB]">
+          <span className="h-px w-6 bg-[#C9A8FF]/45" aria-hidden="true" />
+          {isLive && <span className="w-2 h-2 rounded-full bg-[#2EE6A6]" />}
+          <span className="font-display-rf">{subtitleAr}</span>
+          <span className="h-px w-6 bg-[#C9A8FF]/45" aria-hidden="true" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className={`inline-flex items-center gap-3 sm:gap-4 ${className}`}>
-      <RespectHexBadge sizePx={50} />
-      <span className="w-px h-9 bg-[#C9A8FF]/28 shrink-0" aria-hidden="true" />
-      <div className="min-w-0 text-start">
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <span className="font-display-en text-lg sm:text-2xl font-black text-[#170A2E] dark:text-white tracking-[0.18em]">
-            RESPECT
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-live-kanit text-xs sm:text-sm text-[#7A00FF] dark:text-[#C9A8FF]">
-            {isLive && <span className="w-2 h-2 rounded-full bg-[#2EE6A6]" />}
-            <span>LIVE</span>
-          </span>
-        </div>
-        <div className="font-display-rf text-[11px] sm:text-xs font-bold text-[#4B2E7A] dark:text-[#D5C9EB]">
-          {subtitleAr}
-        </div>
-      </div>
+    <div className={`inline-flex items-center gap-3 sm:gap-3.5 ${className}`}>
+      <RespectHexBadge sizePx={48} />
+      <span className="w-px h-9 bg-[#C9A8FF]/35 -skew-x-12 shrink-0" aria-hidden="true" />
+      <RespectStackedWordmark
+        size="md"
+        subtitle={subtitleAr}
+        showPlayChevron={isLive}
+      />
     </div>
   );
 };
 
-// طبقة الزخرفة الهندسية الهادئة بالهوامش (سداسيات وأسهم مؤشر نيون كما في ص 10 و ص 14)
+// خلفية الأفق الليلي لمدينة ريسبكت (برج المملكة + ناطحات السحاب + النخيل + كشاف الهليكوبتر) كما في صفحات 5، 12، 15، 24، 27
+export const RespectSkylineBackdrop: React.FC<{ className?: string }> = ({ className = '' }) => {
+  const uid = useId().replace(/:/g, '');
+  const skyId = `rsSky_${uid}`;
+  const beamId = `rsBeam_${uid}`;
+  const horizonId = `rsHorizon_${uid}`;
+
+  return (
+    <svg
+      viewBox="0 0 1200 520"
+      preserveAspectRatio="xMidYMid slice"
+      fill="none"
+      className={`w-full h-full pointer-events-none select-none ${className}`}
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id={skyId} cx="52%" cy="38%" r="72%">
+          <stop offset="0%" stopColor="#6D00FF" stopOpacity="0.62" />
+          <stop offset="45%" stopColor="#260858" stopOpacity="0.88" />
+          <stop offset="100%" stopColor="#090710" stopOpacity="1" />
+        </radialGradient>
+        <linearGradient id={beamId} x1="940" y1="68" x2="540" y2="380" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E9D5FF" stopOpacity="0.48" />
+          <stop offset="45%" stopColor="#8C00FF" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#7A00FF" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={horizonId} x1="0" y1="395" x2="0" y2="520" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#8C00FF" stopOpacity="0.34" />
+          <stop offset="35%" stopColor="#140729" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#09080F" stopOpacity="1" />
+        </linearGradient>
+      </defs>
+
+      <rect width="1200" height="520" fill={`url(#${skyId})`} />
+
+      {/* شعار R العملاق الشفاف في سماء الليل */}
+      <g transform="translate(465 36) scale(2.7)" opacity="0.11">
+        <path fillRule="evenodd" clipRule="evenodd" d={R_MARK_PATH} fill="#C9A8FF" />
+      </g>
+
+      {/* أشعة أرينا القطرية */}
+      <polygon points="0,0 240,0 0,210" fill="#8C00FF" fillOpacity="0.18" />
+      <polygon points="1200,340 1200,520 960,520" fill="#7A00FF" fillOpacity="0.22" />
+
+      {/* مروحية وكشاف إضاءة فوق المدينة */}
+      <polygon points="942,68 480,380 650,380" fill={`url(#${beamId})`} />
+      <g transform="translate(918 48)" fill="#0D061A">
+        <rect x="8" y="10" width="38" height="3" rx="1.5" fill="#C9A8FF" fillOpacity="0.55" />
+        <ellipse cx="28" cy="18" rx="16" ry="7" />
+        <path d="M42 17 L64 14 L66 18 L42 20 Z" />
+        <circle cx="23" cy="24" r="2.2" fill="#E9D5FF" />
+      </g>
+
+      {/* أفق الأبراج وناطحات السحاب + برج المملكة */}
+      <g fill="#0E0720">
+        <rect x="40" y="290" width="48" height="120" />
+        <rect x="96" y="250" width="54" height="160" />
+        <rect x="162" y="275" width="44" height="135" />
+        <rect x="220" y="215" width="58" height="195" />
+        <rect x="292" y="265" width="46" height="145" />
+        <rect x="352" y="235" width="60" height="175" />
+        <rect x="424" y="195" width="52" height="215" />
+        <rect x="490" y="160" width="58" height="250" />
+        <rect x="562" y="220" width="62" height="190" />
+        <rect x="640" y="245" width="48" height="165" />
+        <rect x="705" y="185" width="56" height="225" />
+        <rect x="774" y="230" width="52" height="180" />
+        <rect x="842" y="205" width="54" height="205" />
+        {/* برج المملكة */}
+        <path
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M936 92 L994 92 L1004 410 L926 410 Z M951 112 L979 112 Q974 162 965 162 Q956 162 951 112 Z"
+        />
+        <rect x="1020" y="220" width="56" height="190" />
+        <rect x="1088" y="260" width="52" height="150" />
+      </g>
+
+      {/* نوافذ وإضاءة نيون دقيقة على الأبراج */}
+      <g fill="#B366FF" fillOpacity="0.45">
+        <rect x="234" y="232" width="4" height="48" />
+        <rect x="438" y="212" width="4" height="64" />
+        <rect x="504" y="176" width="5" height="90" />
+        <rect x="720" y="202" width="4" height="72" />
+        <path d="M951 112 Q965 170 979 112" stroke="#D8B4FE" strokeWidth="2.5" fill="none" />
+      </g>
+
+      {/* أشجار نخيل على الجانبين */}
+      <g fill="#080412">
+        <path d="M84 415 Q92 310 104 236 L112 238 Q101 312 96 415 Z" />
+        <path d="M106 238 Q62 214 34 242 Q66 232 106 244 Q146 226 176 246 Q148 214 106 238 Z" />
+        <path d="M106 238 Q72 194 46 206 Q78 206 106 238 Q134 196 168 208 Q138 192 106 238 Z" />
+
+        <path d="M1116 415 Q1106 320 1094 252 L1086 254 Q1096 322 1104 415 Z" />
+        <path d="M1090 254 Q1046 232 1020 258 Q1052 248 1090 260 Q1132 242 1164 262 Q1136 230 1090 254 Z" />
+      </g>
+
+      {/* خط الأفق اللامع والانعكاس المائي */}
+      <rect y="398" width="1200" height="122" fill={`url(#${horizonId})`} />
+      <rect y="397" width="1200" height="2" fill="#B366FF" fillOpacity="0.65" />
+    </svg>
+  );
+};
+
+// طبقة الزخرفة الهندسية الهادئة بالهوامش
 export const RespectAmbientLayer: React.FC<{ disabled?: boolean }> = ({ disabled = false }) => {
   if (disabled) return null;
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 pointer-events-none z-0 overflow-hidden hidden sm:block opacity-80"
+      className="fixed inset-0 pointer-events-none z-0 overflow-hidden hidden sm:block opacity-75"
     >
-      {/* سداسي نيون بزوايا منحنية بالهامش العلوي */}
       <svg
         viewBox="0 0 120 120"
         fill="none"
-        className="absolute top-20 end-6 w-28 h-28 text-[#8C00FF]/24 rs-ambient-float-a"
+        className="absolute top-20 end-6 w-28 h-28 text-[#8C00FF]/20 rs-ambient-float-a"
       >
         <path
-          d="M40 14 H80 Q86 14 90 20 L108 54 Q111 60 108 66 L90 100 Q86 106 80 106 H40 Q34 106 30 100 L12 66 Q9 60 12 54 L30 20 Q34 14 40 14 Z"
+          d="M36 12 H84 Q91 12 95 18 L113 53 Q117 60 113 67 L95 102 Q91 108 84 108 H36 Q29 108 25 102 L7 67 Q3 60 7 53 L25 18 Q29 12 36 12 Z"
           stroke="currentColor"
           strokeWidth="2.4"
         />
       </svg>
 
-      {/* مؤشر سهم ↖ خافت في الهامش الأوسط */}
       <svg
         viewBox="0 0 64 64"
         fill="none"
-        className="absolute top-1/2 start-6 w-12 h-12 text-[#8C00FF]/22 rs-ambient-float-b"
+        className="absolute top-1/2 start-6 w-12 h-12 text-[#8C00FF]/20 rs-ambient-float-b"
       >
         <path
           d="M14 14 H44 L33 25 L45 37 L37 45 L25 33 L14 44 Z"
@@ -199,47 +392,18 @@ export const RespectAmbientLayer: React.FC<{ disabled?: boolean }> = ({ disabled
           strokeLinejoin="miter"
         />
       </svg>
-
-      {/* مؤشر سهم ↖ مزدوج صاعد أسفل اليمين */}
-      <svg
-        viewBox="0 0 64 64"
-        fill="none"
-        className="absolute bottom-28 end-10 w-10 h-10 text-[#C9A8FF]/18 rs-ambient-float-b"
-      >
-        <path
-          d="M18 18 H42 L32 28 L44 40 L38 46 L26 34 L18 42 Z"
-          fill="currentColor"
-          fillOpacity="0.16"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        />
-      </svg>
-
-      {/* سداسي نيون منقط سفلي بالهامش */}
-      <svg
-        viewBox="0 0 120 120"
-        fill="none"
-        className="absolute bottom-20 start-10 w-24 h-24 text-[#C9A8FF]/16 rs-ambient-float-a"
-      >
-        <path
-          d="M40 14 H80 Q86 14 90 20 L108 54 Q111 60 108 66 L90 100 Q86 106 80 106 H40 Q34 106 30 100 L12 66 Q9 60 12 54 L30 20 Q34 14 40 14 Z"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeDasharray="6 6"
-        />
-      </svg>
     </div>
   );
 };
 
-// شعار العلامة الرئيسي: يعرض الرمز المجرّد في الأحجام المدمجة والشارة السداسية عند المقاسات >= 48px
+// شعار العلامة الرئيسي: يعرض الشارة السداسية ثلاثية الأبعاد بشكل افتراضي في الترويسة والقوائم
 export const BrandLogoMark: React.FC<IconProps & { showFrame?: boolean }> = ({
   className = 'w-9 h-9',
-  showFrame = false,
+  showFrame = true,
 }) => (
   <div className={`${className} inline-flex items-center justify-center shrink-0 rf-icon-glow`}>
     {showFrame ? (
-      <RespectHexBadge sizePx={48} className="w-full h-full" />
+      <RespectHexBadge className="w-full h-full" />
     ) : (
       <RespectRMark className="w-full h-full" />
     )}
@@ -845,5 +1009,36 @@ export const CaptionsIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => 
     <path d="M3 5.5H21V18.5H3V5.5Z" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.8" />
     <path d="M10.5 9.8H7.2L6 11V13L7.2 14.2H10.5" stroke="currentColor" strokeWidth="1.85" strokeLinecap="square" />
     <path d="M18 9.8H14.7L13.5 11V13L14.7 14.2H18" stroke="currentColor" strokeWidth="1.85" strokeLinecap="square" />
+  </svg>
+);
+
+export const ExitFullscreenIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
+    <path
+      d="M9 4V9H4M15 4V9H20M20 15H15V20M4 15H9V20"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="square"
+    />
+  </svg>
+);
+
+export const Rewind10Icon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
+    <path d="M9.5 6.5L5 10L9.5 13.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    <path d="M5.5 10H14.5C17.8 10 19.5 11.9 19.5 14.8C19.5 17.7 17.5 19.5 14.2 19.5H10" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    <text x="12.5" y="16.4" textAnchor="middle" fill="currentColor" fontSize="6.5" fontWeight="800" fontFamily="monospace">
+      10
+    </text>
+  </svg>
+);
+
+export const Forward10Icon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
+    <path d="M14.5 6.5L19 10L14.5 13.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    <path d="M18.5 10H9.5C6.2 10 4.5 11.9 4.5 14.8C4.5 17.7 6.5 19.5 9.8 19.5H14" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    <text x="11.5" y="16.4" textAnchor="middle" fill="currentColor" fontSize="6.5" fontWeight="800" fontFamily="monospace">
+      10
+    </text>
   </svg>
 );

@@ -699,6 +699,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               step={0.05}
               value={settings.soundVolume}
               onChange={(e) => onUpdateSettings({ soundVolume: Number(e.target.value) })}
+              style={{ '--range-pct': `${Math.round(((settings.soundVolume - 0.05) / 0.95) * 100)}%` } as React.CSSProperties}
               className="rf-range w-36 sm:w-40"
             />
           </div>

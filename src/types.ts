@@ -88,7 +88,15 @@ export interface StreamTelemetrySnapshot {
   codecHint: string;
   audioState: string;
   adaptationState: 'stable' | 'step-down' | 'step-up' | 'locked';
-  networkProfile: 'auto' | 'weak-saver' | 'low-latency';
+  networkProfile: 'auto' | 'survivor' | 'weak-saver' | 'low-latency';
+  linkClass?: 'excellent' | 'good' | 'jittery' | 'weak' | 'critical' | 'offline';
+  ttfbMs?: number | null;
+  jitterMs?: number;
+  drainVelocity?: number;
+  microRate?: number;
+  hedgedWins?: number;
+  failoverSaves?: number;
+  lowEndGuard?: boolean;
 }
 
 export interface RespectStreamerEntry {
@@ -176,6 +184,8 @@ export interface DailyReportTopStreamer {
   slug: string;
   displayName: string;
   peakViewers: number;
+  peakAt?: string;
+  avgViewers?: number;
   liveMinutes: number;
   liveHours: number;
 }
@@ -185,6 +195,7 @@ export interface DailyReportData {
   date: string;
   generatedAt: string;
   peakViewers: number;
+  peakAt?: string;
   avgViewers: number;
   totalLiveHours: number;
   activeChannelsPeak: number;
@@ -529,8 +540,10 @@ export interface StatsHistorySeriesPoint {
   dateLabel: string;
   avgViewers: number;
   peakViewers: number;
+  peakAt?: string;
   activeChannels: number;
   liveHours: number;
+  samplesCount?: number;
   topChannelSlug: string;
   topChannelName: string;
 }
@@ -540,6 +553,7 @@ export interface StatsHistoryResponse {
   range: 'today' | '7d' | 'month' | 'year' | 'custom';
   from: string;
   to: string;
+  resolution: 'hourly' | 'daily';
   availableRange: {
     earliestDate: string;
     latestDate: string;
@@ -547,6 +561,8 @@ export interface StatsHistoryResponse {
   };
   summary: {
     peakViewers: number;
+    peakAt: string;
+    peakHourKey?: string;
     avgViewers: number;
     totalLiveHours: number;
     activeChannelsPeak: number;
@@ -555,6 +571,50 @@ export interface StatsHistoryResponse {
   };
   series: StatsHistorySeriesPoint[];
   topStreamers: DailyReportTopStreamer[];
+}
+
+export interface StreamerHistorySeriesPoint {
+  key: string;
+  label: string;
+  dateLabel: string;
+  avgViewers: number;
+  peakViewers: number;
+  peakAt: string;
+  liveHours: number;
+  samples: number;
+  sessionsCount?: number;
+  title?: string;
+  category?: string;
+}
+
+export interface StreamerStatsHistoryResponse {
+  ok: boolean;
+  slug: string;
+  displayName: string;
+  range: 'today' | '7d' | 'month' | 'year' | 'custom';
+  from: string;
+  to: string;
+  resolution: 'hourly' | 'daily';
+  availableRange: {
+    earliestDate: string;
+    latestDate: string;
+    totalDaysTracked: number;
+  };
+  summary: {
+    peakViewers: number;
+    peakAt: string;
+    peakTitle: string;
+    avgViewers: number;
+    totalLiveMinutes: number;
+    totalLiveHours: number;
+    sessionsCount: number;
+    activeBucketsCount: number;
+    samplesCount: number;
+    bestRank: number | null;
+    avgSharePct: number;
+    lastCategory: string;
+  };
+  series: StreamerHistorySeriesPoint[];
 }
 
 export interface LiveTransitionEvent {

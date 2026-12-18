@@ -1,43 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
   <defs>
-    <linearGradient id="rsAppHexGrad" x1="64" y1="64" x2="448" y2="448" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8C00FF"/>
-      <stop offset="55%" stop-color="#7A00FF"/>
-      <stop offset="100%" stop-color="#5B0DF5"/>
+    <linearGradient id="rsAppHexGrad" x1="56" y1="48" x2="456" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9E3BFF"/>
+      <stop offset="48%" stop-color="#7A00FF"/>
+      <stop offset="100%" stop-color="#3B0099"/>
     </linearGradient>
-    <linearGradient id="rsAppIconSilver" x1="256" y1="110" x2="256" y2="400" gradientUnits="userSpaceOnUse">
+    <linearGradient id="rsAppRim" x1="60" y1="52" x2="452" y2="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E9D5FF" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#A855F7" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#8C00FF" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="rsAppIconSilver" x1="170" y1="100" x2="350" y2="412" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="68%" stop-color="#ECE6FA"/>
-      <stop offset="100%" stop-color="#9C9C9C"/>
+      <stop offset="72%" stop-color="#F2ECFF"/>
+      <stop offset="100%" stop-color="#C4B5E3"/>
     </linearGradient>
-    <radialGradient id="rsAppIconGlow" cx="50%" cy="46%" r="55%">
-      <stop offset="0%" stop-color="#8C00FF" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#0D0D0F" stop-opacity="0"/>
+    <radialGradient id="rsAppIconGlow" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#8C00FF" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#0B0B0F" stop-opacity="0"/>
     </radialGradient>
+    <clipPath id="rsAppHexClip">
+      <path d="M162 56 H350 Q380 56 396 82 L470 230 Q486 256 470 282 L396 430 Q380 456 350 456 H162 Q132 456 116 430 L42 282 Q26 256 42 226 L116 82 Q132 56 162 56 Z"/>
+    </clipPath>
   </defs>
-  <rect width="512" height="512" rx="116" fill="#0D0D0F"/>
+  <rect width="512" height="512" rx="116" fill="#0B0B0F"/>
   <rect width="512" height="512" rx="116" fill="url(#rsAppIconGlow)"/>
-  <path
-    d="M162 48 H350 Q380 48 396 74 L470 226 Q486 256 470 286 L396 438 Q380 464 350 464 H162 Q132 464 116 438 L42 286 Q26 256 42 226 L116 74 Q132 48 162 48 Z"
-    stroke="#C9A8FF"
-    stroke-opacity="0.55"
-    stroke-width="8"
-    stroke-dasharray="14 20"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M178 76 H334 Q360 76 373 98 L440 230 Q453 256 440 282 L373 414 Q360 436 334 436 H178 Q152 436 139 414 L72 282 Q59 256 72 230 L139 98 Q152 76 178 76 Z"
-    fill="url(#rsAppHexGrad)"
-    stroke="#C9A8FF"
-    stroke-opacity="0.65"
-    stroke-width="6"
-    stroke-linejoin="round"
-  />
-  <g transform="translate(116 116) scale(2.8)">
+  <path d="M162 56 H350 Q380 56 396 82 L470 230 Q486 256 470 282 L396 430 Q380 456 350 456 H162 Q132 456 116 430 L42 282 Q26 256 42 226 L116 82 Q132 56 162 56 Z" fill="url(#rsAppHexGrad)"/>
+  <g clip-path="url(#rsAppHexClip)">
+    <polygon points="0,0 340,0 85,512 0,512" fill="#C084FC" fill-opacity="0.24"/>
+    <polygon points="310,0 512,0 512,240 150,512 60,512" fill="#1D0052" fill-opacity="0.34"/>
+  </g>
+  <path d="M162 56 H350 Q380 56 396 82 L470 230 Q486 256 470 282 L396 430 Q380 456 350 456 H162 Q132 456 116 430 L42 282 Q26 256 42 226 L116 82 Q132 56 162 56 Z" stroke="url(#rsAppRim)" stroke-width="10" stroke-linejoin="round"/>
+  <g transform="translate(116 112) scale(2.84)">
     <path
       fill-rule="evenodd"
       clip-rule="evenodd"
-      d="M17 14 H83 L52 45 L82 75 L72 85 L45 58 L17 86 Z M29 26 H56 L45 37 L50 42 L43 49 L38 44 L29 53 Z"
+      d="M18 14 H84 L52 46 L81 75 L71 85 L45 59 L18 86 Z M31 27 H55 L44 38 L49 43 L42 50 L37 45 L31 51 Z"
       fill="url(#rsAppIconSilver)"
     />
   </g>

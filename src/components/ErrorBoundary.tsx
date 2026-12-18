@@ -50,7 +50,7 @@ export class ErrorBoundary extends React.Component<
       return (
         <div
           dir={isAr ? 'rtl' : 'ltr'}
-          className="min-h-screen flex items-center justify-center p-6 rf-royal-bg text-white"
+          className="min-h-[100dvh] flex items-center justify-center p-6 rf-royal-bg text-white"
         >
           <div className="max-w-md w-full rounded-3xl border border-white/15 bg-white/10 rf-glass p-7 text-center space-y-4">
             <h2 className="font-display-rf text-xl font-bold">

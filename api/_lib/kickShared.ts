@@ -184,11 +184,53 @@ export function resolveSignedHlsUri(
   }
 }
 
+export function rewriteHlsPlaylist(text: string, finalUrl: URL, proxyAll = false): string {
+  const base = new URL('.', finalUrl);
+  return text
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return line;
+      if (trimmed.startsWith('#EXT-X-PREFETCH:')) {
+        const rawPrefetch = trimmed.slice('#EXT-X-PREFETCH:'.length).trim();
+        const safePrefetch = resolveSignedHlsUri(rawPrefetch, base, finalUrl, proxyAll);
+        return safePrefetch ? `#EXT-X-PREFETCH:${safePrefetch}` : '';
+      }
+      if (trimmed.startsWith('#')) {
+        return line.replace(/URI="([^"]+)"/g, (_m, uri: string) => {
+          const safeProxied = resolveSignedHlsUri(uri, base, finalUrl, proxyAll);
+          return safeProxied ? `URI="${safeProxied}"` : 'URI=""';
+        });
+      }
+      return resolveSignedHlsUri(trimmed, base, finalUrl, proxyAll) || '';
+    })
+    .filter((line) => line !== null)
+    .join('\n');
+}
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function fetchAllowedHlsUpstream(
   initialUrl: URL,
   headers: Record<string, string>,
   signal: AbortSignal,
-  maxRedirects = 2
+  maxRedirects = 3
 ): Promise<{ res: Response; finalUrl: URL }> {
   let currentUrl = initialUrl;
   for (let hops = 0; hops <= maxRedirects; hops += 1) {
@@ -204,14 +246,12 @@ export async function fetchAllowedHlsUpstream(
           signal,
           redirect: 'manual',
         });
-        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
-          await new Promise<void>((resolve) => {
-            const t = setTimeout(resolve, 200);
-            signal.addEventListener('abort', () => {
-              clearTimeout(t);
-              resolve();
-            }, { once: true });
-          });
+        if (
+          (res.status === 500 || res.status === 502 || res.status === 503 || res.status === 504) &&
+          attempt === 0
+        ) {
+          res.body?.cancel().catch(() => {});
+          await sleepWithAbort(250, signal);
           continue;
         }
         upstreamRes = res;
@@ -222,13 +262,7 @@ export async function fetchAllowedHlsUpstream(
         if (signal.aborted || attempt === 1) {
           throw err;
         }
-        await new Promise<void>((resolve) => {
-          const t = setTimeout(resolve, 200);
-          signal.addEventListener('abort', () => {
-            clearTimeout(t);
-            resolve();
-          }, { once: true });
-        });
+        await sleepWithAbort(250, signal);
       }
     }
     if (!upstreamRes) {
@@ -242,6 +276,7 @@ export async function fetchAllowedHlsUpstream(
       upstreamRes.status === 308
     ) {
       const loc = upstreamRes.headers.get('location');
+      upstreamRes.body?.cancel().catch(() => {});
       if (!loc || hops === maxRedirects) {
         throw new Error('Disallowed or excessive upstream redirects');
       }
@@ -495,12 +530,64 @@ export async function fetchKickAnyThroughProxyOrDirect(
   return direct.status === 200 && direct.isJson ? direct.data : null;
 }
 
+export function isKickOfflineBannerUrl(url: string): boolean {
+  return /\/offline_banner\//i.test(url);
+}
+
+export function upgradeKickLiveThumbnailUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  const match = trimmed.match(/^https:\/\/web\.kick\.com\/api\/v1\/channels\/(\d+)\/thumbnail\.jpeg/i);
+  if (match) {
+    return `https://web.kick.com/api/v1/channels/${match[1]}/thumbnail.jpeg?height=1080`;
+  }
+  return trimmed;
+}
+
+export function buildKickLiveThumbnailUrl(channelId: number | null | undefined): string {
+  if (typeof channelId === 'number' && Number.isFinite(channelId) && channelId > 0) {
+    return `https://web.kick.com/api/v1/channels/${Math.trunc(channelId)}/thumbnail.jpeg?height=1080`;
+  }
+  return '';
+}
+
+function pickBestSrcFromSrcset(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  let bestUrl = '';
+  let bestScore = -1;
+  for (const part of raw.split(',')) {
+    const tokens = part.trim().split(/\s+/);
+    const url = tokens[0] || '';
+    if (!url.startsWith('https://')) continue;
+    const desc = (tokens[1] || '').toLowerCase();
+    let score = 0;
+    if (desc.endsWith('w')) {
+      score = parseFloat(desc) || 0;
+    } else if (desc.endsWith('x')) {
+      score = (parseFloat(desc) || 0) * 1000;
+    }
+    if (score >= bestScore) {
+      bestScore = score;
+      bestUrl = url;
+    }
+  }
+  return bestUrl;
+}
+
 export function extractThumbnailUrl(rawThumb: unknown, fallback = ''): string {
-  if (typeof rawThumb === 'string' && rawThumb.startsWith('https://')) return rawThumb;
+  if (typeof rawThumb === 'string' && rawThumb.startsWith('https://')) {
+    return upgradeKickLiveThumbnailUrl(rawThumb);
+  }
   if (rawThumb && typeof rawThumb === 'object') {
     const obj = rawThumb as Record<string, unknown>;
-    if (typeof obj.src === 'string' && obj.src.startsWith('https://')) return obj.src;
-    if (typeof obj.url === 'string' && obj.url.startsWith('https://')) return obj.url;
+    const bestResponsive =
+      pickBestSrcFromSrcset(obj.responsive) || pickBestSrcFromSrcset(obj.srcset);
+    if (bestResponsive) return upgradeKickLiveThumbnailUrl(bestResponsive);
+    if (typeof obj.src === 'string' && obj.src.startsWith('https://')) {
+      return upgradeKickLiveThumbnailUrl(obj.src);
+    }
+    if (typeof obj.url === 'string' && obj.url.startsWith('https://')) {
+      return upgradeKickLiveThumbnailUrl(obj.url);
+    }
   }
   return fallback;
 }
@@ -590,27 +677,35 @@ export function mapKickWebChannel(
     ? raw.banner_image
     : null) as Record<string, unknown> | null;
   const avatarUrl = typeof userObj.profile_pic === 'string' ? userObj.profile_pic : '';
-  const bannerUrl =
+  const mainBannerUrl =
     (typeof mainBannerObj?.url === 'string' ? mainBannerObj.url : undefined) ||
     (typeof mainBannerObj?.src === 'string' ? mainBannerObj.src : undefined) ||
+    undefined;
+  const offlineBannerUrl =
     (typeof offlineBannerObj?.src === 'string' ? offlineBannerObj.src : undefined) ||
     (typeof offlineBannerObj?.url === 'string' ? offlineBannerObj.url : undefined) ||
     undefined;
+  const bannerUrl = mainBannerUrl || offlineBannerUrl || undefined;
 
-  const thumbUrl =
-    (typeof thumbObj?.url === 'string' ? thumbObj.url : null) ||
-    (typeof thumbObj?.src === 'string' ? thumbObj.src : null) ||
-    (typeof offlineBannerObj?.src === 'string' ? offlineBannerObj.src : null) ||
-    bannerUrl ||
-    avatarUrl ||
-    '';
-  const viewers = typeof ls?.viewer_count === 'number' ? ls.viewer_count : 0;
+  const rawViewerCount = Number(ls?.viewer_count);
+  const viewers =
+    Number.isFinite(rawViewerCount) && rawViewerCount >= 0 && rawViewerCount <= 2_500_000
+      ? Math.round(rawViewerCount)
+      : 0;
   const playbackUrl =
     typeof raw.playback_url === 'string' && raw.playback_url.startsWith('https://')
       ? raw.playback_url
       : null;
 
   const isLive = Boolean(ls?.is_live) && Boolean(playbackUrl);
+  const kickChannelId = typeof raw.id === 'number' ? raw.id : Number(raw.id) || null;
+  const liveApiThumbUrl = isLive ? buildKickLiveThumbnailUrl(kickChannelId) : '';
+  const rawLsThumb = extractThumbnailUrl(thumbObj || ls?.thumbnail);
+  const validLsThumb =
+    rawLsThumb && !(isLive && isKickOfflineBannerUrl(rawLsThumb)) ? rawLsThumb : '';
+  const thumbUrl = isLive
+    ? validLsThumb || liveApiThumbUrl || mainBannerUrl || offlineBannerUrl || avatarUrl || ''
+    : validLsThumb || mainBannerUrl || offlineBannerUrl || avatarUrl || '';
   const lastBroadcastAt =
     (typeof ls?.created_at === 'string' ? ls.created_at : null) ||
     (typeof prevStreams[0]?.created_at === 'string' ? prevStreams[0].created_at : null) ||
@@ -755,12 +850,11 @@ function mapKickLivestreamEndpoint(raw: unknown, fallbackSlug: string): KickStre
     rosterEntry?.category ||
     'Just Chatting';
   const isLive = Boolean(playbackUrl) && inner.is_live !== false;
+  const rawInnerViewers = Number(inner.viewers ?? inner.viewer_count);
   const viewers =
-    typeof inner.viewers === 'number'
-      ? inner.viewers
-      : typeof inner.viewer_count === 'number'
-        ? inner.viewer_count
-        : 0;
+    Number.isFinite(rawInnerViewers) && rawInnerViewers >= 0 && rawInnerViewers <= 2_500_000
+      ? Math.round(rawInnerViewers)
+      : 0;
 
   return {
     slug: fallbackSlug,
@@ -1080,7 +1174,23 @@ export async function fetchKickChannelReal(slug: string): Promise<{
             playbackUrl,
             isLive,
             viewersCount: isLive ? lsMapped.viewersCount || chMapped?.viewersCount || 0 : 0,
-            thumbnailUrl: lsMapped.thumbnailUrl || chMapped?.thumbnailUrl || '',
+            thumbnailUrl: (() => {
+              const liveApiThumb = isLive
+                ? buildKickLiveThumbnailUrl(chMapped?.kickChannelId ?? lsMapped.kickChannelId)
+                : '';
+              const lsThumb = lsMapped.thumbnailUrl
+                ? upgradeKickLiveThumbnailUrl(lsMapped.thumbnailUrl)
+                : '';
+              const chThumb = chMapped?.thumbnailUrl
+                ? upgradeKickLiveThumbnailUrl(chMapped.thumbnailUrl)
+                : '';
+              if (isLive) {
+                if (lsThumb && !isKickOfflineBannerUrl(lsThumb)) return lsThumb;
+                if (chThumb && !isKickOfflineBannerUrl(chThumb)) return chThumb;
+                return liveApiThumb || chMapped?.bannerUrl || chThumb || lsThumb || '';
+              }
+              return lsThumb || chThumb || '';
+            })(),
             title:
               lsMapped.title && lsMapped.title !== slug
                 ? lsMapped.title

@@ -175,7 +175,7 @@ const ImageUploadControl: React.FC<{
 
       {cleanPreview && (
         <div className={`w-full ${previewAspect} rounded-2xl overflow-hidden border border-purple-300/25 bg-[#0D0D0F]`}>
-          <img src={cleanPreview} alt="" className="w-full h-full object-contain" />
+          <img src={cleanPreview} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
         </div>
       )}
     </div>

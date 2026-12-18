@@ -256,7 +256,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [channelSlug, replaySort, replaysEnabled, activeChannel?.isLive, incomingReplay]);
+  }, [channelSlug, replaySort, replaysEnabled]);
 
   useEffect(() => {
     if (!pollsEnabled) {
@@ -535,16 +535,18 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 src={activeChannel.avatarUrl}
                 alt={activeChannel.displayName}
                 referrerPolicy="no-referrer"
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover ring-2 ring-purple-400/35"
+                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover ring-2 ${
+                  activeChannel.isLive ? 'ring-emerald-400/75' : 'ring-purple-400/30'
+                }`}
               />
             ) : (
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-purple-600/30 flex items-center justify-center font-bold text-sm text-purple-100">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#7A00FF]/25 flex items-center justify-center font-bold text-sm text-purple-100">
                 {activeChannel.displayName.slice(0, 2).toUpperCase()}
               </div>
             )}
             {activeChannel.isLive && (
               <span
-                className="absolute -bottom-0.5 -end-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-[#0E071B]"
+                className="absolute -bottom-0.5 -end-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-[#0B0B0F]"
                 aria-hidden="true"
               />
             )}
@@ -552,7 +554,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
 
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="font-display-rf text-base sm:text-2xl font-extrabold leading-snug truncate text-[#170A2E] dark:text-white">
+              <h1 className="font-display-rf text-lg sm:text-2xl font-extrabold leading-tight truncate text-[#170A2E] dark:text-white tracking-tight">
                 {activeChannel.displayName}
               </h1>
               {activeChannel.verified && (
@@ -564,7 +566,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 </span>
               )}
               {activeChannel.isLive && (
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-500 dark:text-emerald-400 whitespace-nowrap shrink-0">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-500 dark:text-[#2EE6A6] whitespace-nowrap shrink-0">
                   <span className="rs-eq-bars" aria-hidden="true">
                     <span className="rs-eq-bar" />
                     <span className="rs-eq-bar" />
@@ -574,7 +576,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[11px] sm:text-xs text-[#4B2E7A] dark:text-[#D5C9EB] truncate">
+            <p className="text-[11px] sm:text-xs text-[#4B2E7A] dark:text-[#A9A3C2] truncate">
               {lang === 'ar' ? activeChannel.categoryAr : activeChannel.category}
               {siteConfig?.showViewerCounts !== false && activeChannel.isLive
                 ? ` · ${activeChannel.viewersCount.toLocaleString()} ${t.viewers}`
@@ -652,7 +654,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
             title={lang === 'ar' ? 'نسخ رابط الستريمر داخل المنصة' : 'Copy platform link'}
             className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               copiedTarget === 'platform'
-                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-700 dark:text-emerald-200'
                 : 'rf-surface-soft hover:border-purple-400/50'
             }`}
           >
@@ -679,7 +681,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
             title={lang === 'ar' ? 'نسخ رابط القناة على Kick' : 'Copy Kick.com link'}
             className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               copiedTarget === 'kick'
-                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-700 dark:text-emerald-200'
                 : 'rf-surface-soft hover:border-emerald-400/50'
             }`}
           >
@@ -784,7 +786,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
             <CustomPlacedImageSlot placement="above_player" siteConfig={siteConfig} />
 
             {/* مسرح بث كامل العرض على الهواتف بدون حواف مهدرة */}
-            <div className="-mx-3.5 sm:mx-0 sm:rounded-2xl overflow-hidden shadow-[0_22px_55px_-22px_rgba(124,58,237,0.55)]">
+            <div className="-mx-3.5 sm:mx-0 sm:rounded-3xl overflow-hidden shadow-[0_24px_60px_-22px_rgba(122,0,255,0.42)]">
               <SmartPlayer
                 channel={activeChannel}
                 activeReplay={activeReplay}
@@ -830,7 +832,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 onClick={handleCopyPlatformLink}
                 className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                   copiedTarget === 'platform'
-                    ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                    ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-700 dark:text-emerald-200'
                     : 'rf-surface-soft'
                 }`}
               >
@@ -855,7 +857,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 onClick={handleCopyKickLink}
                 className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                   copiedTarget === 'kick'
-                    ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                    ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-700 dark:text-emerald-200'
                     : 'rf-surface-soft'
                 }`}
               >
@@ -910,7 +912,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
             {/* شريط تبديل سريع انسيابي بين القنوات الحية */}
             {quickSwitchChannels.length > 0 && (
               <div className="flex items-center gap-2 overflow-x-auto rf-scroll-clean pb-0.5">
-                <span className="text-[11px] font-bold text-purple-700/75 dark:text-purple-200/75 whitespace-nowrap shrink-0">
+                <span className="text-[11px] font-bold text-purple-800/75 dark:text-[#A9A3C2] whitespace-nowrap shrink-0">
                   {lang === 'ar' ? 'تبديل سريع:' : 'Quick Hop:'}
                 </span>
                 {quickSwitchChannels.map((ch) => (
@@ -919,20 +921,29 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                     whileTap={{ scale: 0.95 }}
                     type="button"
                     onClick={() => onSelectActive(ch)}
-                    className="min-h-[38px] px-2.5 py-1 rounded-xl rf-surface-soft hover:border-purple-400/55 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl rf-surface-soft hover:border-[#8C00FF]/55 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
                   >
-                    {ch.avatarUrl && (
-                      <img
-                        src={ch.avatarUrl}
-                        alt=""
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-5 h-5 rounded-full object-cover shrink-0"
-                      />
-                    )}
+                    <span className="relative shrink-0">
+                      {ch.avatarUrl ? (
+                        <img
+                          src={ch.avatarUrl}
+                          alt=""
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="w-5 h-5 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span className="w-5 h-5 rounded-full bg-[#7A00FF]/30 inline-flex items-center justify-center text-[9px] font-bold">
+                          {ch.displayName.slice(0, 1)}
+                        </span>
+                      )}
+                      {ch.isLive && (
+                        <span className="absolute -bottom-0.5 -end-0.5 w-2 h-2 rounded-full bg-[#2EE6A6] ring-1 ring-[#15141B]" />
+                      )}
+                    </span>
                     <span className="truncate max-w-[110px]">{ch.displayName}</span>
                     {siteConfig?.showViewerCounts !== false && ch.isLive && (
-                      <span className="font-tabular text-[11px] text-purple-700/75 dark:text-purple-200/75">
+                      <span className="font-tabular text-[11px] text-[#2EE6A6]">
                         {ch.viewersCount.toLocaleString()}
                       </span>
                     )}
@@ -1275,7 +1286,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               {studioTab === 'polls' && pollsEnabled && (
                 <div className="space-y-3">
                   {pollError && (
-                    <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs font-semibold text-rose-200 flex items-center justify-between gap-2">
+                    <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs font-semibold text-rose-700 dark:text-rose-200 flex items-center justify-between gap-2">
                       <span>{pollError}</span>
                       <button
                         type="button"
@@ -1466,7 +1477,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                       whileTap={{ scale: 0.95 }}
                       type="button"
                       onClick={() => onAddToMulti(s)}
-                      className="min-h-[36px] px-3 py-1 rounded-xl rf-surface-soft hover:border-purple-400/55 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      className="min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-xl rf-surface-soft hover:border-purple-400/55 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
                       <PlusIcon className="w-3.5 h-3.5" />
                       <span>{s.displayName}</span>
@@ -1506,11 +1517,12 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectActive(ch)}
-                        className="text-sm font-bold hover:text-purple-700 dark:hover:text-purple-200 truncate flex items-center gap-2"
+                        className="text-sm font-bold hover:text-purple-700 dark:hover:text-purple-200 truncate flex items-center gap-2 min-h-[36px]"
                       >
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${ch.isLive ? 'bg-[#2EE6A6]' : 'bg-slate-400/50 dark:bg-white/25'}`} />
                         <span>{ch.displayName}</span>
                         {isAudioActive && (
-                          <VolumeIcon className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                          <VolumeIcon className="w-3.5 h-3.5 text-[#C9A8FF] shrink-0" />
                         )}
                       </button>
                       <div className="flex items-center gap-1.5">
@@ -1522,20 +1534,20 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                           }}
                           title={isAudioActive ? t.mute : t.unmute}
                           aria-label={isAudioActive ? t.mute : t.unmute}
-                          className={`min-h-[32px] px-2 py-1 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 ${
+                          className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] px-2 py-1 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
                             isAudioActive
                               ? 'rf-btn-primary'
                               : 'rf-surface-soft hover:bg-purple-500/20'
                           }`}
                         >
-                          {isAudioActive ? <VolumeIcon className="w-3.5 h-3.5" /> : <MuteIcon className="w-3.5 h-3.5" />}
+                          {isAudioActive ? <VolumeIcon className="w-4 h-4" /> : <MuteIcon className="w-4 h-4" />}
                         </button>
                         <button
                           type="button"
                           onClick={() =>
                             setSpotlightSlug(spotlightSlug === ch.slug ? null : ch.slug)
                           }
-                          className="min-h-[32px] px-2.5 py-1 rounded-lg rf-surface-soft text-xs font-medium hover:bg-[#7A00FF] hover:text-white transition-colors whitespace-nowrap"
+                          className="min-h-[36px] px-2.5 py-1 rounded-xl rf-surface-soft text-xs font-medium hover:bg-[#7A00FF] hover:text-white transition-colors whitespace-nowrap"
                         >
                           {spotlightSlug === ch.slug
                             ? lang === 'ar'
@@ -1550,7 +1562,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                               if (spotlightSlug === ch.slug) setSpotlightSlug(null);
                               onRemoveFromMulti(ch.slug);
                             }}
-                            className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-500 transition-colors"
+                            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl hover:bg-rose-500/20 text-rose-500 transition-colors"
                             aria-label={t.removeSlot}
                           >
                             <CloseIcon className="w-4 h-4" />

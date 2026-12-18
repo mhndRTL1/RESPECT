@@ -262,20 +262,15 @@ function mapChannelV2Data(data: Record<string, unknown>, fallbackSlug: string): 
     ? data.banner_image
     : null) as Record<string, unknown> | null;
   const avatarUrl = typeof userObj.profile_pic === 'string' ? userObj.profile_pic : '';
-  const bannerUrl =
+  const mainBannerUrl =
     (typeof mainBannerObj?.url === 'string' ? mainBannerObj.url : undefined) ||
     (typeof mainBannerObj?.src === 'string' ? mainBannerObj.src : undefined) ||
+    undefined;
+  const offlineBannerUrl =
     (typeof offlineBannerObj?.src === 'string' ? offlineBannerObj.src : undefined) ||
     (typeof offlineBannerObj?.url === 'string' ? offlineBannerObj.url : undefined) ||
     undefined;
-
-  const thumbUrl =
-    (typeof thumbObj?.url === 'string' ? thumbObj.url : null) ||
-    (typeof thumbObj?.src === 'string' ? thumbObj.src : null) ||
-    (typeof offlineBannerObj?.src === 'string' ? offlineBannerObj.src : null) ||
-    bannerUrl ||
-    avatarUrl ||
-    '';
+  const bannerUrl = mainBannerUrl || offlineBannerUrl || undefined;
 
   const playbackUrl =
     typeof data.playback_url === 'string' && data.playback_url.startsWith('https://')
@@ -283,6 +278,27 @@ function mapChannelV2Data(data: Record<string, unknown>, fallbackSlug: string): 
       : null;
 
   const isLive = Boolean(ls?.is_live) && Boolean(playbackUrl);
+  const parsedChannelId = typeof data.id === 'number' ? data.id : Number(data.id) || null;
+  const rawLsThumb =
+    (typeof thumbObj?.url === 'string' ? thumbObj.url : '') ||
+    (typeof thumbObj?.src === 'string' ? thumbObj.src : '');
+  const upgradedLsThumb = rawLsThumb.replace(
+    /^(https:\/\/web\.kick\.com\/api\/v1\/channels\/\d+\/thumbnail\.jpeg).*$/i,
+    '$1?height=1080'
+  );
+  const liveApiThumbUrl =
+    isLive && parsedChannelId && parsedChannelId > 0
+      ? `https://web.kick.com/api/v1/channels/${Math.trunc(parsedChannelId)}/thumbnail.jpeg?height=1080`
+      : '';
+  const thumbUrl =
+    (upgradedLsThumb && !(isLive && /\/offline_banner\//i.test(upgradedLsThumb))
+      ? upgradedLsThumb
+      : '') ||
+    liveApiThumbUrl ||
+    mainBannerUrl ||
+    offlineBannerUrl ||
+    avatarUrl ||
+    '';
   const lastBroadcastAt =
     (typeof ls?.created_at === 'string' ? ls.created_at : null) ||
     (typeof prevStreams[0]?.created_at === 'string' ? prevStreams[0].created_at : null) ||
@@ -654,7 +670,19 @@ export async function fetchKickChannel(username: string): Promise<KickChannelRes
           title: lsInfo?.title || baseChannel.title,
           category: lsInfo?.category || baseChannel.category,
           categoryAr: lsInfo?.category || baseChannel.categoryAr,
-          thumbnailUrl: lsInfo?.thumbnailUrl || baseChannel.thumbnailUrl,
+          thumbnailUrl: (() => {
+            const rawThumb = lsInfo?.thumbnailUrl || baseChannel.thumbnailUrl || '';
+            const upgraded = rawThumb.replace(
+              /^(https:\/\/web\.kick\.com\/api\/v1\/channels\/\d+\/thumbnail\.jpeg).*$/i,
+              '$1?height=1080'
+            );
+            if (playbackUrl && (!upgraded || /\/offline_banner\//i.test(upgraded))) {
+              if (baseChannel.kickChannelId && baseChannel.kickChannelId > 0) {
+                return `https://web.kick.com/api/v1/channels/${Math.trunc(baseChannel.kickChannelId)}/thumbnail.jpeg?height=1080`;
+              }
+            }
+            return upgraded;
+          })(),
           language: lsInfo?.language || baseChannel.language,
           startedAt: lsInfo?.startedAt || baseChannel.startedAt,
           viewersCount: lsInfo?.viewersCount ?? baseChannel.viewersCount,

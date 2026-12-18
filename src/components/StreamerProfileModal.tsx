@@ -279,15 +279,15 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={liveChannel.displayName}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#06020E]/85 rf-glass p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 rf-glass p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl my-auto rounded-3xl border border-purple-300/25 bg-[#F8F5FF] dark:bg-[#110622] text-purple-950 dark:text-white shadow-2xl shadow-purple-950/80 overflow-hidden rf-enter"
+        className="w-full max-w-4xl my-auto rounded-3xl border border-black/[0.08] dark:border-white/[0.10] bg-[#F6F3FC] dark:bg-[#15141B] text-[#140F1F] dark:text-[#F5F3FA] shadow-2xl shadow-black/75 overflow-hidden rf-enter"
       >
         {/* غلاف القناة السينمائي (Banner + Avatar + أزرار فورية) */}
-        <div className="relative overflow-hidden border-b border-purple-200/60 dark:border-purple-300/15">
+        <div className="relative overflow-hidden border-b border-black/[0.08] dark:border-white/[0.08]">
           {heroBackdrop && (
             <img
               src={heroBackdrop}
@@ -296,7 +296,7 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
               className="absolute inset-0 w-full h-full object-cover opacity-35 dark:opacity-30"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-b from-[#170746]/50 via-[#1D043E]/78 to-[#0D0D0F]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#15141B]/55 via-[#0B0B0F]/82 to-[#0B0B0F]" />
 
           <div className="relative z-10 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 text-white">
             <div className="flex items-center gap-3.5 min-w-0">
@@ -622,7 +622,7 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="p-3.5 rounded-2xl bg-white/85 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
+                    <div className="p-3.5 rounded-2xl bg-white/90 dark:bg-[#1D1B26]/90 border border-black/[0.07] dark:border-white/[0.08] space-y-1">
                       <div className="flex items-center justify-between text-[11px] font-semibold text-[#4B2E7A] dark:text-[#D5C9EB]">
                         <span>{isAr ? 'مدة البث المرصودة' : 'Broadcast Duration'}</span>
                         <ClockIcon className="w-3.5 h-3.5 text-[#7A00FF] dark:text-[#C9A8FF]" />
@@ -639,7 +639,7 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-3.5 rounded-2xl bg-white/85 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
+                    <div className="p-3.5 rounded-2xl bg-white/90 dark:bg-[#1D1B26]/90 border border-black/[0.07] dark:border-white/[0.08] space-y-1">
                       <div className="flex items-center justify-between text-[11px] font-semibold text-[#4B2E7A] dark:text-[#D5C9EB]">
                         <span>{isAr ? 'عدد البثوث المرصودة' : 'Broadcasts Count'}</span>
                         <RadioIcon className="w-3.5 h-3.5 text-[#7A00FF] dark:text-[#C9A8FF]" />
@@ -652,7 +652,7 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-3.5 rounded-2xl bg-white/85 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
+                    <div className="p-3.5 rounded-2xl bg-white/90 dark:bg-[#1D1B26]/90 border border-black/[0.07] dark:border-white/[0.08] space-y-1">
                       <div className="flex items-center justify-between text-[11px] font-semibold text-[#4B2E7A] dark:text-[#D5C9EB]">
                         <span>{isAr ? 'متوسط المشاهدات' : 'Avg Views / Viewers'}</span>
                         <StatsIcon className="w-3.5 h-3.5 text-[#7A00FF] dark:text-[#C9A8FF]" />
@@ -665,7 +665,7 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-3.5 rounded-2xl bg-white/85 dark:bg-[#1A0B33]/85 border border-purple-200/50 dark:border-purple-300/15 space-y-1">
+                    <div className="p-3.5 rounded-2xl bg-white/90 dark:bg-[#1D1B26]/90 border border-black/[0.07] dark:border-white/[0.08] space-y-1">
                       <div className="flex items-center justify-between text-[11px] font-semibold text-[#4B2E7A] dark:text-[#D5C9EB]">
                         <span>{isAr ? 'الذروة المسجلة' : 'Recorded Peak'}</span>
                         <StatsIcon className="w-3.5 h-3.5 text-emerald-500" />
