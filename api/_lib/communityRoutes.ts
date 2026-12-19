@@ -1,0 +1,665 @@
+import type { Express, NextFunction, Request, Response } from 'express';
+import dns from 'dns/promises';
+import net from 'net';
+import fs from 'fs';
+import path from 'path';
+import { GoogleGenAI, Type } from '@google/genai';
+import { isPrivateOrLocalHost } from './kickShared.ts';
+
+interface FirebaseAppletConfig {
+  projectId?: string;
+  firestoreDatabaseId?: string;
+  apiKey?: string;
+}
+
+interface AuthenticatedRequest extends Request {
+  firebaseUser?: {
+    uid: string;
+    email?: string;
+    emailVerified?: boolean;
+  };
+}
+
+interface GifSearchItem {
+  id: string;
+  title: string;
+  previewUrl: string;
+  mediaUrl: string;
+  source: 'tenor' | '7tv' | 'imgflip';
+}
+
+const ALLOWED_SERVED_MEDIA_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/mpeg',
+]);
+
+function loadFirebaseConfig(): FirebaseAppletConfig {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      return JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as FirebaseAppletConfig;
+    }
+  } catch {
+    // Config missing
+  }
+  return {};
+}
+
+function isPrivateIpAddress(ip: string): boolean {
+  const clean = ip.toLowerCase().trim();
+  if (clean.startsWith('::ffff:')) {
+    return isPrivateIpAddress(clean.slice(7));
+  }
+  if (net.isIPv4(clean)) {
+    const parts = clean.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(clean)) {
+    if (clean === '::1' || clean === '::') return true;
+    if (clean.startsWith('fc') || clean.startsWith('fd') || clean.startsWith('fe8') || clean.startsWith('fe9') || clean.startsWith('fea') || clean.startsWith('feb')) {
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkCommunityRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  if (rateBuckets.size > 4000) {
+    for (const [k, v] of rateBuckets) {
+      if (now >= v.resetAt) rateBuckets.delete(k);
+    }
+  }
+  const bucket = rateBuckets.get(key);
+  if (!bucket || now >= bucket.resetAt) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= maxRequests) return false;
+  bucket.count += 1;
+  return true;
+}
+
+export function registerCommunityRoutes(
+  app: Express,
+  getGeminiClient: () => GoogleGenAI | null
+): void {
+  const firebaseConfig = loadFirebaseConfig();
+  const mediaAssetCache = new Map<string, { contentType: string; buffer: Buffer }>();
+  const gifQueryCache = new Map<string, { items: GifSearchItem[]; expiresAt: number }>();
+
+  const verifyFirebaseAuth = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول للمتابعة.' });
+      return;
+    }
+    const apiKey = firebaseConfig.apiKey;
+    if (!apiKey) {
+      res.status(503).json({ error: 'خدمة التحقق غير متوفرة مؤقتاً.' });
+      return;
+    }
+    try {
+      const lookupRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: token }),
+          signal: AbortSignal.timeout(6000),
+        }
+      );
+      if (!lookupRes.ok) {
+        res.status(401).json({ error: 'انتهت صلاحية الجلسة، يرجى إعادة تسجيل الدخول.' });
+        return;
+      }
+      const data = (await lookupRes.json()) as {
+        users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
+      };
+      const user = data.users?.[0];
+      if (!user?.localId) {
+        res.status(401).json({ error: 'رمز المصادقة غير صالح.' });
+        return;
+      }
+      req.firebaseUser = {
+        uid: user.localId,
+        email: user.email,
+        emailVerified: Boolean(user.emailVerified),
+      };
+      next();
+    } catch {
+      res.status(502).json({ error: 'تعذر التحقق من الجلسة حالياً.' });
+    }
+  };
+
+  // Serve community media assets stored in Firestore fallback (/media/{mediaId})
+  app.get('/api/media/:mediaId', async (req: Request, res: Response) => {
+    const mediaId = String(req.params.mediaId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,100}$/.test(mediaId)) {
+      res.status(400).json({ error: 'Invalid media ID.' });
+      return;
+    }
+    const cached = mediaAssetCache.get(mediaId);
+    if (cached) {
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.send(cached.buffer);
+      return;
+    }
+    const { projectId, firestoreDatabaseId, apiKey } = firebaseConfig;
+    if (!projectId || !firestoreDatabaseId || !apiKey) {
+      res.status(503).json({ error: 'Media service unavailable.' });
+      return;
+    }
+    try {
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        projectId
+      )}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents/media/${encodeURIComponent(
+        mediaId
+      )}?key=${encodeURIComponent(apiKey)}`;
+      const docRes = await fetch(endpoint, { signal: AbortSignal.timeout(6000) });
+      if (!docRes.ok) {
+        res.status(docRes.status === 404 ? 404 : 502).end();
+        return;
+      }
+      const docJson = (await docRes.json()) as {
+        fields?: {
+          contentType?: { stringValue?: string };
+          dataBase64?: { stringValue?: string };
+        };
+      };
+      const contentType = docJson.fields?.contentType?.stringValue || '';
+      const dataBase64 = docJson.fields?.dataBase64?.stringValue || '';
+      if (!ALLOWED_SERVED_MEDIA_TYPES.has(contentType) || !dataBase64) {
+        res.status(404).end();
+        return;
+      }
+      const buffer = Buffer.from(dataBase64, 'base64');
+      if (buffer.byteLength > 2 * 1024 * 1024) {
+        res.status(413).end();
+        return;
+      }
+      if (mediaAssetCache.size >= 50) {
+        const oldestKey = mediaAssetCache.keys().next().value;
+        if (oldestKey) mediaAssetCache.delete(oldestKey);
+      }
+      mediaAssetCache.set(mediaId, { contentType, buffer });
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.send(buffer);
+    } catch {
+      res.status(502).end();
+    }
+  });
+
+  async function fetchRealGifs(rawQuery: string): Promise<GifSearchItem[]> {
+    const cleanQ = rawQuery.trim().slice(0, 60);
+    const cacheKey = cleanQ.toLowerCase() || '__trending__';
+    const cached = gifQueryCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.items;
+    }
+
+    const results: GifSearchItem[] = [];
+    const seenIds = new Set<string>();
+
+    try {
+      const tenorUrl = cleanQ
+        ? `https://tenor.com/search/${encodeURIComponent(cleanQ)}-gifs`
+        : 'https://tenor.com/trending';
+      const tenorHtml = await fetch(tenorUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; RespectCommunityBot/1.0)' },
+        signal: AbortSignal.timeout(4500),
+      }).then((r) => (r.ok ? r.text() : ''));
+
+      const matchedUrls =
+        tenorHtml.match(
+          /https?:\/\/media\d*\.tenor\.com\/m?\/?[A-Za-z0-9_-]{8,24}\/[A-Za-z0-9_.-]+\.(?:gif|webp)/g
+        ) || [];
+      const byTenorId = new Map<string, { gif?: string; webp?: string; slug: string }>();
+      for (const u of matchedUrls) {
+        const m = u.match(/tenor\.com\/(?:m\/)?([A-Za-z0-9_-]{8,24})\/([A-Za-z0-9_.-]+)\.(gif|webp)$/);
+        if (!m) continue;
+        const [, id, slug, ext] = m;
+        const entry = byTenorId.get(id) || { slug };
+        if (ext === 'gif' && (!entry.gif || u.includes('AAAAC'))) {
+          entry.gif = u.replace(/^http:\/\//, 'https://');
+        }
+        if (ext === 'webp' && !entry.webp) {
+          entry.webp = u.replace(/^http:\/\//, 'https://');
+        }
+        byTenorId.set(id, entry);
+      }
+      for (const [id, entry] of byTenorId.entries()) {
+        const best = entry.gif || entry.webp;
+        if (!best || seenIds.has(id)) continue;
+        seenIds.add(id);
+        results.push({
+          id: `tenor_${id}`,
+          title: entry.slug.replace(/-/g, ' ').slice(0, 60),
+          previewUrl: entry.webp || best,
+          mediaUrl: best,
+          source: 'tenor',
+        });
+        if (results.length >= 24) break;
+      }
+    } catch {
+      // Fallback to 7TV / Imgflip
+    }
+
+    try {
+      const emoteQuery = cleanQ && /^[a-zA-Z0-9\s_-]+$/.test(cleanQ) ? cleanQ : 'hype';
+      const gqlRes = await fetch('https://7tv.io/v3/gql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: `{ emotes(query: "${emoteQuery.replace(/"/g, '')}", limit: 12, page: 1) { items { id name animated host { url } } } }`,
+        }),
+        signal: AbortSignal.timeout(3500),
+      });
+      if (gqlRes.ok) {
+        const gql = (await gqlRes.json()) as {
+          data?: { emotes?: { items?: Array<{ id: string; name: string; host?: { url?: string } }> } };
+        };
+        for (const item of gql.data?.emotes?.items || []) {
+          if (!item.id || !item.host?.url || seenIds.has(item.id)) continue;
+          seenIds.add(item.id);
+          const baseHost = item.host.url.startsWith('//') ? `https:${item.host.url}` : item.host.url;
+          results.push({
+            id: `7tv_${item.id}`,
+            title: item.name.slice(0, 40),
+            previewUrl: `${baseHost}/2x.webp`,
+            mediaUrl: `${baseHost}/3x.webp`,
+            source: '7tv',
+          });
+        }
+      }
+    } catch {
+      // Ignore 7TV error
+    }
+
+    if (results.length < 18) {
+      try {
+        const imgRes = await fetch('https://api.imgflip.com/get_memes', {
+          signal: AbortSignal.timeout(3500),
+        });
+        if (imgRes.ok) {
+          const imgJson = (await imgRes.json()) as {
+            data?: { memes?: Array<{ id: string; name: string; url: string }> };
+          };
+          const memes = imgJson.data?.memes || [];
+          const qLower = cleanQ.toLowerCase();
+          const filtered = qLower ? memes.filter((m) => m.name.toLowerCase().includes(qLower)) : memes;
+          for (const m of (filtered.length > 0 ? filtered : memes).slice(0, 12)) {
+            if (!m.url || seenIds.has(m.id)) continue;
+            seenIds.add(m.id);
+            const safeHttps = m.url.replace(/^http:\/\//, 'https://');
+            results.push({
+              id: `imgflip_${m.id}`,
+              title: m.name.slice(0, 50),
+              previewUrl: safeHttps,
+              mediaUrl: safeHttps,
+              source: 'imgflip',
+            });
+          }
+        }
+      } catch {
+        // Ignore Imgflip error
+      }
+    }
+
+    if (gifQueryCache.size > 150) {
+      const oldest = gifQueryCache.keys().next().value;
+      if (oldest) gifQueryCache.delete(oldest);
+    }
+    gifQueryCache.set(cacheKey, { items: results.slice(0, 36), expiresAt: Date.now() + 300_000 });
+    return results.slice(0, 36);
+  }
+
+  app.get('/api/gifs/trending', async (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkCommunityRateLimit(`gifs:${clientIp}`, 60, 60_000)) {
+      res.status(429).json({ error: 'تم تجاوز حد البحث عن GIFs مؤقتاً.' });
+      return;
+    }
+    const items = await fetchRealGifs('');
+    res.json({ ok: true, items });
+  });
+
+  app.get('/api/gifs/search', async (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkCommunityRateLimit(`gifs:${clientIp}`, 60, 60_000)) {
+      res.status(429).json({ error: 'تم تجاوز حد البحث عن GIFs مؤقتاً.' });
+      return;
+    }
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const items = await fetchRealGifs(q);
+    res.json({ ok: true, query: q, items });
+  });
+
+  // Safe External Link Preview (strict SSRF + DNS private IP block)
+  app.post('/api/link-preview', verifyFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const uid = req.firebaseUser?.uid || 'anon';
+    if (!checkCommunityRateLimit(`preview:${uid}`, 20, 60_000)) {
+      res.status(429).json({ error: 'تم تجاوز حد معاينة الروابط، حاول بعد دقيقة.' });
+      return;
+    }
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!rawUrl || rawUrl.length > 500) {
+      res.status(400).json({ error: 'الرابط غير صالح.' });
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: 'صيغة الرابط غير صحيحة.' });
+      return;
+    }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password) {
+      res.status(400).json({ error: 'البروتوكول غير مسموح.' });
+      return;
+    }
+    if (isPrivateOrLocalHost(parsed.hostname.toLowerCase())) {
+      res.status(403).json({ error: 'الرابط محظور لأسباب أمنية.' });
+      return;
+    }
+    try {
+      const addresses = await dns.lookup(parsed.hostname, { all: true });
+      if (addresses.length === 0 || addresses.some((a) => isPrivateIpAddress(a.address))) {
+        res.status(403).json({ error: 'العنوان الداخلي غير مسموح.' });
+        return;
+      }
+      const resp = await fetch(parsed.toString(), {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; RespectLinkPreview/1.0)',
+          Accept: 'text/html,application/xhtml+xml;q=0.9',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(4500),
+      });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!resp.ok || !contentType.includes('text/html')) {
+        res.json({ title: parsed.hostname, url: parsed.toString() });
+        return;
+      }
+      const html = (await resp.text()).slice(0, 65_536);
+      const ogMatch =
+        html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']{1,140})["']/i) ||
+        html.match(/<meta[^>]+content=["']([^"']{1,140})["'][^>]+property=["']og:title["']/i);
+      const titleMatch = html.match(/<title[^>]*>([^<]{1,140})<\/title>/i);
+      const rawTitle = (ogMatch?.[1] || titleMatch?.[1] || parsed.hostname)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 140);
+      res.json({ title: rawTitle || parsed.hostname, url: parsed.toString() });
+    } catch {
+      res.json({ title: parsed.hostname, url: parsed.toString() });
+    }
+  });
+
+  // AI Draft Post for Community Admins/Moderators
+  app.post('/api/ai/draft-post', verifyFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const uid = req.firebaseUser?.uid || 'anon';
+      if (!checkCommunityRateLimit(`ai:${uid}`, 15, 60_000)) {
+        res.status(429).json({ error: 'تم تجاوز حد استخدام المساعد الذكي، يرجى الانتظار دقيقة.' });
+        return;
+      }
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({ error: 'مفتاح الذكاء الاصطناعي غير مفعّل في إعدادات الخادم.' });
+        return;
+      }
+      const idea = typeof req.body?.idea === 'string' ? req.body.idea.trim() : '';
+      const tone = typeof req.body?.tone === 'string' ? req.body.tone.trim().slice(0, 60) : 'احترافي وحماسي';
+      if (idea.length < 4 || idea.length > 600) {
+        res.status(400).json({ error: 'يرجى كتابة فكرة المنشور بين 4 و 600 حرف.' });
+        return;
+      }
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `حوّل الفكرة التالية إلى منشور مجتمع احترافي باللغة العربية لمنصة "مجتمع ريسبكت | RESPECT LIVE":\n\nالفكرة: ${idea}\nالنبرة المطلوبة: ${tone}`,
+        config: {
+          systemInstruction:
+            'أنت محرر محتوى محترف لمجتمع ريسبكت الرسمي (RESPECT LIVE). اكتب بالعربية الفصحى السلسة والواضحة دون حشو أو مبالغة. اقترح تصنيفاً دقيقاً من: news, announcement, stream, update, discussion، ووسوماً مختصرة بحد أقصى 4 وسوم بدون رمز #.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'عنوان جذاب ومختصر للمنشور (حتى 120 حرفاً).' },
+              content: { type: Type.STRING, description: 'نص المنشور المنظم والواضح للأعضاء.' },
+              category: { type: Type.STRING, description: 'واحد فقط من: news, announcement, stream, update, discussion' },
+              notificationSummary: { type: Type.STRING, description: 'ملخص قصير جداً للإشعار الفوري (حتى 100 حرف).' },
+              tags: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'من 1 إلى 4 وسوم قصيرة بدون #.' },
+            },
+            required: ['title', 'content', 'category', 'notificationSummary', 'tags'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        title?: string;
+        content?: string;
+        category?: string;
+        notificationSummary?: string;
+        tags?: string[];
+      };
+      const allowedCategories = ['news', 'announcement', 'stream', 'update', 'discussion'];
+      const safeCategory = allowedCategories.includes(parsed.category || '') ? parsed.category : 'announcement';
+      const safeTags = Array.isArray(parsed.tags)
+        ? parsed.tags.filter((t): t is string => typeof t === 'string').slice(0, 4).map((t) => t.slice(0, 28))
+        : [];
+      res.json({
+        title: (parsed.title || idea).slice(0, 140),
+        content: (parsed.content || idea).slice(0, 4500),
+        category: safeCategory,
+        notificationSummary: (parsed.notificationSummary || parsed.title || idea).slice(0, 140),
+        tags: safeTags,
+      });
+    } catch {
+      res.status(500).json({ error: 'تعذر إنشاء المسودة الذكية حالياً، يرجى المحاولة مجدداً.' });
+    }
+  });
+
+  // AI Smart Digest
+  app.post('/api/ai/smart-digest', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkCommunityRateLimit(`digest:${clientIp}`, 15, 60_000)) {
+        res.status(429).json({ error: 'تم تجاوز الحد المسموح، حاول بعد دقيقة.' });
+        return;
+      }
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({ error: 'مفتاح الذكاء الاصطناعي غير مفعّل في إعدادات الخادم.' });
+        return;
+      }
+      const postsInput = Array.isArray(req.body?.posts) ? req.body.posts.slice(0, 8) : [];
+      if (postsInput.length === 0) {
+        res.status(400).json({ error: 'لا توجد منشورات كافية لتوليد الملخص.' });
+        return;
+      }
+      const sanitizedPosts = postsInput
+        .map((item: unknown) => {
+          if (!item || typeof item !== 'object') return null;
+          const record = item as Record<string, unknown>;
+          const title = typeof record.title === 'string' ? record.title.slice(0, 140) : '';
+          const category = typeof record.category === 'string' ? record.category.slice(0, 24) : 'news';
+          const content = typeof record.content === 'string' ? record.content.slice(0, 300) : '';
+          return title ? `[${category}] ${title}: ${content}` : null;
+        })
+        .filter(Boolean)
+        .join('\n---\n');
+      if (!sanitizedPosts) {
+        res.status(400).json({ error: 'تنسيق المنشورات غير صالح.' });
+        return;
+      }
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `لخّص أحدث نشاطات مجتمع ريسبكت (RESPECT LIVE) التالية في 3 نقاط عربية مركزة وواضحة تمنح العضو فكرة سريعة عمّا فاته:\n\n${sanitizedPosts}`,
+        config: {
+          systemInstruction:
+            'أنت مساعد مجتمع ذكي في مجتمع ريسبكت (RESPECT LIVE). قدم ملخصاً عملياً سريعاً بدون مقدمات طويلة، في 3 نقاط قصيرة باللغة العربية.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING, description: 'عنوان سريع للملخص' },
+              highlights: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'من 2 إلى 4 نقاط تلخيصية واضحة' },
+            },
+            required: ['headline', 'highlights'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        headline?: string;
+        highlights?: string[];
+      };
+      res.json({
+        headline: (parsed.headline || 'ملخص مجتمع ريسبكت').slice(0, 120),
+        highlights: Array.isArray(parsed.highlights)
+          ? parsed.highlights.filter((h): h is string => typeof h === 'string').slice(0, 4)
+          : [],
+      });
+    } catch {
+      res.status(500).json({ error: 'تعذر توليد الملخص الذكي حالياً.' });
+    }
+  });
+
+  // AI Moderation Report Triage
+  app.post('/api/ai/triage-report', verifyFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const uid = req.firebaseUser?.uid || 'anon';
+      if (!checkCommunityRateLimit(`triage:${uid}`, 20, 60_000)) {
+        res.status(429).json({ error: 'تم تجاوز حد استخدام فرز البلاغات الذكي مؤقتاً.' });
+        return;
+      }
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({ error: 'مفتاح الذكاء الاصطناعي غير مفعّل.' });
+        return;
+      }
+      const summary = typeof req.body?.summary === 'string' ? req.body.summary.slice(0, 600) : '';
+      const category = typeof req.body?.category === 'string' ? req.body.category.slice(0, 40) : 'general';
+      if (!summary) {
+        res.status(400).json({ error: 'ملخص البلاغ مطلوب.' });
+        return;
+      }
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `قيّم بلاغ المستخدم التالي في مجتمع ريسبكت:\nالفئة: ${category}\nالملخص: ${summary}`,
+        config: {
+          systemInstruction:
+            'أنت مشرف أمان ذكي في مجتمع ريسبكت. حدد الأولوية (high أو medium أو low)، واكتب توصية عملية قصيرة بالعربية للمشرف.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              priority: { type: Type.STRING, description: 'high أو medium أو low' },
+              recommendation: { type: Type.STRING, description: 'توصية عملية قصيرة بالعربية للمشرف.' },
+            },
+            required: ['priority', 'recommendation'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        priority?: string;
+        recommendation?: string;
+      };
+      const priority =
+        parsed.priority === 'high' || parsed.priority === 'low' ? parsed.priority : 'medium';
+      res.json({
+        priority,
+        recommendation: (parsed.recommendation || 'يرجى مراجعة البلاغ يدوياً والتأكد من مطابقته لقوانين المجتمع.').slice(0, 260),
+      });
+    } catch {
+      res.status(500).json({ error: 'تعذر تحليل البلاغ حالياً.' });
+    }
+  });
+
+  // AI Weekly Digest
+  app.post('/api/ai/weekly-digest', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkCommunityRateLimit(`weekly:${clientIp}`, 12, 60_000)) {
+        res.status(429).json({ error: 'تم تجاوز الحد المسموح، حاول لاحقاً.' });
+        return;
+      }
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({ error: 'مفتاح الذكاء الاصطناعي غير مفعّل في إعدادات الخادم.' });
+        return;
+      }
+      const threads = Array.isArray(req.body?.threads) ? req.body.threads.slice(0, 8) : [];
+      const posts = Array.isArray(req.body?.posts) ? req.body.posts.slice(0, 8) : [];
+      const totalClips = Number(req.body?.clipsCount || 0);
+      const totalLive = Number(req.body?.liveCount || 0);
+      const totalViewers = Number(req.body?.totalViewers || 0);
+
+      const contextText = [
+        `القنوات المباشرة الآن: ${totalLive}، إجمالي المشاهدين: ${totalViewers}، عدد اللقطات: ${totalClips}`,
+        ...posts.map((p: Record<string, unknown>) => `منشور: ${String(p?.title || '').slice(0, 120)}`),
+        ...threads.map((t: Record<string, unknown>) => `تحليل: ${String(t?.title || '').slice(0, 120)}`),
+      ].join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `اكتب نشرة أسبوعية حماسية ومركزة بالعربية لمجتمع ريسبكت (RESPECT LIVE) بناءً على:\n${contextText}`,
+        config: {
+          systemInstruction:
+            'أنت محرر النشرة الأسبوعية لمجتمع ريسبكت (RESPECT LIVE). قدم عنواناً جذاباً و3 إلى 4 نقاط تلخيصية واضحة وخاتمة مشجعة قصيرة.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+              closing: { type: Type.STRING },
+            },
+            required: ['headline', 'bullets', 'closing'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        headline?: string;
+        bullets?: string[];
+        closing?: string;
+      };
+      res.json({
+        headline: (parsed.headline || 'ملخص أسبوع مجتمع ريسبكت').slice(0, 140),
+        bullets: Array.isArray(parsed.bullets)
+          ? parsed.bullets.filter((b): b is string => typeof b === 'string').slice(0, 5)
+          : [],
+        closing: (parsed.closing || 'تابعوا البثوث والمنافسات القادمة في مجتمع ريسبكت!').slice(0, 200),
+      });
+    } catch {
+      res.status(500).json({ error: 'تعذر توليد النشرة الأسبوعية حالياً.' });
+    }
+  });
+}

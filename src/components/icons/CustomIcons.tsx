@@ -5,11 +5,13 @@ interface IconProps {
   className?: string;
 }
 
-// الشعار الرسمي المطابق لملف الهوية البصرية (حرف R بزوايا هندسية حادة وفراغ سهم مؤشر ↖ يتقاطع مع الساق القطرية)
-const R_MARK_PATH =
-  'M18 14 H84 L52 46 L81 75 L71 85 L45 59 L18 86 Z M31 27 H55 L44 38 L49 43 L42 50 L37 45 L31 51 Z';
+// الشعار الرسمي السداسي المحدّث: التاج البنفسجي وحرف R الهندسي الحاد
+const R_MARK_UPPER_PATH =
+  'M18 16 H84 L55 45 L46 36 L58 24 H30 V66 L43 53 L52 62 L18 92 Z';
+const R_MARK_LEG_PATH =
+  'M56 58 L67 47 L86 92 H66 L49 65 Z';
 
-// الرمز المجرّد الرسمي R Mark بتدرج فضي معدني (أبيض -> فضي ناعم)
+// الرمز المجرّد الرسمي R Mark بتدرج فضي معدني
 export const RespectRMark: React.FC<{
   className?: string;
   variant?: 'gradient' | 'mono-white' | 'mono-ink';
@@ -27,19 +29,20 @@ export const RespectRMark: React.FC<{
     <svg viewBox="0 0 100 100" fill="none" className={`${className} shrink-0`} aria-hidden="true">
       {variant === 'gradient' && (
         <defs>
-          <linearGradient id={gradId} x1="25" y1="14" x2="75" y2="86" gradientUnits="userSpaceOnUse">
+          <linearGradient id={gradId} x1="20" y1="16" x2="82" y2="92" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="62%" stopColor="#EDE7FA" />
-            <stop offset="100%" stopColor="#B8A9D6" />
+            <stop offset="72%" stopColor="#F3EEFF" />
+            <stop offset="100%" stopColor="#D6C8F4" />
           </linearGradient>
         </defs>
       )}
-      <path fillRule="evenodd" clipRule="evenodd" d={R_MARK_PATH} fill={fillVal} />
+      <path d={R_MARK_UPPER_PATH} fill={fillVal} />
+      <path d={R_MARK_LEG_PATH} fill={fillVal} />
     </svg>
   );
 };
 
-// الشارة السداسية ثلاثية الأبعاد المطابقة تماماً لصفحات الهوية البصرية (2، 5، 13، 18، 20، 27)
+// الشارة السداسية الرسمية الموحدة للموقع والمجتمع (تاج + حرف R الهندسي + شريط سفلي متوهج)
 export const RespectHexBadge: React.FC<{
   sizePx?: number;
   className?: string;
@@ -50,9 +53,11 @@ export const RespectHexBadge: React.FC<{
   const rimGradId = `rsHexRim_${uid}`;
   const clipId = `rsHexClip_${uid}`;
   const markGradId = `rsHexMark_${uid}`;
-  const shadowId = `rsHexShadow_${uid}`;
+  const crownGradId = `rsHexCrown_${uid}`;
+  const glowGradId = `rsHexGlow_${uid}`;
+  const barGradId = `rsHexBar_${uid}`;
   const hexPath =
-    'M36 12 H84 Q91 12 95 18 L113 53 Q117 60 113 67 L95 102 Q91 108 84 108 H36 Q29 108 25 102 L7 67 Q3 60 7 53 L25 18 Q29 12 36 12 Z';
+    'M38 10 H82 Q89 10 93 16 L112 53 Q116 60 112 67 L93 104 Q89 110 82 110 H38 Q31 110 27 104 L8 67 Q4 60 8 53 L27 16 Q31 10 38 10 Z';
 
   const sizeStyle = sizePx ? { width: sizePx, height: sizePx } : undefined;
   const fallbackSizeClass = !sizePx && !/\bw-\S+/.test(className) ? 'w-11 h-11' : '';
@@ -65,78 +70,85 @@ export const RespectHexBadge: React.FC<{
       <svg
         viewBox="0 0 120 120"
         fill="none"
-        className="w-full h-full drop-shadow-[0_4px_14px_rgba(122,0,255,0.52)]"
+        className="w-full h-full drop-shadow-[0_4px_14px_rgba(151,48,255,0.48)]"
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id={hexGradId} x1="12" y1="10" x2="108" y2="110" gradientUnits="userSpaceOnUse">
+          <linearGradient id={hexGradId} x1="14" y1="10" x2="106" y2="110" gradientUnits="userSpaceOnUse">
             {variant === 'dark' ? (
               <>
-                <stop offset="0%" stopColor="#261D3D" />
-                <stop offset="55%" stopColor="#151121" />
-                <stop offset="100%" stopColor="#0B0A10" />
+                <stop offset="0%" stopColor="#140D24" />
+                <stop offset="55%" stopColor="#0C0716" />
+                <stop offset="100%" stopColor="#07040D" />
               </>
             ) : (
               <>
-                <stop offset="0%" stopColor="#9E3BFF" />
-                <stop offset="48%" stopColor="#7A00FF" />
-                <stop offset="100%" stopColor="#3B0099" />
+                <stop offset="0%" stopColor="#170E2A" />
+                <stop offset="52%" stopColor="#0E0819" />
+                <stop offset="100%" stopColor="#080510" />
               </>
             )}
           </linearGradient>
-          <linearGradient id={rimGradId} x1="14" y1="12" x2="106" y2="108" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#E9D5FF" stopOpacity="0.88" />
-            <stop offset="50%" stopColor="#A855F7" stopOpacity="0.6" />
-            <stop offset="100%" stopColor="#7A00FF" stopOpacity="0.92" />
+          <radialGradient id={glowGradId} cx="50%" cy="46%" r="54%">
+            <stop offset="0%" stopColor="#9730FF" stopOpacity={variant === 'dark' ? '0.2' : '0.32'} />
+            <stop offset="100%" stopColor="#080510" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id={rimGradId} x1="14" y1="10" x2="106" y2="110" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#C77DFF" />
+            <stop offset="50%" stopColor="#9730FF" />
+            <stop offset="100%" stopColor="#6A00F4" />
           </linearGradient>
-          <linearGradient id={markGradId} x1="30" y1="14" x2="72" y2="86" gradientUnits="userSpaceOnUse">
+          <linearGradient id={crownGradId} x1="42" y1="18" x2="78" y2="36" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#D4A1FF" />
+            <stop offset="55%" stopColor="#A855F7" />
+            <stop offset="100%" stopColor="#8C2EFF" />
+          </linearGradient>
+          <linearGradient id={markGradId} x1="34" y1="36" x2="86" y2="90" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="72%" stopColor="#F2ECFF" />
-            <stop offset="100%" stopColor="#C4B5E3" />
+            <stop offset="76%" stopColor="#F5EFFF" />
+            <stop offset="100%" stopColor="#DACDF5" />
+          </linearGradient>
+          <linearGradient id={barGradId} x1="44" y1="95" x2="76" y2="95" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#7A00FF" />
+            <stop offset="50%" stopColor="#BF73FF" />
+            <stop offset="100%" stopColor="#7A00FF" />
           </linearGradient>
           <clipPath id={clipId}>
             <path d={hexPath} />
           </clipPath>
-          <filter id={shadowId} x="-15%" y="-15%" width="130%" height="135%">
-            <feDropShadow dx="0" dy="3" stdDeviation="2.5" floodColor="#180044" floodOpacity="0.65" />
-          </filter>
         </defs>
 
-        {/* جسم السداسي ثلاثي الأبعاد */}
+        {/* جسم السداسي */}
         <path d={hexPath} fill={`url(#${hexGradId})`} />
 
-        {/* أسطح الإضاءة والانكسار القطري */}
+        {/* الوهج الداخلي والخطوط القطرية المطابقة للشعار المرفق */}
         <g clipPath={`url(#${clipId})`}>
-          <polygon
-            points="0,0 82,0 18,120 0,120"
-            fill={variant === 'dark' ? '#7A00FF' : '#C084FC'}
-            fillOpacity={variant === 'dark' ? '0.18' : '0.26'}
-          />
-          <polygon
-            points="72,0 120,0 120,58 34,120 14,120"
-            fill="#1D0052"
-            fillOpacity={variant === 'dark' ? '0.45' : '0.32'}
-          />
-          <polygon
-            points="86,18 120,42 120,104 42,120"
-            fill={variant === 'dark' ? '#5B0DF5' : '#8C00FF'}
-            fillOpacity="0.34"
-          />
-          <path d="M18 14 H102" stroke="#FFFFFF" strokeOpacity="0.38" strokeWidth="2.5" />
+          <rect width="120" height="120" fill={`url(#${glowGradId})`} />
+          <polygon points="4,56 48,6 63,6 10,67" fill="#4E1C8E" fillOpacity="0.4" />
+          <polygon points="58,114 112,50 118,62 74,114" fill="#4E1C8E" fillOpacity="0.4" />
         </g>
 
-        {/* الحافة المضيئة للسداسي */}
+        {/* الإطار السداسي المضيء */}
         <path
           d={hexPath}
           stroke={`url(#${rimGradId})`}
-          strokeWidth="2.4"
+          strokeWidth="4.2"
           strokeLinejoin="round"
         />
 
-        {/* حرف R الهندسي داخل السداسي */}
-        <g transform="translate(26 25) scale(0.68)" filter={`url(#${shadowId})`}>
-          <path fillRule="evenodd" clipRule="evenodd" d={R_MARK_PATH} fill={`url(#${markGradId})`} />
+        {/* التاج البنفسجي الهندسي */}
+        <g transform="translate(26 10) scale(0.68)">
+          <polygon points="32,21 42,29 50,17 58,29 68,21 63,36 37,36" fill={`url(#${crownGradId})`} />
         </g>
+
+        {/* حرف R الهندسي الأبيض */}
+        <g transform="translate(28 30) scale(0.64)">
+          <path d={R_MARK_UPPER_PATH} fill={`url(#${markGradId})`} />
+          <path d={R_MARK_LEG_PATH} fill={`url(#${markGradId})`} />
+        </g>
+
+        {/* الشريط السفلي المضيء */}
+        <rect x="44" y="94" width="32" height="4.2" rx="2.1" fill={`url(#${barGradId})`} />
       </svg>
     </div>
   );
@@ -293,7 +305,8 @@ export const RespectSkylineBackdrop: React.FC<{ className?: string }> = ({ class
 
       {/* شعار R العملاق الشفاف في سماء الليل */}
       <g transform="translate(465 36) scale(2.7)" opacity="0.11">
-        <path fillRule="evenodd" clipRule="evenodd" d={R_MARK_PATH} fill="#C9A8FF" />
+        <path d={R_MARK_UPPER_PATH} fill="#C9A8FF" />
+        <path d={R_MARK_LEG_PATH} fill="#C9A8FF" />
       </g>
 
       {/* أشعة أرينا القطرية */}
@@ -530,7 +543,8 @@ const AvatarPresetArtwork: React.FC<{ preset: AvatarPreset; className?: string }
           </defs>
           <rect width="64" height="64" rx="16" fill="url(#avRoyBg)" />
           <g transform="translate(13 13) scale(0.38)">
-            <path fillRule="evenodd" clipRule="evenodd" d={R_MARK_PATH} fill="#FFFFFF" />
+            <path d={R_MARK_UPPER_PATH} fill="#FFFFFF" />
+            <path d={R_MARK_LEG_PATH} fill="#FFFFFF" />
           </g>
         </svg>
       );
@@ -1042,3 +1056,11 @@ export const Forward10Icon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) =>
     </text>
   </svg>
 );
+
+export const CommunityIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={`${className} rf-icon-glow`} aria-hidden="true">
+    <path d="M6.5 4.5H13.5L16.5 7.5V12.5H11L7.5 15.5V12.5H4.5V6.5L6.5 4.5Z" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="miter" />
+    <path d="M14.5 10.5H19.5V17.5H17V20L13.5 17.5H10.5V14.5" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="miter" />
+  </svg>
+);
+

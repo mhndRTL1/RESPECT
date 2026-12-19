@@ -5,347 +5,1185 @@
       "description": "Public-safe user profile without PII email, including 2x/24h username change rate-limit state and watch stats.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "username": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-zA-Z0-9_]+$" },
-        "usernameWindowStart": { "type": "string", "format": "date-time" },
-        "usernameChangesInWindow": { "type": "number" },
-        "watchMinutes": { "type": "number" },
-        "avatarPreset": { "type": "string", "maxLength": 40 },
-        "photoURL": { "type": "string", "maxLength": 500 },
-        "role": { "type": "string", "enum": ["user", "moderator", "admin"] },
-        "isBanned": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "usernameWindowStart": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "usernameChangesInWindow": {
+          "type": "number"
+        },
+        "watchMinutes": {
+          "type": "number"
+        },
+        "avatarPreset": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "user",
+            "moderator",
+            "admin"
+          ]
+        },
+        "isBanned": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["uid", "displayName", "username", "usernameWindowStart", "usernameChangesInWindow", "watchMinutes", "role", "isBanned", "createdAt", "updatedAt"]
+      "required": [
+        "uid",
+        "displayName",
+        "username",
+        "usernameWindowStart",
+        "usernameChangesInWindow",
+        "watchMinutes",
+        "role",
+        "isBanned",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "UserPrivateInfo": {
       "title": "UserPrivateInfo",
       "description": "Isolated PII document containing user email.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "email": { "type": "string", "format": "email", "maxLength": 254 },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["uid", "email", "updatedAt"]
+      "required": [
+        "uid",
+        "email",
+        "updatedAt"
+      ]
     },
     "FavoriteStreamer": {
       "title": "FavoriteStreamer",
       "description": "A Kick streamer saved in the user's synchronized favorites list.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "category": { "type": "string", "maxLength": 80 },
-        "thumbnailUrl": { "type": "string", "maxLength": 500 },
-        "sortOrder": { "type": "number" },
-        "notifyOnLive": { "type": "boolean" },
-        "addedAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "notifyOnLive": {
+          "type": "boolean"
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "ownerId", "username", "displayName", "category", "sortOrder", "notifyOnLive", "addedAt", "updatedAt"]
+      "required": [
+        "id",
+        "ownerId",
+        "username",
+        "displayName",
+        "category",
+        "sortOrder",
+        "notifyOnLive",
+        "addedAt",
+        "updatedAt"
+      ]
     },
     "WatchHistoryEntry": {
       "title": "WatchHistoryEntry",
       "description": "Record of a stream watched by the user.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "channelName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "category": { "type": "string", "maxLength": 80 },
-        "watchedAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channelSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channelName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "watchedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "ownerId", "channelSlug", "channelName", "category", "watchedAt"]
+      "required": [
+        "id",
+        "ownerId",
+        "channelSlug",
+        "channelName",
+        "category",
+        "watchedAt"
+      ]
     },
     "UserSettings": {
       "title": "UserSettings",
       "description": "User preferences synchronized across devices.",
       "type": "object",
       "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "language": { "type": "string", "enum": ["ar", "en"] },
-        "theme": { "type": "string", "enum": ["dark", "light", "auto"] },
-        "fontSize": { "type": "string", "enum": ["sm", "md", "lg"] },
-        "soundEnabled": { "type": "boolean" },
-        "soundVolume": { "type": "number" },
-        "defaultQuality": { "type": "string", "maxLength": 20 },
-        "smartContinuity": { "type": "boolean" },
-        "pushNotifications": { "type": "boolean" },
-        "translationEnabled": { "type": "boolean" },
-        "captionsEnabled": { "type": "boolean" },
-        "notifMode": { "type": "string", "enum": ["all", "selected", "off"] },
-        "notifSelectedSlugs": { "type": "array" },
-        "notifAdminBroadcasts": { "type": "boolean" },
-        "notifDailyReport": { "type": "boolean" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "language": {
+          "type": "string",
+          "enum": [
+            "ar",
+            "en"
+          ]
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "dark",
+            "light",
+            "auto"
+          ]
+        },
+        "fontSize": {
+          "type": "string",
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ]
+        },
+        "soundEnabled": {
+          "type": "boolean"
+        },
+        "soundVolume": {
+          "type": "number"
+        },
+        "defaultQuality": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "smartContinuity": {
+          "type": "boolean"
+        },
+        "pushNotifications": {
+          "type": "boolean"
+        },
+        "translationEnabled": {
+          "type": "boolean"
+        },
+        "captionsEnabled": {
+          "type": "boolean"
+        },
+        "notifMode": {
+          "type": "string",
+          "enum": [
+            "all",
+            "selected",
+            "off"
+          ]
+        },
+        "notifSelectedSlugs": {
+          "type": "array"
+        },
+        "notifAdminBroadcasts": {
+          "type": "boolean"
+        },
+        "notifDailyReport": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["ownerId", "language", "theme", "fontSize", "soundEnabled", "soundVolume", "defaultQuality", "smartContinuity", "pushNotifications", "updatedAt"]
+      "required": [
+        "ownerId",
+        "language",
+        "theme",
+        "fontSize",
+        "soundEnabled",
+        "soundVolume",
+        "defaultQuality",
+        "smartContinuity",
+        "pushNotifications",
+        "updatedAt"
+      ]
     },
     "UserNotification": {
       "title": "UserNotification",
       "description": "In-app notification entry for a user.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "body": { "type": "string", "minLength": 1, "maxLength": 400 },
-        "type": { "type": "string", "enum": ["live", "system", "broadcast", "daily_report"] },
-        "channelSlug": { "type": "string", "maxLength": 64 },
-        "reportDate": { "type": "string", "maxLength": 24 },
-        "reportData": { "type": "string", "maxLength": 1400 },
-        "isRead": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "live",
+            "system",
+            "broadcast",
+            "daily_report"
+          ]
+        },
+        "channelSlug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "reportDate": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "reportData": {
+          "type": "string",
+          "maxLength": 1400
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "ownerId", "title", "body", "type", "isRead", "createdAt"]
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "body",
+        "type",
+        "isRead",
+        "createdAt"
+      ]
     },
     "AdminRecord": {
       "title": "AdminRecord",
       "description": "Trusted admin privilege marker document.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["uid", "grantedBy", "createdAt"]
+      "required": [
+        "uid",
+        "grantedBy",
+        "createdAt"
+      ]
     },
     "SiteConfig": {
       "title": "SiteConfig",
       "description": "Core global platform configuration controlled by founder and admins (site_config/global).",
       "type": "object",
       "properties": {
-        "siteName": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "announcementAr": { "type": "string", "maxLength": 240 },
-        "announcementEn": { "type": "string", "maxLength": 240 },
-        "accentColor": { "type": "string", "maxLength": 20 },
-        "enableChat": { "type": "boolean" },
-        "enableMultiView": { "type": "boolean" },
-        "enableStats": { "type": "boolean" },
-        "enableReplays": { "type": "boolean" },
-        "enablePolls": { "type": "boolean" },
-        "maintenanceMode": { "type": "boolean" },
-        "maintenanceMessageAr": { "type": "string", "maxLength": 300 },
-        "maintenanceMessageEn": { "type": "string", "maxLength": 300 },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "siteName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "announcementAr": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "announcementEn": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "enableChat": {
+          "type": "boolean"
+        },
+        "enableMultiView": {
+          "type": "boolean"
+        },
+        "enableStats": {
+          "type": "boolean"
+        },
+        "enableReplays": {
+          "type": "boolean"
+        },
+        "enablePolls": {
+          "type": "boolean"
+        },
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "maintenanceMessageAr": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "maintenanceMessageEn": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["siteName", "announcementAr", "announcementEn", "accentColor", "enableChat", "enableMultiView", "enableStats", "enableReplays", "enablePolls", "maintenanceMode", "maintenanceMessageAr", "maintenanceMessageEn", "updatedAt"]
+      "required": [
+        "siteName",
+        "announcementAr",
+        "announcementEn",
+        "accentColor",
+        "enableChat",
+        "enableMultiView",
+        "enableStats",
+        "enableReplays",
+        "enablePolls",
+        "maintenanceMode",
+        "maintenanceMessageAr",
+        "maintenanceMessageEn",
+        "updatedAt"
+      ]
     },
     "SiteBrandingConfig": {
       "title": "SiteBrandingConfig",
       "description": "Hero spotlight, tagline, footer, and announcement banner metadata (site_config/branding).",
       "type": "object",
       "properties": {
-        "taglineAr": { "type": "string", "maxLength": 140 },
-        "taglineEn": { "type": "string", "maxLength": 140 },
-        "heroBadgeAr": { "type": "string", "maxLength": 80 },
-        "heroBadgeEn": { "type": "string", "maxLength": 80 },
-        "heroTitleAr": { "type": "string", "maxLength": 140 },
-        "heroTitleEn": { "type": "string", "maxLength": 140 },
-        "heroChannelSlug": { "type": "string", "maxLength": 64 },
-        "footerTextAr": { "type": "string", "maxLength": 180 },
-        "footerTextEn": { "type": "string", "maxLength": 180 },
-        "announcementType": { "type": "string", "enum": ["royal", "warning", "gold"] },
-        "announcementLink": { "type": "string", "maxLength": 300 },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "taglineAr": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "taglineEn": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "heroBadgeAr": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "heroBadgeEn": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "heroTitleAr": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "heroTitleEn": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "heroChannelSlug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "footerTextAr": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "footerTextEn": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "announcementType": {
+          "type": "string",
+          "enum": [
+            "royal",
+            "warning",
+            "gold"
+          ]
+        },
+        "announcementLink": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["taglineAr", "taglineEn", "heroBadgeAr", "heroBadgeEn", "heroTitleAr", "heroTitleEn", "heroChannelSlug", "footerTextAr", "footerTextEn", "announcementType", "announcementLink", "updatedAt"]
+      "required": [
+        "taglineAr",
+        "taglineEn",
+        "heroBadgeAr",
+        "heroBadgeEn",
+        "heroTitleAr",
+        "heroTitleEn",
+        "heroChannelSlug",
+        "footerTextAr",
+        "footerTextEn",
+        "announcementType",
+        "announcementLink",
+        "updatedAt"
+      ]
     },
     "SiteAppearanceConfig": {
       "title": "SiteAppearanceConfig",
       "description": "Theme, layout density, grid columns, and visual effects (site_config/appearance).",
       "type": "object",
       "properties": {
-        "secondaryColor": { "type": "string", "maxLength": 20 },
-        "defaultTheme": { "type": "string", "enum": ["dark", "light", "auto"] },
-        "defaultLanguage": { "type": "string", "enum": ["ar", "en"] },
-        "cardDensity": { "type": "string", "enum": ["comfortable", "compact"] },
-        "streamsPerRow": { "type": "number" },
-        "defaultHomeSort": { "type": "string", "enum": ["viewers", "recent"] },
-        "enableGlass": { "type": "boolean" },
-        "enableAnimations": { "type": "boolean" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "secondaryColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "defaultTheme": {
+          "type": "string",
+          "enum": [
+            "dark",
+            "light",
+            "auto"
+          ]
+        },
+        "defaultLanguage": {
+          "type": "string",
+          "enum": [
+            "ar",
+            "en"
+          ]
+        },
+        "cardDensity": {
+          "type": "string",
+          "enum": [
+            "comfortable",
+            "compact"
+          ]
+        },
+        "streamsPerRow": {
+          "type": "number"
+        },
+        "defaultHomeSort": {
+          "type": "string",
+          "enum": [
+            "viewers",
+            "recent"
+          ]
+        },
+        "enableGlass": {
+          "type": "boolean"
+        },
+        "enableAnimations": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["secondaryColor", "defaultTheme", "defaultLanguage", "cardDensity", "streamsPerRow", "defaultHomeSort", "enableGlass", "enableAnimations", "updatedAt"]
+      "required": [
+        "secondaryColor",
+        "defaultTheme",
+        "defaultLanguage",
+        "cardDensity",
+        "streamsPerRow",
+        "defaultHomeSort",
+        "enableGlass",
+        "enableAnimations",
+        "updatedAt"
+      ]
     },
     "SiteModulesConfig": {
       "title": "SiteModulesConfig",
       "description": "Feature toggles and guest access permissions (site_config/modules).",
       "type": "object",
       "properties": {
-        "enableKickWsChat": { "type": "boolean" },
-        "maxMultiViewSlots": { "type": "number" },
-        "enableAiMood": { "type": "boolean" },
-        "enableSearch": { "type": "boolean" },
-        "enableManualAdd": { "type": "boolean" },
-        "enableNotifications": { "type": "boolean" },
-        "enableFavorites": { "type": "boolean" },
-        "enableAboutPage": { "type": "boolean" },
-        "enableTranslation": { "type": "boolean" },
-        "showHeroSpotlight": { "type": "boolean" },
-        "showTrendingRow": { "type": "boolean" },
-        "showCategoriesBar": { "type": "boolean" },
-        "showFeaturedRow": { "type": "boolean" },
-        "showContinueWatching": { "type": "boolean" },
-        "showViewerCounts": { "type": "boolean" },
-        "allowRegistration": { "type": "boolean" },
-        "guestCanWatch": { "type": "boolean" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "enableKickWsChat": {
+          "type": "boolean"
+        },
+        "maxMultiViewSlots": {
+          "type": "number"
+        },
+        "enableAiMood": {
+          "type": "boolean"
+        },
+        "enableSearch": {
+          "type": "boolean"
+        },
+        "enableManualAdd": {
+          "type": "boolean"
+        },
+        "enableNotifications": {
+          "type": "boolean"
+        },
+        "enableFavorites": {
+          "type": "boolean"
+        },
+        "enableAboutPage": {
+          "type": "boolean"
+        },
+        "enableTranslation": {
+          "type": "boolean"
+        },
+        "showHeroSpotlight": {
+          "type": "boolean"
+        },
+        "showTrendingRow": {
+          "type": "boolean"
+        },
+        "showCategoriesBar": {
+          "type": "boolean"
+        },
+        "showFeaturedRow": {
+          "type": "boolean"
+        },
+        "showContinueWatching": {
+          "type": "boolean"
+        },
+        "showViewerCounts": {
+          "type": "boolean"
+        },
+        "allowRegistration": {
+          "type": "boolean"
+        },
+        "guestCanWatch": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["enableKickWsChat", "maxMultiViewSlots", "enableAiMood", "enableSearch", "enableManualAdd", "enableNotifications", "enableFavorites", "enableAboutPage", "enableTranslation", "showHeroSpotlight", "showTrendingRow", "showCategoriesBar", "showFeaturedRow", "showContinueWatching", "showViewerCounts", "allowRegistration", "guestCanWatch", "updatedAt"]
+      "required": [
+        "enableKickWsChat",
+        "maxMultiViewSlots",
+        "enableAiMood",
+        "enableSearch",
+        "enableManualAdd",
+        "enableNotifications",
+        "enableFavorites",
+        "enableAboutPage",
+        "enableTranslation",
+        "showHeroSpotlight",
+        "showTrendingRow",
+        "showCategoriesBar",
+        "showFeaturedRow",
+        "showContinueWatching",
+        "showViewerCounts",
+        "allowRegistration",
+        "guestCanWatch",
+        "updatedAt"
+      ]
     },
     "SitePlayerConfig": {
       "title": "SitePlayerConfig",
       "description": "Smart player policies and moderation lists (site_config/player).",
       "type": "object",
       "properties": {
-        "playerDefaultQuality": { "type": "string", "maxLength": 20 },
-        "playerDefaultAspect": { "type": "string", "enum": ["contain", "cover"] },
-        "enableDvrSeek": { "type": "boolean" },
-        "enablePlaybackSpeed": { "type": "boolean" },
-        "enableAudioBoost": { "type": "boolean" },
-        "enableFrameSnapshot": { "type": "boolean" },
-        "enableSleepTimer": { "type": "boolean" },
-        "enableMiniPlayer": { "type": "boolean" },
-        "enableCaptions": { "type": "boolean" },
-        "showStreamTelemetry": { "type": "boolean" },
-        "autoReconnectLimit": { "type": "number" },
-        "chatSlowModeSec": { "type": "number" },
-        "chatMaxLength": { "type": "number" },
-        "linksAllowedInChat": { "type": "boolean" },
-        "blockedWords": { "type": "array" },
-        "hiddenCategories": { "type": "array" },
-        "blockedChannels": { "type": "array" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "playerDefaultQuality": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "playerDefaultAspect": {
+          "type": "string",
+          "enum": [
+            "contain",
+            "cover"
+          ]
+        },
+        "enableDvrSeek": {
+          "type": "boolean"
+        },
+        "enablePlaybackSpeed": {
+          "type": "boolean"
+        },
+        "enableAudioBoost": {
+          "type": "boolean"
+        },
+        "enableFrameSnapshot": {
+          "type": "boolean"
+        },
+        "enableSleepTimer": {
+          "type": "boolean"
+        },
+        "enableMiniPlayer": {
+          "type": "boolean"
+        },
+        "enableCaptions": {
+          "type": "boolean"
+        },
+        "showStreamTelemetry": {
+          "type": "boolean"
+        },
+        "autoReconnectLimit": {
+          "type": "number"
+        },
+        "chatSlowModeSec": {
+          "type": "number"
+        },
+        "chatMaxLength": {
+          "type": "number"
+        },
+        "linksAllowedInChat": {
+          "type": "boolean"
+        },
+        "blockedWords": {
+          "type": "array"
+        },
+        "hiddenCategories": {
+          "type": "array"
+        },
+        "blockedChannels": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["playerDefaultQuality", "playerDefaultAspect", "enableDvrSeek", "enablePlaybackSpeed", "enableAudioBoost", "enableFrameSnapshot", "enableSleepTimer", "enableMiniPlayer", "enableCaptions", "showStreamTelemetry", "autoReconnectLimit", "chatSlowModeSec", "chatMaxLength", "linksAllowedInChat", "blockedWords", "hiddenCategories", "blockedChannels", "updatedAt"]
+      "required": [
+        "playerDefaultQuality",
+        "playerDefaultAspect",
+        "enableDvrSeek",
+        "enablePlaybackSpeed",
+        "enableAudioBoost",
+        "enableFrameSnapshot",
+        "enableSleepTimer",
+        "enableMiniPlayer",
+        "enableCaptions",
+        "showStreamTelemetry",
+        "autoReconnectLimit",
+        "chatSlowModeSec",
+        "chatMaxLength",
+        "linksAllowedInChat",
+        "blockedWords",
+        "hiddenCategories",
+        "blockedChannels",
+        "updatedAt"
+      ]
     },
     "SiteMediaBrandConfig": {
       "title": "SiteMediaBrandConfig",
       "description": "Custom brand logo and hero spotlight backdrop image configuration (site_config/media_brand).",
       "type": "object",
       "properties": {
-        "logoImageUrl": { "type": "string", "maxLength": 55000 },
-        "logoFit": { "type": "string", "enum": ["contain", "cover"] },
-        "logoScale": { "type": "number" },
-        "logoRadius": { "type": "number" },
-        "heroBgUrl": { "type": "string", "maxLength": 55000 },
-        "heroBgMode": { "type": "string", "enum": ["fallback", "override"] },
-        "heroBgFit": { "type": "string", "enum": ["cover", "contain"] },
-        "heroBgPosX": { "type": "number" },
-        "heroBgPosY": { "type": "number" },
-        "heroBgScale": { "type": "number" },
-        "heroBgOpacity": { "type": "number" },
-        "heroBgBlur": { "type": "number" },
-        "heroBgBrightness": { "type": "number" },
-        "heroKenBurns": { "type": "boolean" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "logoImageUrl": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "logoFit": {
+          "type": "string",
+          "enum": [
+            "contain",
+            "cover"
+          ]
+        },
+        "logoScale": {
+          "type": "number"
+        },
+        "logoRadius": {
+          "type": "number"
+        },
+        "heroBgUrl": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "heroBgMode": {
+          "type": "string",
+          "enum": [
+            "fallback",
+            "override"
+          ]
+        },
+        "heroBgFit": {
+          "type": "string",
+          "enum": [
+            "cover",
+            "contain"
+          ]
+        },
+        "heroBgPosX": {
+          "type": "number"
+        },
+        "heroBgPosY": {
+          "type": "number"
+        },
+        "heroBgScale": {
+          "type": "number"
+        },
+        "heroBgOpacity": {
+          "type": "number"
+        },
+        "heroBgBlur": {
+          "type": "number"
+        },
+        "heroBgBrightness": {
+          "type": "number"
+        },
+        "heroKenBurns": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["logoImageUrl", "logoFit", "logoScale", "logoRadius", "heroBgUrl", "heroBgMode", "heroBgFit", "heroBgPosX", "heroBgPosY", "heroBgScale", "heroBgOpacity", "heroBgBlur", "heroBgBrightness", "heroKenBurns", "updatedAt"]
+      "required": [
+        "logoImageUrl",
+        "logoFit",
+        "logoScale",
+        "logoRadius",
+        "heroBgUrl",
+        "heroBgMode",
+        "heroBgFit",
+        "heroBgPosX",
+        "heroBgPosY",
+        "heroBgScale",
+        "heroBgOpacity",
+        "heroBgBlur",
+        "heroBgBrightness",
+        "heroKenBurns",
+        "updatedAt"
+      ]
     },
     "SiteMediaStageConfig": {
       "title": "SiteMediaStageConfig",
       "description": "Global site wallpaper, player offline stage backdrop, and stream card thumbnail/watermark styling (site_config/media_stage).",
       "type": "object",
       "properties": {
-        "pageBgUrl": { "type": "string", "maxLength": 55000 },
-        "pageBgPosX": { "type": "number" },
-        "pageBgPosY": { "type": "number" },
-        "pageBgOpacity": { "type": "number" },
-        "pageBgBlur": { "type": "number" },
-        "pageBgFixed": { "type": "boolean" },
-        "playerStageBgUrl": { "type": "string", "maxLength": 55000 },
-        "playerStagePosX": { "type": "number" },
-        "playerStagePosY": { "type": "number" },
-        "playerStageOpacity": { "type": "number" },
-        "cardThumbAspect": { "type": "string", "enum": ["16/9", "4/3", "21/9"] },
-        "cardThumbFit": { "type": "string", "enum": ["cover", "contain"] },
-        "cardThumbPosX": { "type": "number" },
-        "cardThumbPosY": { "type": "number" },
-        "cardThumbBrightness": { "type": "number" },
-        "cardWatermarkUrl": { "type": "string", "maxLength": 55000 },
-        "cardWatermarkCorner": { "type": "string", "enum": ["top-start", "top-end", "bottom-start", "bottom-end"] },
-        "cardWatermarkSize": { "type": "number" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "pageBgUrl": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "pageBgPosX": {
+          "type": "number"
+        },
+        "pageBgPosY": {
+          "type": "number"
+        },
+        "pageBgOpacity": {
+          "type": "number"
+        },
+        "pageBgBlur": {
+          "type": "number"
+        },
+        "pageBgFixed": {
+          "type": "boolean"
+        },
+        "playerStageBgUrl": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "playerStagePosX": {
+          "type": "number"
+        },
+        "playerStagePosY": {
+          "type": "number"
+        },
+        "playerStageOpacity": {
+          "type": "number"
+        },
+        "cardThumbAspect": {
+          "type": "string",
+          "enum": [
+            "16/9",
+            "4/3",
+            "21/9"
+          ]
+        },
+        "cardThumbFit": {
+          "type": "string",
+          "enum": [
+            "cover",
+            "contain"
+          ]
+        },
+        "cardThumbPosX": {
+          "type": "number"
+        },
+        "cardThumbPosY": {
+          "type": "number"
+        },
+        "cardThumbBrightness": {
+          "type": "number"
+        },
+        "cardWatermarkUrl": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "cardWatermarkCorner": {
+          "type": "string",
+          "enum": [
+            "top-start",
+            "top-end",
+            "bottom-start",
+            "bottom-end"
+          ]
+        },
+        "cardWatermarkSize": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["pageBgUrl", "pageBgPosX", "pageBgPosY", "pageBgOpacity", "pageBgBlur", "pageBgFixed", "playerStageBgUrl", "playerStagePosX", "playerStagePosY", "playerStageOpacity", "cardThumbAspect", "cardThumbFit", "cardThumbPosX", "cardThumbPosY", "cardThumbBrightness", "cardWatermarkUrl", "cardWatermarkCorner", "cardWatermarkSize", "updatedAt"]
+      "required": [
+        "pageBgUrl",
+        "pageBgPosX",
+        "pageBgPosY",
+        "pageBgOpacity",
+        "pageBgBlur",
+        "pageBgFixed",
+        "playerStageBgUrl",
+        "playerStagePosX",
+        "playerStagePosY",
+        "playerStageOpacity",
+        "cardThumbAspect",
+        "cardThumbFit",
+        "cardThumbPosX",
+        "cardThumbPosY",
+        "cardThumbBrightness",
+        "cardWatermarkUrl",
+        "cardWatermarkCorner",
+        "cardWatermarkSize",
+        "updatedAt"
+      ]
     },
     "SiteMediaSlot1Config": {
       "title": "SiteMediaSlot1Config",
       "description": "Free-placement custom image slot 1 (site_config/media_slot1).",
       "type": "object",
       "properties": {
-        "customImg1Url": { "type": "string", "maxLength": 55000 },
-        "customImg1Placement": { "type": "string", "maxLength": 32 },
-        "customImg1Link": { "type": "string", "maxLength": 300 },
-        "customImg1Width": { "type": "number" },
-        "customImg1Height": { "type": "number" },
-        "customImg1Align": { "type": "string", "enum": ["start", "center", "end"] },
-        "customImg1PosX": { "type": "number" },
-        "customImg1PosY": { "type": "number" },
-        "customImg1OffsetX": { "type": "number" },
-        "customImg1OffsetY": { "type": "number" },
-        "customImg1Radius": { "type": "number" },
-        "customImg1Opacity": { "type": "number" },
-        "customImg1Fit": { "type": "string", "enum": ["cover", "contain"] },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "customImg1Url": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "customImg1Placement": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "customImg1Link": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "customImg1Width": {
+          "type": "number"
+        },
+        "customImg1Height": {
+          "type": "number"
+        },
+        "customImg1Align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ]
+        },
+        "customImg1PosX": {
+          "type": "number"
+        },
+        "customImg1PosY": {
+          "type": "number"
+        },
+        "customImg1OffsetX": {
+          "type": "number"
+        },
+        "customImg1OffsetY": {
+          "type": "number"
+        },
+        "customImg1Radius": {
+          "type": "number"
+        },
+        "customImg1Opacity": {
+          "type": "number"
+        },
+        "customImg1Fit": {
+          "type": "string",
+          "enum": [
+            "cover",
+            "contain"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["customImg1Url", "customImg1Placement", "customImg1Link", "customImg1Width", "customImg1Height", "customImg1Align", "customImg1PosX", "customImg1PosY", "customImg1OffsetX", "customImg1OffsetY", "customImg1Radius", "customImg1Opacity", "customImg1Fit", "updatedAt"]
+      "required": [
+        "customImg1Url",
+        "customImg1Placement",
+        "customImg1Link",
+        "customImg1Width",
+        "customImg1Height",
+        "customImg1Align",
+        "customImg1PosX",
+        "customImg1PosY",
+        "customImg1OffsetX",
+        "customImg1OffsetY",
+        "customImg1Radius",
+        "customImg1Opacity",
+        "customImg1Fit",
+        "updatedAt"
+      ]
     },
     "SiteMediaSlot2Config": {
       "title": "SiteMediaSlot2Config",
       "description": "Free-placement custom image slot 2 (site_config/media_slot2).",
       "type": "object",
       "properties": {
-        "customImg2Url": { "type": "string", "maxLength": 55000 },
-        "customImg2Placement": { "type": "string", "maxLength": 32 },
-        "customImg2Link": { "type": "string", "maxLength": 300 },
-        "customImg2Width": { "type": "number" },
-        "customImg2Height": { "type": "number" },
-        "customImg2Align": { "type": "string", "enum": ["start", "center", "end"] },
-        "customImg2PosX": { "type": "number" },
-        "customImg2PosY": { "type": "number" },
-        "customImg2OffsetX": { "type": "number" },
-        "customImg2OffsetY": { "type": "number" },
-        "customImg2Radius": { "type": "number" },
-        "customImg2Opacity": { "type": "number" },
-        "customImg2Fit": { "type": "string", "enum": ["cover", "contain"] },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "customImg2Url": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "customImg2Placement": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "customImg2Link": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "customImg2Width": {
+          "type": "number"
+        },
+        "customImg2Height": {
+          "type": "number"
+        },
+        "customImg2Align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ]
+        },
+        "customImg2PosX": {
+          "type": "number"
+        },
+        "customImg2PosY": {
+          "type": "number"
+        },
+        "customImg2OffsetX": {
+          "type": "number"
+        },
+        "customImg2OffsetY": {
+          "type": "number"
+        },
+        "customImg2Radius": {
+          "type": "number"
+        },
+        "customImg2Opacity": {
+          "type": "number"
+        },
+        "customImg2Fit": {
+          "type": "string",
+          "enum": [
+            "cover",
+            "contain"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["customImg2Url", "customImg2Placement", "customImg2Link", "customImg2Width", "customImg2Height", "customImg2Align", "customImg2PosX", "customImg2PosY", "customImg2OffsetX", "customImg2OffsetY", "customImg2Radius", "customImg2Opacity", "customImg2Fit", "updatedAt"]
+      "required": [
+        "customImg2Url",
+        "customImg2Placement",
+        "customImg2Link",
+        "customImg2Width",
+        "customImg2Height",
+        "customImg2Align",
+        "customImg2PosX",
+        "customImg2PosY",
+        "customImg2OffsetX",
+        "customImg2OffsetY",
+        "customImg2Radius",
+        "customImg2Opacity",
+        "customImg2Fit",
+        "updatedAt"
+      ]
     },
     "SiteScriptsConfig": {
       "title": "SiteScriptsConfig",
       "description": "Runtime script switches, HLS/polling tuning, verified analytics IDs, typography, and sanitized CSS overrides (site_config/scripts).",
       "type": "object",
       "properties": {
-        "scriptStreamPoller": { "type": "boolean" },
-        "pollIntervalSec": { "type": "number" },
-        "scriptHlsLowLatency": { "type": "boolean" },
-        "hlsMaxBufferSec": { "type": "number" },
-        "scriptHotkeys": { "type": "boolean" },
-        "scriptSoundFx": { "type": "boolean" },
-        "scriptLiveDocTitle": { "type": "boolean" },
-        "scriptRightClickGuard": { "type": "boolean" },
-        "scriptAutoSnapshot": { "type": "boolean" },
-        "scriptKickStatusSync": { "type": "boolean" },
-        "scriptSmoothScroll": { "type": "boolean" },
-        "scriptReducedMotionForce": { "type": "boolean" },
-        "gaMeasurementId": { "type": "string", "maxLength": 24 },
-        "gtmContainerId": { "type": "string", "maxLength": 24 },
-        "customCss": { "type": "string", "maxLength": 4000 },
-        "fontBody": { "type": "string", "maxLength": 32 },
-        "fontScalePct": { "type": "number" },
-        "globalRadiusPx": { "type": "number" },
-        "glassBlurPx": { "type": "number" },
-        "pageMaxWidthPx": { "type": "number" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "scriptStreamPoller": {
+          "type": "boolean"
+        },
+        "pollIntervalSec": {
+          "type": "number"
+        },
+        "scriptHlsLowLatency": {
+          "type": "boolean"
+        },
+        "hlsMaxBufferSec": {
+          "type": "number"
+        },
+        "scriptHotkeys": {
+          "type": "boolean"
+        },
+        "scriptSoundFx": {
+          "type": "boolean"
+        },
+        "scriptLiveDocTitle": {
+          "type": "boolean"
+        },
+        "scriptRightClickGuard": {
+          "type": "boolean"
+        },
+        "scriptAutoSnapshot": {
+          "type": "boolean"
+        },
+        "scriptKickStatusSync": {
+          "type": "boolean"
+        },
+        "scriptSmoothScroll": {
+          "type": "boolean"
+        },
+        "scriptReducedMotionForce": {
+          "type": "boolean"
+        },
+        "gaMeasurementId": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "gtmContainerId": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "customCss": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "fontBody": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "fontScalePct": {
+          "type": "number"
+        },
+        "globalRadiusPx": {
+          "type": "number"
+        },
+        "glassBlurPx": {
+          "type": "number"
+        },
+        "pageMaxWidthPx": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       }
     },
     "SiteAdvancedConfig": {
@@ -353,27 +1191,90 @@
       "description": "Breaking ticker bar, SEO meta, offline directory styling, startup view, and custom community links (site_config/advanced).",
       "type": "object",
       "properties": {
-        "tickerEnabled": { "type": "boolean" },
-        "tickerTextAr": { "type": "string", "maxLength": 300 },
-        "tickerTextEn": { "type": "string", "maxLength": 300 },
-        "tickerSpeedSec": { "type": "number" },
-        "defaultView": { "type": "string", "enum": ["home", "player", "stats", "favorites"] },
-        "hideOfflineChannels": { "type": "boolean" },
-        "offlineCardOpacity": { "type": "number" },
-        "offlineGrayscale": { "type": "boolean" },
-        "seoTitle": { "type": "string", "maxLength": 100 },
-        "seoDescription": { "type": "string", "maxLength": 240 },
-        "themeMetaColor": { "type": "string", "maxLength": 20 },
-        "customLink1Label": { "type": "string", "maxLength": 40 },
-        "customLink1Url": { "type": "string", "maxLength": 300 },
-        "customLink2Label": { "type": "string", "maxLength": 40 },
-        "customLink2Url": { "type": "string", "maxLength": 300 },
-        "customLink3Label": { "type": "string", "maxLength": 40 },
-        "customLink3Url": { "type": "string", "maxLength": 300 },
-        "siteWatermarkText": { "type": "string", "maxLength": 60 },
-        "heroCtaLabelAr": { "type": "string", "maxLength": 40 },
-        "heroCtaLabelEn": { "type": "string", "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "tickerEnabled": {
+          "type": "boolean"
+        },
+        "tickerTextAr": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "tickerTextEn": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "tickerSpeedSec": {
+          "type": "number"
+        },
+        "defaultView": {
+          "type": "string",
+          "enum": [
+            "home",
+            "player",
+            "stats",
+            "favorites"
+          ]
+        },
+        "hideOfflineChannels": {
+          "type": "boolean"
+        },
+        "offlineCardOpacity": {
+          "type": "number"
+        },
+        "offlineGrayscale": {
+          "type": "boolean"
+        },
+        "seoTitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "seoDescription": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "themeMetaColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "customLink1Label": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "customLink1Url": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "customLink2Label": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "customLink2Url": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "customLink3Label": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "customLink3Url": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "siteWatermarkText": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "heroCtaLabelAr": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "heroCtaLabelEn": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       }
     },
     "FeaturedStreamer": {
@@ -381,301 +1282,2101 @@
       "description": "Pinned or featured Kick channel curated by admins.",
       "type": "object",
       "properties": {
-        "slug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "category": { "type": "string", "maxLength": 80 },
-        "language": { "type": "string", "maxLength": 16 },
-        "priority": { "type": "number" },
-        "isPinned": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "priority": {
+          "type": "number"
+        },
+        "isPinned": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["slug", "username", "displayName", "category", "language", "priority", "isPinned", "createdAt", "updatedAt"]
+      "required": [
+        "slug",
+        "username",
+        "displayName",
+        "category",
+        "language",
+        "priority",
+        "isPinned",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "BroadcastMessage": {
       "title": "BroadcastMessage",
       "description": "Admin-sent broadcast notification for all users.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "body": { "type": "string", "minLength": 1, "maxLength": 400 },
-        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "title", "body", "senderUid", "createdAt"]
+      "required": [
+        "id",
+        "title",
+        "body",
+        "senderUid",
+        "createdAt"
+      ]
     },
     "StatsSnapshot": {
       "title": "StatsSnapshot",
       "description": "Hourly viewership snapshot for historical trend charts.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "hourKey": { "type": "string", "minLength": 1, "maxLength": 32 },
-        "totalViewers": { "type": "number" },
-        "activeChannels": { "type": "number" },
-        "topChannelSlug": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "topChannelViewers": { "type": "number" },
-        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hourKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "totalViewers": {
+          "type": "number"
+        },
+        "activeChannels": {
+          "type": "number"
+        },
+        "topChannelSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "topChannelViewers": {
+          "type": "number"
+        },
+        "recordedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "hourKey", "totalViewers", "activeChannels", "topChannelSlug", "topChannelViewers", "recordedByUid", "createdAt"]
+      "required": [
+        "id",
+        "hourKey",
+        "totalViewers",
+        "activeChannels",
+        "topChannelSlug",
+        "topChannelViewers",
+        "recordedByUid",
+        "createdAt"
+      ]
     },
     "ChatMessage": {
       "title": "ChatMessage",
       "description": "Live channel community chat message.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
-        "isAdminBadge": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channelSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "isAdminBadge": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "channelSlug", "authorUid", "authorName", "text", "isAdminBadge", "createdAt"]
+      "required": [
+        "id",
+        "channelSlug",
+        "authorUid",
+        "authorName",
+        "text",
+        "isAdminBadge",
+        "createdAt"
+      ]
     },
     "LivePoll": {
       "title": "LivePoll",
       "description": "Community poll created by founder or admins.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "question": { "type": "string", "minLength": 3, "maxLength": 160 },
-        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "options": { "type": "array" },
-        "count0": { "type": "number" },
-        "count1": { "type": "number" },
-        "count2": { "type": "number" },
-        "count3": { "type": "number" },
-        "isActive": { "type": "boolean" },
-        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "channelSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "options": {
+          "type": "array"
+        },
+        "count0": {
+          "type": "number"
+        },
+        "count1": {
+          "type": "number"
+        },
+        "count2": {
+          "type": "number"
+        },
+        "count3": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "question", "channelSlug", "options", "count0", "count1", "count2", "count3", "isActive", "createdByUid", "createdAt", "updatedAt"]
+      "required": [
+        "id",
+        "question",
+        "channelSlug",
+        "options",
+        "count0",
+        "count1",
+        "count2",
+        "count3",
+        "isActive",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "LivePollVote": {
       "title": "LivePollVote",
       "description": "Single vote record per user per poll.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "pollId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "optionIndex": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pollId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "optionIndex": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["uid", "pollId", "optionIndex", "createdAt"]
+      "required": [
+        "uid",
+        "pollId",
+        "optionIndex",
+        "createdAt"
+      ]
     },
     "ChannelPin": {
       "title": "ChannelPin",
       "description": "Founder/admin pinned announcement banner inside a channel chat.",
       "type": "object",
       "properties": {
-        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "text": { "type": "string", "minLength": 1, "maxLength": 240 },
-        "pinnedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "pinnedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "channelSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "pinnedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "pinnedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["channelSlug", "text", "pinnedByName", "pinnedByUid", "updatedAt"]
+      "required": [
+        "channelSlug",
+        "text",
+        "pinnedByName",
+        "pinnedByUid",
+        "updatedAt"
+      ]
     },
     "AdminAuditLog": {
       "title": "AdminAuditLog",
       "description": "Founder and admin audit trail entry.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "target": { "type": "string", "maxLength": 120 },
-        "details": { "type": "string", "maxLength": 300 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "target": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "actorUid", "actorName", "action", "target", "details", "createdAt"]
+      "required": [
+        "id",
+        "actorUid",
+        "actorName",
+        "action",
+        "target",
+        "details",
+        "createdAt"
+      ]
     },
     "RespectStreamer": {
       "title": "RespectStreamer",
       "description": "Admin-managed Respect Community Kick streamer entry.",
       "type": "object",
       "properties": {
-        "slug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "characterName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "category": { "type": "string", "maxLength": 80 },
-        "avatarUrl": { "type": "string", "maxLength": 500 },
-        "priority": { "type": "number" },
-        "addedByAdmin": { "type": "boolean" },
-        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "characterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "priority": {
+          "type": "number"
+        },
+        "addedByAdmin": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["slug", "displayName", "characterName", "category", "priority", "addedByAdmin", "createdByUid", "createdAt", "updatedAt"]
+      "required": [
+        "slug",
+        "displayName",
+        "characterName",
+        "category",
+        "priority",
+        "addedByAdmin",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "ChannelRequest": {
       "title": "ChannelRequest",
       "description": "User request to add a streamer to the Respect Community roster.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "channelSlug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "characterName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "notes": { "type": "string", "maxLength": 300 },
-        "requesterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "requesterName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channelSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "characterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "requesterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "channelSlug", "displayName", "characterName", "requesterUid", "requesterName", "status", "createdAt", "updatedAt"]
+      "required": [
+        "id",
+        "channelSlug",
+        "displayName",
+        "characterName",
+        "requesterUid",
+        "requesterName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "DailyStatsSummary": {
       "title": "DailyStatsSummary",
       "description": "Compacted daily viewership and broadcast rollup retained permanently for year-round and custom timeframe analytics.",
       "type": "object",
       "properties": {
-        "dayKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
-        "avgViewers": { "type": "number" },
-        "peakViewers": { "type": "number" },
-        "activeChannelsMax": { "type": "number" },
-        "samplesCount": { "type": "number" },
-        "totalLiveMinutes": { "type": "number" },
-        "top1Slug": { "type": "string", "maxLength": 64 },
-        "top1Name": { "type": "string", "maxLength": 80 },
-        "top1Peak": { "type": "number" },
-        "top2Slug": { "type": "string", "maxLength": 64 },
-        "top2Name": { "type": "string", "maxLength": 80 },
-        "top2Peak": { "type": "number" },
-        "top3Slug": { "type": "string", "maxLength": 64 },
-        "top3Name": { "type": "string", "maxLength": 80 },
-        "top3Peak": { "type": "number" },
-        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "avgViewers": {
+          "type": "number"
+        },
+        "peakViewers": {
+          "type": "number"
+        },
+        "activeChannelsMax": {
+          "type": "number"
+        },
+        "samplesCount": {
+          "type": "number"
+        },
+        "totalLiveMinutes": {
+          "type": "number"
+        },
+        "top1Slug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "top1Name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "top1Peak": {
+          "type": "number"
+        },
+        "top2Slug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "top2Name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "top2Peak": {
+          "type": "number"
+        },
+        "top3Slug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "top3Name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "top3Peak": {
+          "type": "number"
+        },
+        "recordedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["dayKey", "avgViewers", "peakViewers", "activeChannelsMax", "samplesCount", "totalLiveMinutes", "top1Slug", "top1Name", "top1Peak", "recordedByUid", "createdAt", "updatedAt"]
+      "required": [
+        "dayKey",
+        "avgViewers",
+        "peakViewers",
+        "activeChannelsMax",
+        "samplesCount",
+        "totalLiveMinutes",
+        "top1Slug",
+        "top1Name",
+        "top1Peak",
+        "recordedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global community branding, live broadcast status, moderation word filter, registration rules, and platform links.",
+      "type": "object",
+      "properties": {
+        "communityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "communityTagline": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "heroTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "heroSubtitle": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "liveStreamActive": {
+          "type": "boolean"
+        },
+        "liveStreamTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "liveStreamUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "liveStreamPlatform": {
+          "type": "string",
+          "enum": [
+            "twitch",
+            "youtube",
+            "kick",
+            "discord",
+            "other"
+          ]
+        },
+        "discordUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "youtubeUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "twitchUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "kickUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "xUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "instagramUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "tiktokUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "allowMemberDiscussions": {
+          "type": "boolean"
+        },
+        "allowRegistration": {
+          "type": "boolean"
+        },
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "blockedWords": {
+          "type": "array"
+        },
+        "kickPollingSeconds": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "communityName",
+        "communityTagline",
+        "heroTitle",
+        "heroSubtitle",
+        "liveStreamActive",
+        "liveStreamTitle",
+        "liveStreamUrl",
+        "liveStreamPlatform",
+        "discordUrl",
+        "youtubeUrl",
+        "twitchUrl",
+        "kickUrl",
+        "xUrl",
+        "instagramUrl",
+        "tiktokUrl",
+        "allowMemberDiscussions",
+        "allowRegistration",
+        "maintenanceMode",
+        "blockedWords",
+        "kickPollingSeconds",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Non-PII public member identity displayed in group chat, feeds, and member profiles.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\.]+$"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "member",
+            "moderator",
+            "admin"
+          ]
+        },
+        "isBanned": {
+          "type": "boolean"
+        },
+        "muteUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "showPublicActivity": {
+          "type": "boolean"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "handle",
+        "bio",
+        "avatarUrl",
+        "role",
+        "isBanned",
+        "muteUntil",
+        "showPublicActivity",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII, KICK channel subscriptions, and notification preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "notifyNews": {
+          "type": "boolean"
+        },
+        "notifyStreams": {
+          "type": "boolean"
+        },
+        "notifyAnnouncements": {
+          "type": "boolean"
+        },
+        "notifyUpdates": {
+          "type": "boolean"
+        },
+        "deviceAlertsEnabled": {
+          "type": "boolean"
+        },
+        "subscribedKickChannels": {
+          "type": "array"
+        },
+        "fcmToken": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "mutedUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastNotificationsReadAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "notifyNews",
+        "notifyStreams",
+        "notifyAnnouncements",
+        "notifyUpdates",
+        "deviceAlertsEnabled",
+        "subscribedKickChannels",
+        "fcmToken",
+        "mutedUntil",
+        "lastNotificationsReadAt",
+        "updatedAt"
+      ]
+    },
+    "GroupMessage": {
+      "title": "GroupMessage",
+      "description": "Unified RESPECT LIVE COMMUNITY group chat message supporting text, media, safe links, replies, and pins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "authorAvatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": [
+            "member",
+            "moderator",
+            "admin"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "none",
+            "image",
+            "video"
+          ]
+        },
+        "linkUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "linkTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "replyToId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "replyToAuthor": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "replyToPreview": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "isPinned": {
+          "type": "boolean"
+        },
+        "isHidden": {
+          "type": "boolean"
+        },
+        "likesCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "authorId",
+        "authorName",
+        "authorAvatar",
+        "authorRole",
+        "text",
+        "mediaUrl",
+        "mediaType",
+        "linkUrl",
+        "linkTitle",
+        "replyToId",
+        "replyToAuthor",
+        "replyToPreview",
+        "isPinned",
+        "isHidden",
+        "likesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit log recording actor, action, target, timestamp, and outcome.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": [
+            "moderator",
+            "admin"
+          ]
+        },
+        "actionType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "targetType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "result": {
+          "type": "string",
+          "enum": [
+            "success",
+            "failed"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "actorUid",
+        "actorName",
+        "actorRole",
+        "actionType",
+        "targetType",
+        "targetId",
+        "details",
+        "result",
+        "createdAt"
+      ]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Community news, announcements, live stream links, updates, or member discussions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "content": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 5000
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "news",
+            "announcement",
+            "stream",
+            "update",
+            "discussion"
+          ]
+        },
+        "streamUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "none",
+            "twitch",
+            "youtube",
+            "kick",
+            "discord",
+            "other"
+          ]
+        },
+        "isPinned": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "published",
+            "archived"
+          ]
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": [
+            "member",
+            "moderator",
+            "admin"
+          ]
+        },
+        "tags": {
+          "type": "array"
+        },
+        "likesCount": {
+          "type": "integer"
+        },
+        "commentsCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "content",
+        "category",
+        "streamUrl",
+        "platform",
+        "isPinned",
+        "status",
+        "authorId",
+        "authorName",
+        "authorRole",
+        "tags",
+        "likesCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Member comment on a published community post.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": [
+            "member",
+            "moderator",
+            "admin"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "postId",
+        "authorId",
+        "authorName",
+        "authorRole",
+        "content",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Like": {
+      "title": "Like",
+      "description": "Atomic member like marker.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "createdAt"
+      ]
+    },
+    "CommunityNotification": {
+      "title": "Notification",
+      "description": "Real-time smart community broadcast alert.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "body": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "news",
+            "stream",
+            "announcement",
+            "update",
+            "system"
+          ]
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "all"
+          ]
+        },
+        "targetPostId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actionUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "body",
+        "type",
+        "audience",
+        "targetPostId",
+        "actionUrl",
+        "createdBy",
+        "createdAt"
+      ]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Saved post reference inside a member's private subcollection.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "postId",
+        "savedAt"
+      ]
+    },
+    "SmartReport": {
+      "title": "SmartReport",
+      "description": "Member moderation report routed to community administrators.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetType": {
+          "type": "string",
+          "enum": [
+            "post",
+            "comment",
+            "member",
+            "message"
+          ]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "reporterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "resolved",
+            "dismissed"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "targetType",
+        "targetId",
+        "reason",
+        "reporterId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Compressed community image or avatar asset stored when external cloud storage is unavailable.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contentType": {
+          "type": "string",
+          "enum": [
+            "image/webp",
+            "image/jpeg",
+            "image/png",
+            "image/gif",
+            "video/mp4",
+            "video/webm"
+          ]
+        },
+        "dataBase64": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 900000
+        },
+        "byteLength": {
+          "type": "integer"
+        },
+        "folder": {
+          "type": "string",
+          "enum": [
+            "uploads",
+            "avatars"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "contentType",
+        "dataBase64",
+        "byteLength",
+        "folder",
+        "createdAt"
+      ]
+    },
+    "CommunityPoll": {
+      "title": "CommunityPoll",
+      "description": "Community poll with 2 to 6 options and atomic vote counts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "optionLabels": {
+          "type": "array"
+        },
+        "c0": {
+          "type": "integer"
+        },
+        "c1": {
+          "type": "integer"
+        },
+        "c2": {
+          "type": "integer"
+        },
+        "c3": {
+          "type": "integer"
+        },
+        "c4": {
+          "type": "integer"
+        },
+        "c5": {
+          "type": "integer"
+        },
+        "totalVotes": {
+          "type": "integer"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": [
+            "member",
+            "moderator",
+            "admin"
+          ]
+        },
+        "isPinned": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed"
+          ]
+        },
+        "closesAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "question",
+        "optionLabels",
+        "c0",
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "totalVotes",
+        "authorId",
+        "authorName",
+        "authorRole",
+        "isPinned",
+        "status",
+        "closesAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityPollVote": {
+      "title": "PollVote",
+      "description": "Single verified user vote marker for a community poll.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "optionIndex": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "optionIndex",
+        "createdAt"
+      ]
+    },
+    "CommunityQuestion": {
+      "title": "CommunityQuestion",
+      "description": "Community Q&A prompt with expandable member replies.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "authorAvatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": [
+            "member",
+            "moderator",
+            "admin"
+          ]
+        },
+        "isPinned": {
+          "type": "boolean"
+        },
+        "isClosed": {
+          "type": "boolean"
+        },
+        "repliesCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "body",
+        "authorId",
+        "authorName",
+        "authorAvatar",
+        "authorRole",
+        "isPinned",
+        "isClosed",
+        "repliesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuestionReply": {
+      "title": "QuestionReply",
+      "description": "Answer or reply under a community question.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "questionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "authorAvatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": [
+            "member",
+            "moderator",
+            "admin"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "questionId",
+        "authorId",
+        "authorName",
+        "authorAvatar",
+        "authorRole",
+        "body",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TopFansLeaderboard": {
+      "title": "TopFansLeaderboard",
+      "description": "Top active community members snapshot refreshed every 2 hours from real activity.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entries": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "nextRefreshAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "entries",
+        "updatedAt",
+        "nextRefreshAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
       "description": "User profile summary (without PII email)."
     },
     "/users/{userId}/private/{docId}": {
-      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "schema": {
+        "$ref": "#/entities/UserPrivateInfo"
+      },
       "description": "Private PII document storing email, owner/admin only."
     },
     "/users/{userId}/favorites/{streamerId}": {
-      "schema": { "$ref": "#/entities/FavoriteStreamer" },
+      "schema": {
+        "$ref": "#/entities/FavoriteStreamer"
+      },
       "description": "User's favorite Kick streamers."
     },
     "/users/{userId}/history/{entryId}": {
-      "schema": { "$ref": "#/entities/WatchHistoryEntry" },
+      "schema": {
+        "$ref": "#/entities/WatchHistoryEntry"
+      },
       "description": "User's watch history entries."
     },
     "/users/{userId}/settings/{settingId}": {
-      "schema": { "$ref": "#/entities/UserSettings" },
+      "schema": {
+        "$ref": "#/entities/UserSettings"
+      },
       "description": "User preferences synchronized across devices."
     },
     "/users/{userId}/notifications/{notifId}": {
-      "schema": { "$ref": "#/entities/UserNotification" },
+      "schema": {
+        "$ref": "#/entities/UserNotification"
+      },
       "description": "User notifications log."
     },
     "/admins/{uid}": {
-      "schema": { "$ref": "#/entities/AdminRecord" },
+      "schema": {
+        "$ref": "#/entities/AdminRecord"
+      },
       "description": "Admin role grant records."
     },
     "/site_config/global": {
-      "schema": { "$ref": "#/entities/SiteConfig" },
+      "schema": {
+        "$ref": "#/entities/SiteConfig"
+      },
       "description": "Global site settings and maintenance mode."
     },
     "/site_config/branding": {
-      "schema": { "$ref": "#/entities/SiteBrandingConfig" },
+      "schema": {
+        "$ref": "#/entities/SiteBrandingConfig"
+      },
       "description": "Site branding, hero spotlight, and announcement metadata."
     },
     "/site_config/appearance": {
-      "schema": { "$ref": "#/entities/SiteAppearanceConfig" },
+      "schema": {
+        "$ref": "#/entities/SiteAppearanceConfig"
+      },
       "description": "Theme, layout density, and visual effects."
     },
     "/site_config/modules": {
-      "schema": { "$ref": "#/entities/SiteModulesConfig" },
+      "schema": {
+        "$ref": "#/entities/SiteModulesConfig"
+      },
       "description": "Feature toggles and guest permissions."
     },
     "/site_config/player": {
-      "schema": { "$ref": "#/entities/SitePlayerConfig" },
+      "schema": {
+        "$ref": "#/entities/SitePlayerConfig"
+      },
       "description": "Smart player policies and moderation lists."
     },
     "/site_config/media_brand": {
-      "schema": { "$ref": "#/entities/SiteMediaBrandConfig" },
+      "schema": {
+        "$ref": "#/entities/SiteMediaBrandConfig"
+      },
       "description": "Custom brand logo and hero spotlight backdrop image config."
     },
     "/site_config/media_stage": {
-      "schema": { "$ref": "#/entities/SiteMediaStageConfig" },
+      "schema": {
+        "$ref": "#/entities/SiteMediaStageConfig"
+      },
       "description": "Global site wallpaper, player wait stage, and card watermark config."
     },
     "/site_config/media_slot1": {
-      "schema": { "$ref": "#/entities/SiteMediaSlot1Config" },
+      "schema": {
+        "$ref": "#/entities/SiteMediaSlot1Config"
+      },
       "description": "Free-placement custom image slot 1."
     },
     "/site_config/media_slot2": {
-      "schema": { "$ref": "#/entities/SiteMediaSlot2Config" },
+      "schema": {
+        "$ref": "#/entities/SiteMediaSlot2Config"
+      },
       "description": "Free-placement custom image slot 2."
     },
     "/site_config/scripts": {
-      "schema": { "$ref": "#/entities/SiteScriptsConfig" },
+      "schema": {
+        "$ref": "#/entities/SiteScriptsConfig"
+      },
       "description": "Runtime scripts, analytics, typography, and CSS overrides."
     },
     "/site_config/advanced": {
-      "schema": { "$ref": "#/entities/SiteAdvancedConfig" },
+      "schema": {
+        "$ref": "#/entities/SiteAdvancedConfig"
+      },
       "description": "Breaking ticker bar, SEO meta, and custom community links."
     },
     "/featured_streamers/{slug}": {
-      "schema": { "$ref": "#/entities/FeaturedStreamer" },
+      "schema": {
+        "$ref": "#/entities/FeaturedStreamer"
+      },
       "description": "Admin-curated featured streamers."
     },
     "/broadcasts/{broadcastId}": {
-      "schema": { "$ref": "#/entities/BroadcastMessage" },
+      "schema": {
+        "$ref": "#/entities/BroadcastMessage"
+      },
       "description": "Global admin broadcasts."
     },
     "/stats_snapshots/{snapshotId}": {
-      "schema": { "$ref": "#/entities/StatsSnapshot" },
+      "schema": {
+        "$ref": "#/entities/StatsSnapshot"
+      },
       "description": "Hourly viewership history snapshots."
     },
     "/channels/{channelSlug}/messages/{messageId}": {
-      "schema": { "$ref": "#/entities/ChatMessage" },
+      "schema": {
+        "$ref": "#/entities/ChatMessage"
+      },
       "description": "Live channel chat messages."
     },
     "/polls/{pollId}": {
-      "schema": { "$ref": "#/entities/LivePoll" },
+      "schema": {
+        "$ref": "#/entities/LivePoll"
+      },
       "description": "Founder/admin live community polls."
     },
     "/polls/{pollId}/votes/{userId}": {
-      "schema": { "$ref": "#/entities/LivePollVote" },
+      "schema": {
+        "$ref": "#/entities/LivePollVote"
+      },
       "description": "User poll vote records."
     },
     "/channel_pins/{channelSlug}": {
-      "schema": { "$ref": "#/entities/ChannelPin" },
+      "schema": {
+        "$ref": "#/entities/ChannelPin"
+      },
       "description": "Founder/admin pinned message per channel chat."
     },
     "/admin_audit_logs/{logId}": {
-      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "schema": {
+        "$ref": "#/entities/AdminAuditLog"
+      },
       "description": "Founder and admin action audit logs."
     },
     "/respect_streamers/{slug}": {
-      "schema": { "$ref": "#/entities/RespectStreamer" },
+      "schema": {
+        "$ref": "#/entities/RespectStreamer"
+      },
       "description": "Admin-managed Respect Community Kick streamer directory entries."
     },
     "/channel_requests/{requestId}": {
-      "schema": { "$ref": "#/entities/ChannelRequest" },
+      "schema": {
+        "$ref": "#/entities/ChannelRequest"
+      },
       "description": "User requests to add channels to Respect Community."
     },
     "/daily_stats/{dayId}": {
-      "schema": { "$ref": "#/entities/DailyStatsSummary" },
+      "schema": {
+        "$ref": "#/entities/DailyStatsSummary"
+      },
       "description": "Compacted daily analytics rollups stored permanently for year-round and custom range queries."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/SiteSettings"
+      },
+      "description": "Global community settings, moderation filters, and live stream status."
+    },
+    "/usersPublic/{uid}": {
+      "schema": {
+        "$ref": "#/entities/UserPublic"
+      },
+      "description": "Public non-PII profiles for community members."
+    },
+    "/userPrivate/{uid}": {
+      "schema": {
+        "$ref": "#/entities/UserPrivate"
+      },
+      "description": "Isolated private email, KICK subscriptions, and notification preference records."
+    },
+    "/userPrivate/{uid}/bookmarks/{postId}": {
+      "schema": {
+        "$ref": "#/entities/Bookmark"
+      },
+      "description": "Private saved posts for each member."
+    },
+    "/groupMessages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/GroupMessage"
+      },
+      "description": "Unified single community group chat messages."
+    },
+    "/groupMessages/{messageId}/likes/{userId}": {
+      "schema": {
+        "$ref": "#/entities/Like"
+      },
+      "description": "Atomic likes on group messages."
+    },
+    "/auditLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/AuditLog"
+      },
+      "description": "Immutable admin and moderator action audit trail."
+    },
+    "/posts/{postId}": {
+      "schema": {
+        "$ref": "#/entities/Post"
+      },
+      "description": "Community news, announcements, and stream alerts."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": {
+        "$ref": "#/entities/Comment"
+      },
+      "description": "Comments under a specific community post."
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": {
+        "$ref": "#/entities/Like"
+      },
+      "description": "Atomic likes under a specific community post."
+    },
+    "/notifications/{notificationId}": {
+      "schema": {
+        "$ref": "#/entities/Notification"
+      },
+      "description": "Real-time community broadcast notifications."
+    },
+    "/smartReports/{reportId}": {
+      "schema": {
+        "$ref": "#/entities/SmartReport"
+      },
+      "description": "Moderation reports submitted by verified members."
+    },
+    "/media/{mediaId}": {
+      "schema": {
+        "$ref": "#/entities/MediaAsset"
+      },
+      "description": "Validated member avatars and compressed community chat media."
+    },
+    "/communityPolls/{pollId}": {
+      "schema": "#/entities/CommunityPoll",
+      "description": "Community polls with atomic vote counts."
+    },
+    "/communityPolls/{pollId}/votes/{uid}": {
+      "schema": "#/entities/CommunityPollVote",
+      "description": "One vote per verified member per poll."
+    },
+    "/questions/{questionId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityQuestion"
+      },
+      "description": "Community Q&A questions."
+    },
+    "/questions/{questionId}/replies/{replyId}": {
+      "schema": {
+        "$ref": "#/entities/QuestionReply"
+      },
+      "description": "Replies under a community question."
+    },
+    "/leaderboards/{boardId}": {
+      "schema": {
+        "$ref": "#/entities/TopFansLeaderboard"
+      },
+      "description": "Top Fans leaderboard updated every 2 hours with weekly/monthly rankings and Member of the Week."
+    },
+    "/dmThreads/{threadId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Strict 2-participant private direct message threads."
+    },
+    "/featureRequests/{reqId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Community feature suggestions box with upvotes and moderation statuses."
+    },
+    "/giveaways/{giveawayId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Official community giveaways with 1-click entry and random draw."
+    },
+    "/predictions/{predictionId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Moderator/admin stream predictions using free earned Respect points."
+    },
+    "/streamSchedules/{scheduleId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Expected KICK and stream schedule entries."
+    },
+    "/communityClips/{clipId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Shared KICK and Respect community clips."
+    },
+    "/communityThreads/{threadId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Respect community discussion threads and stream analyses."
+    },
+    "/communityMemes/{memeId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Member-submitted memes pending moderator approval."
+    },
+    "/dailyRiddles/{riddleId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Daily community riddles and trivia challenges with XP and Respect rewards."
+    },
+    "/pointGifts/{giftId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Atomic Respect point transfers gifted from one verified member to another."
+    },
+    "/referrals/{referredUid}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Friend referral records attributing signups and awarding bonuses."
     }
   }
 }

@@ -593,3 +593,38 @@ html[dir="rtl"] .rf-ticker-track {
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--rs-lilac) 65%, transparent);
 }
+
+/* أدوات مساعدة لمجتمع ريسبكت متناغمة مع هوية RESPECT LIVE */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.font-mono-num {
+  font-family: var(--rf-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.respect-logo-glow {
+  box-shadow: 0 0 22px rgba(151, 48, 255, 0.32);
+}
+@keyframes respectLivePulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(46, 230, 166, 0.4), 0 0 14px rgba(140, 0, 255, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(46, 230, 166, 0.12), 0 0 18px rgba(140, 0, 255, 0.55);
+  }
+}
+.respect-live-ring {
+  animation: respectLivePulse 2.4s ease-in-out infinite;
+}
+@keyframes respectWaveBar {
+  0%, 100% { height: 6px; opacity: 0.7; }
+  50% { height: 15px; opacity: 1; }
+}
+.respect-wave-1 { animation: respectWaveBar 0.9s ease-in-out infinite; }
+.respect-wave-2 { animation: respectWaveBar 0.9s ease-in-out 0.25s infinite; }
+.respect-wave-3 { animation: respectWaveBar 0.9s ease-in-out 0.5s infinite; }
+

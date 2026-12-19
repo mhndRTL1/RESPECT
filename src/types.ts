@@ -6,6 +6,7 @@ export type AvatarPreset = 'royal' | 'crown' | 'phoenix' | 'aurora' | 'shield' |
 export type AppView =
   | 'home'
   | 'player'
+  | 'community'
   | 'favorites'
   | 'stats'
   | 'notifications'

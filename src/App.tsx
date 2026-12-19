@@ -66,6 +66,7 @@ import {
   BellIcon,
   BrandLogoMark,
   CloseIcon,
+  CommunityIcon,
   FullscreenIcon,
   HeartIcon,
   HomeIcon,
@@ -134,6 +135,11 @@ const ChannelRequestModal = lazy(() =>
 );
 const ShowcaseGalleryModal = lazy(() =>
   import('./components/ShowcaseGalleryModal').then((m) => ({ default: m.ShowcaseGalleryModal }))
+);
+const RespectCommunityHub = lazy(() =>
+  import('./components/community/RespectCommunityHub').then((m) => ({
+    default: m.RespectCommunityHub,
+  }))
 );
 
 const DEFAULT_SETTINGS: UserSettings = {
@@ -2315,6 +2321,7 @@ function RespectFansApp() {
   const railNavItems: { id: AppView; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'home', label: t.navHome, icon: <HomeIcon className="w-4 h-4" /> },
     { id: 'player', label: t.navPlayer, icon: <PlayIcon className="w-4 h-4" /> },
+    { id: 'community', label: t.navCommunity, icon: <CommunityIcon className="w-4 h-4" /> },
     ...(siteConfig.enableFavorites !== false
       ? [{ id: 'favorites' as AppView, label: t.navFavorites, icon: <HeartIcon className="w-4 h-4" /> }]
       : []),
@@ -3110,6 +3117,17 @@ function RespectFansApp() {
                 />
               )}
 
+              {view === 'community' && (
+                <RespectCommunityHub
+                  streams={streams}
+                  lang={lang}
+                  isAdmin={isAdmin}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onWatchStream={handleWatchBySlug}
+                  onOpenAdmin={isAdmin ? () => openView('admin') : undefined}
+                />
+              )}
+
               {view === 'about' && (
                 <AboutView
                   lang={lang}
@@ -3394,6 +3412,17 @@ function RespectFansApp() {
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => openView('community')}
+                  className={`col-span-2 min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between gap-2 ${
+                    view === 'community' ? 'rf-btn-primary' : 'rf-surface-soft'
+                  }`}
+                >
+                  <span className="truncate">{t.navCommunity}</span>
+                  <CommunityIcon className="w-4 h-4 shrink-0 text-[#8C00FF] dark:text-[#C9A8FF]" />
+                </button>
+
                 {siteConfig.enableStats !== false && (
                   <button
                     type="button"

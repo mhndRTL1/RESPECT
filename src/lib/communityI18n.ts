@@ -1,0 +1,73 @@
+export type AppLanguage = 'ar' | 'en';
+export type AppTheme = 'purple-dark' | 'oled' | 'high-contrast' | 'respect-gold' | 'cyber-blue';
+
+const DICTIONARY = {
+  ar: {
+    brandName: 'RESPECT LIVE',
+    navHome: 'الرئيسية',
+    navGroup: 'القروب',
+    navEvents: 'الفعاليات',
+    navThreads: 'الثريدات والتحليلات',
+    navNotifications: 'الإشعارات',
+    navAccount: 'حسابي',
+    navAdmin: 'الإدارة',
+    navMore: 'المزيد',
+    signIn: 'تسجيل الدخول',
+    searchPlaceholder: 'ابحث في المنشورات أو الستريمرز...',
+    subscribedOnly: 'المشترك بها فقط',
+    allChannels: 'جميع القنوات',
+    liveNow: 'مباشر الآن',
+    offline: 'أوفلاين',
+    joinGroup: 'القروب الرئيسي',
+    dmTitle: 'الرسائل الخاصة',
+    dataSaverOn: 'توفير البيانات',
+    themeDark: 'ريسبكت البنفسجي',
+    themeOled: 'أسود OLED',
+    themeContrast: 'تباين عالي',
+    themeGold: 'ريسبكت الذهبي',
+    themeCyberBlue: 'سيبر أزرق',
+    pullToRefresh: 'اسحب للتحديث',
+    releaseToRefresh: 'أفلت للتحديث',
+    refreshing: 'جاري التحديث...',
+    copyLink: 'نسخ الرابط',
+    linkCopied: 'تم نسخ الرابط',
+    noData: 'لا توجد بيانات بعد.',
+  },
+  en: {
+    brandName: 'RESPECT LIVE',
+    navHome: 'Home',
+    navGroup: 'Group',
+    navEvents: 'Events',
+    navThreads: 'Threads & Analytics',
+    navNotifications: 'Alerts',
+    navAccount: 'Account',
+    navAdmin: 'Admin',
+    navMore: 'More',
+    signIn: 'Sign In',
+    searchPlaceholder: 'Search posts or streamers...',
+    subscribedOnly: 'Subscribed Only',
+    allChannels: 'All Channels',
+    liveNow: 'LIVE NOW',
+    offline: 'OFFLINE',
+    joinGroup: 'Main Group',
+    dmTitle: 'Direct Messages',
+    dataSaverOn: 'Data Saver',
+    themeDark: 'RESPECT Purple',
+    themeOled: 'Pure OLED',
+    themeContrast: 'High Contrast',
+    themeGold: 'RESPECT Gold',
+    themeCyberBlue: 'Cyber Blue',
+    pullToRefresh: 'Pull to refresh',
+    releaseToRefresh: 'Release to refresh',
+    refreshing: 'Refreshing...',
+    copyLink: 'Copy Link',
+    linkCopied: 'Link copied',
+    noData: 'No data available yet.',
+  },
+} as const;
+
+export type I18nKey = keyof typeof DICTIONARY.ar;
+
+export function t(lang: AppLanguage, key: I18nKey): string {
+  return DICTIONARY[lang]?.[key] ?? DICTIONARY.ar[key];
+}

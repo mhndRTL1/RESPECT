@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { handleHlsProxyRequest } from './api/_lib/hlsProxyCore.ts';
+import { registerCommunityRoutes } from './api/_lib/communityRoutes.ts';
 import {
   PROXY_URL,
   RESPECT_ROSTER,
@@ -107,6 +108,8 @@ async function startServer() {
   const aiRateLimiter = createRateLimiter(15, 60_000);
   const pushRateLimiter = createRateLimiter(30, 60_000);
   const hlsRateLimiter = createRateLimiter(2400, 60_000);
+
+  registerCommunityRoutes(app, getGeminiClient);
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
