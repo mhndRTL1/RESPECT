@@ -234,8 +234,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       conn.saveData ||
         conn.effectiveType === '2g' ||
         conn.effectiveType === 'slow-2g' ||
-        conn.effectiveType === '3g' ||
-        (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 2.2)
+        (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.3)
     );
   });
 
@@ -366,8 +365,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         conn.saveData ||
           conn.effectiveType === '2g' ||
           conn.effectiveType === 'slow-2g' ||
-          conn.effectiveType === '3g' ||
-          (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 2.2)
+          (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.3)
       );
     const onConnChange = () => {
       const weak = evaluateWeak();
@@ -1199,18 +1197,18 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
     const configuredMaxBuffer = maxBufferCfgRef.current;
     const rawMaxBufferSec = isSurvivor
-      ? Math.max(48, configuredMaxBuffer)
+      ? Math.max(60, configuredMaxBuffer)
       : weakNetMode
-        ? Math.max(42, configuredMaxBuffer)
+        ? Math.max(52, configuredMaxBuffer)
         : lowLatency
-          ? Math.min(24, configuredMaxBuffer)
-          : Math.max(30, configuredMaxBuffer);
+          ? Math.min(28, configuredMaxBuffer)
+          : Math.max(40, configuredMaxBuffer);
     const maxBufferSec = isSurvivor
-      ? Math.max(Math.min(rawMaxBufferSec, deviceProfile.maxBufferLengthCapSec), 32)
+      ? Math.max(Math.min(rawMaxBufferSec, deviceProfile.maxBufferLengthCapSec), 36)
       : Math.min(rawMaxBufferSec, deviceProfile.maxBufferLengthCapSec);
 
-    const liveSyncSec = lowLatency ? 4 : isSurvivor ? 14 : weakNetMode ? 12 : 8;
-    const liveMaxLatencySec = lowLatency ? 12 : isSurvivor ? 28 : weakNetMode ? 26 : 22;
+    const liveSyncSec = lowLatency ? 5 : isSurvivor ? 22 : weakNetMode ? 18 : 12;
+    const liveMaxLatencySec = lowLatency ? 14 : isSurvivor ? 48 : weakNetMode ? 40 : 30;
     targetSyncSecRef.current = liveSyncSec;
 
     if (Hls.isSupported()) {
@@ -1247,53 +1245,53 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         enableWorker: deviceProfile.preferWorker,
         lowLatencyMode: lowLatency,
         startLevel: -1,
-        abrEwmaDefaultEstimate: isSurvivor ? 350_000 : weakNetMode ? 500_000 : 1_500_000,
-        abrEwmaFastLive: 2.2,
-        abrEwmaSlowLive: 8.5,
+        abrEwmaDefaultEstimate: isSurvivor ? 280_000 : weakNetMode ? 480_000 : 1_500_000,
+        abrEwmaFastLive: 2.0,
+        abrEwmaSlowLive: 7.0,
         abrEwmaFastVoD: 3.0,
-        abrEwmaSlowVoD: 9.0,
-        abrBandWidthFactor: isSurvivor ? 0.55 : weakNetMode ? 0.64 : 0.78,
-        abrBandWidthUpFactor: isSurvivor ? 0.35 : weakNetMode ? 0.45 : 0.62,
+        abrEwmaSlowVoD: 8.0,
+        abrBandWidthFactor: isSurvivor ? 0.50 : weakNetMode ? 0.62 : 0.78,
+        abrBandWidthUpFactor: isSurvivor ? 0.32 : weakNetMode ? 0.48 : 0.72,
         maxBufferLength: maxBufferSec,
-        maxMaxBufferLength: Math.max(maxBufferSec * 2, isSurvivor ? 96 : 80),
+        maxMaxBufferLength: Math.max(maxBufferSec * 2, isSurvivor ? 120 : 96),
         maxBufferSize: deviceProfile.maxBufferSizeBytes,
         backBufferLength: isReplayModeRef.current
           ? Math.min(90, deviceProfile.backBufferCapSec * 2)
           : deviceProfile.backBufferCapSec,
         liveBackBufferLength: isReplayModeRef.current
           ? undefined
-          : Math.min(20, deviceProfile.backBufferCapSec),
+          : Math.min(24, deviceProfile.backBufferCapSec),
         liveDurationInfinity: true,
         liveSyncDuration: liveSyncSec,
         liveMaxLatencyDuration: liveMaxLatencySec,
-        liveSyncOnStallIncrease: 1,
-        maxBufferHole: isSurvivor ? 1.1 : 0.8,
-        nudgeOffset: 0.15,
-        nudgeMaxRetry: 12,
-        maxFragLookUpTolerance: 0.3,
+        liveSyncOnStallIncrease: 2,
+        maxBufferHole: isSurvivor ? 1.5 : 1.0,
+        nudgeOffset: 0.2,
+        nudgeMaxRetry: 15,
+        maxFragLookUpTolerance: 0.35,
         highBufferWatchdogPeriod: 3,
         manifestLoadPolicy: {
           default: {
-            maxTimeToFirstByteMs: isSurvivor ? 14000 : 10000,
-            maxLoadTimeMs: isSurvivor ? 26000 : 20000,
-            timeoutRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
-            errorRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
+            maxTimeToFirstByteMs: isSurvivor ? 20000 : 16000,
+            maxLoadTimeMs: isSurvivor ? 36000 : 30000,
+            timeoutRetry: { maxNumRetry: 7, retryDelayMs: 450, maxRetryDelayMs: 4500, backoff: 'exponential' },
+            errorRetry: { maxNumRetry: 7, retryDelayMs: 450, maxRetryDelayMs: 4500, backoff: 'exponential' },
           },
         },
         playlistLoadPolicy: {
           default: {
-            maxTimeToFirstByteMs: isSurvivor ? 14000 : 10000,
-            maxLoadTimeMs: isSurvivor ? 24000 : 18000,
-            timeoutRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
-            errorRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
+            maxTimeToFirstByteMs: isSurvivor ? 20000 : 16000,
+            maxLoadTimeMs: isSurvivor ? 34000 : 28000,
+            timeoutRetry: { maxNumRetry: 7, retryDelayMs: 450, maxRetryDelayMs: 4500, backoff: 'exponential' },
+            errorRetry: { maxNumRetry: 7, retryDelayMs: 450, maxRetryDelayMs: 4500, backoff: 'exponential' },
           },
         },
         fragLoadPolicy: {
           default: {
-            maxTimeToFirstByteMs: isSurvivor ? 16000 : 12000,
-            maxLoadTimeMs: isSurvivor ? 34000 : 28000,
-            timeoutRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 3500, backoff: 'exponential' },
-            errorRetry: { maxNumRetry: 5, retryDelayMs: 350, maxRetryDelayMs: 4000, backoff: 'exponential' },
+            maxTimeToFirstByteMs: isSurvivor ? 26000 : 22000,
+            maxLoadTimeMs: isSurvivor ? 55000 : 45000,
+            timeoutRetry: { maxNumRetry: 8, retryDelayMs: 500, maxRetryDelayMs: 5000, backoff: 'exponential' },
+            errorRetry: { maxNumRetry: 8, retryDelayMs: 500, maxRetryDelayMs: 5000, backoff: 'exponential' },
           },
         },
         xhrSetup: (xhr) => {
@@ -1357,6 +1355,25 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           const lowestOpt = mapped.find((m) => m.index === lowestIdx);
           if (lowestOpt) setActiveQuality(lowestOpt.label);
           setAdaptationState('step-down');
+        } else if (!isReplayModeRef.current && ascLevels.length > 1) {
+          // Start at a balanced crisp tier (~360p-480p) instead of 160p so normal links look sharp
+          // immediately and ABR can climb quickly to 720p/1080p (or drop cleanly if weak).
+          let startIdx = ascLevels[Math.min(1, ascLevels.length - 1)].index;
+          const midCandidate = ascLevels.find((l) => l.height >= 360 && l.height <= 480);
+          if (midCandidate) {
+            startIdx = midCandidate.index;
+          }
+          hls.currentLevel = -1;
+          hls.autoLevelCapping = deviceProfile.deviceMaxHeightCap
+            ? ascLevels.reduce(
+                (acc, lvl) => (lvl.height <= deviceProfile.deviceMaxHeightCap! ? lvl.index : acc),
+                ascLevels[0].index
+              )
+            : -1;
+          hls.startLevel = startIdx;
+          hls.nextLevel = startIdx;
+          const startOpt = mapped.find((m) => m.index === startIdx);
+          if (startOpt) setActiveQuality(startOpt.label);
         } else if (deviceProfile.deviceMaxHeightCap && ascLevels.length > 0) {
           let capIdx = ascLevels[0].index;
           for (const lvl of ascLevels) {
@@ -1785,12 +1802,12 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
     hls.config.lowLatencyMode = lowLatency;
     hls.config.maxBufferLength = targetMaxBuffer;
-    hls.config.maxMaxBufferLength = Math.max(targetMaxBuffer * 2, isSurvivor ? 96 : 80);
-    hls.config.abrBandWidthFactor = isSurvivor ? 0.55 : weakNetMode ? 0.64 : 0.78;
-    hls.config.abrBandWidthUpFactor = isSurvivor ? 0.35 : weakNetMode ? 0.45 : 0.62;
-    const syncSec = lowLatency ? 4 : isSurvivor ? 14 : weakNetMode ? 12 : 8;
+    hls.config.maxMaxBufferLength = Math.max(targetMaxBuffer * 2, isSurvivor ? 120 : 96);
+    hls.config.abrBandWidthFactor = isSurvivor ? 0.50 : weakNetMode ? 0.62 : 0.78;
+    hls.config.abrBandWidthUpFactor = isSurvivor ? 0.32 : weakNetMode ? 0.48 : 0.72;
+    const syncSec = lowLatency ? 5 : isSurvivor ? 22 : weakNetMode ? 18 : 12;
     hls.config.liveSyncDuration = syncSec;
-    hls.config.liveMaxLatencyDuration = lowLatency ? 12 : isSurvivor ? 28 : weakNetMode ? 26 : 22;
+    hls.config.liveMaxLatencyDuration = lowLatency ? 14 : isSurvivor ? 48 : weakNetMode ? 40 : 30;
     targetSyncSecRef.current = syncSec;
 
     if (!isLocked && selectedQuality === 'Auto' && hls.levels.length > 1) {
@@ -1959,9 +1976,9 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             jumpedGap = true;
           }
 
-          if (!jumpedGap && stuckMs > 8500) {
+          if (!jumpedGap && stuckMs > 14000) {
             const loadingActiveFrag =
-              isFragLoadingRef.current && now - fragLoadingStartedAtRef.current < 15000;
+              isFragLoadingRef.current && now - fragLoadingStartedAtRef.current < 32000;
 
             if (
               hls &&
@@ -1994,9 +2011,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             if (
               !loadingActiveFrag &&
               hls &&
-              currentBuffer < 0.2 &&
+              video.networkState !== 2 &&
+              currentBuffer < 0.15 &&
               video.readyState < 3 &&
-              now - lastStartLoadAtRef.current > 6000
+              now - lastStartLoadAtRef.current > 10000
             ) {
               try {
                 lastStartLoadAtRef.current = now;
@@ -2060,8 +2078,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           !isConnectionWeakRef.current &&
           networkProfileRef.current === 'auto' &&
           !deviceProfileRef.current.deviceMaxHeightCap &&
-          currentBuffer >= 9 &&
-          now - lastStepDownAtRef.current > 12_000
+          currentBuffer >= 5 &&
+          now - lastStepDownAtRef.current > 7_000
         ) {
           hls.autoLevelCapping = -1;
           if (adaptationStateRef.current !== 'stable') setAdaptationState('stable');
@@ -2907,22 +2925,18 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           </div>
         )}
 
-        {/* شريط التوصيل العائم غير الحاجز للرؤية */}
+        {/* مؤشر استعادة الاتصال فقط عند الانقطاع الفعلي — بدون إزعاج بصري أثناء التشغيل الطبيعي */}
         {hasRenderedFrame &&
           !isBrowserOffline &&
-          (loadingStream || reconnectingAttempt > 0) &&
+          reconnectingAttempt > 0 &&
           effectivePlaybackUrl &&
           !streamError && (
             <div className="absolute top-14 start-4 z-20 px-3 py-1.5 rounded-xl bg-black/75 rf-glass border border-white/15 text-white text-[11px] font-bold flex items-center gap-2 pointer-events-none">
               <span className="w-3 h-3 rounded-full border-2 border-[#8C00FF] border-t-transparent animate-spin" />
               <span>
-                {reconnectingAttempt > 0
-                  ? isAr
-                    ? `استعادة (${reconnectingAttempt}/${maxReconnects})...`
-                    : `Reconnecting (${reconnectingAttempt}/${maxReconnects})...`
-                  : isAr
-                    ? 'تحسين البث...'
-                    : 'Buffering...'}
+                {isAr
+                  ? `استعادة (${reconnectingAttempt}/${maxReconnects})...`
+                  : `Reconnecting (${reconnectingAttempt}/${maxReconnects})...`}
               </span>
             </div>
           )}

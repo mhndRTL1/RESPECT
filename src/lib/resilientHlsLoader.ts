@@ -400,10 +400,19 @@ export function createResilientHlsLoaderClass(
             launchAttempt(alternateUrl, alternateRoute, 'hedge');
           }, hedgeDelayMs);
         } else if (role === 'primary' && alternateUrl && alternateRoute && isMediaFragment) {
+          // Never double-download heavy video segments on weak/slow/jittery links!
+          // Only hedge segments if measured throughput is fast AND buffer is getting tight.
           const buf = deps.getBufferAheadSec();
-          if (buf < 4.5) {
+          const bwMbps = deps.bandwidthEstimator.getSafeBandwidthMbps();
+          const linkClass = deps.bandwidthEstimator.classifyLink(true);
+          const canSafelyHedgeSegment =
+            bwMbps !== null &&
+            bwMbps >= 3.5 &&
+            (linkClass === 'good' || linkClass === 'excellent') &&
+            buf < 2.8;
+          if (canSafelyHedgeSegment) {
             const hedgeDelayMs = Math.max(
-              2000,
+              4200,
               deps.circuitBreaker.getHedgeDelayMs(primaryRoute, buf)
             );
             this.hedgeTimer = window.setTimeout(() => {

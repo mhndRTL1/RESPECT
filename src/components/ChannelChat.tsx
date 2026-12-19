@@ -407,15 +407,15 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
             {(
               [
                 ['all', isAr ? 'الكل' : 'All'],
-                ...(allowKickWs ? ([['kick-ws', isAr ? `شات Kick (${kickMessages.length})` : `Kick (${kickMessages.length})`]] as const) : []),
-                ['community', isAr ? `المجتمع (${messages.length})` : `Community (${messages.length})`],
+                ...(allowKickWs ? ([['kick-ws', `Kick (${kickMessages.length})`]] as const) : []),
+                ['community', isAr ? `المجتمع (${messages.length})` : `Hub (${messages.length})`],
               ] as const
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setSourceFilter(key)}
-                className={`flex-1 min-h-[34px] py-1 px-2 rounded-lg transition-colors truncate ${
+                className={`flex-1 min-h-[34px] py-1 px-1.5 rounded-lg transition-colors whitespace-nowrap text-center ${
                   sourceFilter === key ? 'rf-btn-primary' : 'opacity-75 hover:opacity-100'
                 }`}
               >

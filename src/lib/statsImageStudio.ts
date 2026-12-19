@@ -179,9 +179,74 @@ function buildStreamImageCandidates(
   return out;
 }
 
+async function decodeImageSrc(src: string, timeoutMs: number, useCrossOrigin: boolean): Promise<HTMLImageElement | null> {
+  return new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    if (useCrossOrigin) {
+      img.crossOrigin = 'anonymous';
+    }
+    const timer = window.setTimeout(() => resolve(null), timeoutMs);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve(img.naturalWidth > 0 ? img : null);
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = src;
+  });
+}
+
+async function fetchBlobImage(targetSrc: string, timeoutMs: number): Promise<HTMLImageElement | null> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  let objectUrl: string | null = null;
+  try {
+    const resp = await fetch(targetSrc, {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    if (!resp.ok) return null;
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!ct.startsWith('image/')) return null;
+    const blob = await resp.blob();
+    if (!blob || blob.size < 200) return null;
+    objectUrl = URL.createObjectURL(blob);
+    const img = await decodeImageSrc(objectUrl, timeoutMs, false);
+    if (!img) {
+      URL.revokeObjectURL(objectUrl);
+      objectUrl = null;
+      return null;
+    }
+    // Keep objectUrl bound briefly for immediate canvas draw; browser garbage-collects on modal unmount
+    window.setTimeout(() => {
+      if (objectUrl) {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {
+          // ignore
+        }
+      }
+    }, 30_000);
+    return img;
+  } catch {
+    if (objectUrl) {
+      try {
+        URL.revokeObjectURL(objectUrl);
+      } catch {
+        // ignore
+      }
+    }
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function loadProxiedImage(
   rawUrl?: string | null,
-  timeoutMs = 9000
+  timeoutMs = 10_000
 ): Promise<HTMLImageElement | null> {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim();
@@ -194,25 +259,20 @@ async function loadProxiedImage(
     return null;
   }
 
-  return new Promise<HTMLImageElement | null>((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    const timer = window.setTimeout(() => resolve(null), timeoutMs);
-    img.onload = () => {
-      window.clearTimeout(timer);
-      resolve(img.naturalWidth > 0 ? img : null);
-    };
-    img.onerror = () => {
-      window.clearTimeout(timer);
-      resolve(null);
-    };
-    img.src = targetSrc;
-  });
+  if (targetSrc.startsWith('data:image/')) {
+    return decodeImageSrc(targetSrc, timeoutMs, false);
+  }
+
+  const viaBlob = await fetchBlobImage(targetSrc, timeoutMs);
+  if (viaBlob) return viaBlob;
+
+  // One quick fallback attempt via direct Image element (handles rare SW/blob quirks)
+  return decodeImageSrc(targetSrc, Math.max(5000, timeoutMs - 2000), true);
 }
 
 async function loadBestProxiedImage(
   candidates: string[],
-  timeoutMs = 9000
+  timeoutMs = 10_000
 ): Promise<HTMLImageElement | null> {
   for (const url of candidates) {
     const img = await loadProxiedImage(url, timeoutMs);

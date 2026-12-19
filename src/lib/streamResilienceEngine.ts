@@ -553,21 +553,21 @@ export class PredictiveAbrController {
     }
 
     if (safeBps !== null && safeBps > 0) {
-      const budgetFactor = params.bufferSec >= 10 ? 0.85 : params.bufferSec >= 5 ? 0.7 : 0.52;
+      const budgetFactor = params.bufferSec >= 8 ? 0.9 : params.bufferSec >= 4 ? 0.78 : 0.58;
       const effectiveBps = safeBps * budgetFactor;
       let bestPos = 0;
       for (let i = 0; i <= maxAllowedIdx; i += 1) {
         const lvl = asc[i];
         const bitrate = lvl.bitrate > 0 ? lvl.bitrate : 600_000;
         const estDownloadSec = (bitrate * fragDur) / effectiveBps;
-        const totalEstSec = estDownloadSec + rttMarginSec * 0.45;
-        if (totalEstSec <= fragDur * 1.15 && estDownloadSec < Math.max(fragDur, params.bufferSec * 0.65)) {
+        const totalEstSec = estDownloadSec + rttMarginSec * 0.4;
+        if (totalEstSec <= fragDur * 1.2 && estDownloadSec < Math.max(fragDur, params.bufferSec * 0.72)) {
           bestPos = i;
         }
       }
 
       if (bestPos < curPos && now - this.lastStepDownAtMs > 5000) {
-        const step = curPos - bestPos >= 2 && params.bufferSec < 4 ? 2 : 1;
+        const step = curPos - bestPos >= 2 && params.bufferSec < 3.5 ? 2 : 1;
         this.lastStepDownAtMs = now;
         return {
           targetLevelIndex: asc[Math.max(0, curPos - step)].index,
@@ -578,11 +578,11 @@ export class PredictiveAbrController {
 
       if (
         bestPos > curPos &&
-        params.bufferSec >= 8.0 &&
-        params.drainVelocity <= 0.1 &&
-        params.healthyStreak >= 3 &&
-        now - this.lastStepUpAtMs > 10_000 &&
-        now - this.lastStepDownAtMs > 10_000
+        params.bufferSec >= 4.5 &&
+        params.drainVelocity <= 0.25 &&
+        params.healthyStreak >= 2 &&
+        now - this.lastStepUpAtMs > 5500 &&
+        now - this.lastStepDownAtMs > 7000
       ) {
         this.lastStepUpAtMs = now;
         return {

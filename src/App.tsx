@@ -2347,14 +2347,12 @@ function RespectFansApp() {
 
   const mobileTabs: { id: AppView; icon: React.FC<{ className?: string }>; label: string; isCenter?: boolean }[] = [
     { id: 'home', icon: HomeIcon, label: t.navHome },
+    { id: 'community', icon: CommunityIcon, label: isAr ? 'المجتمع' : 'Hub' },
+    { id: 'player', icon: PlayIcon, label: t.navPlayer, isCenter: true },
     siteConfig.enableStats
       ? { id: 'stats', icon: StatsIcon, label: t.navStats }
-      : { id: 'about', icon: InfoIcon, label: t.navAbout },
-    { id: 'player', icon: PlayIcon, label: t.navPlayer, isCenter: true },
-    siteConfig.enableFavorites !== false
-      ? { id: 'favorites', icon: HeartIcon, label: t.navFavorites }
-      : { id: 'settings', icon: SettingsIcon, label: t.navSettings },
-    { id: 'profile', icon: UserIcon, label: t.navProfile },
+      : { id: 'favorites', icon: HeartIcon, label: t.navFavorites },
+    { id: 'profile', icon: UserIcon, label: isAr ? 'حسابي' : 'Account' },
   ];
 
   const cycleTheme = () => {
@@ -2640,20 +2638,48 @@ function RespectFansApp() {
                 )}
               </button>
 
-              <div className="hidden lg:flex items-center gap-2 text-xs font-bold text-[#2E1654] dark:text-[#DDD0FF]">
-                <span className="rs-eq-bars shrink-0" aria-hidden="true">
-                  <span className="rs-eq-bar" />
-                  <span className="rs-eq-bar" />
-                  <span className="rs-eq-bar" />
-                </span>
-                <span className="font-tabular">
-                  {liveStreams.length} {t.liveBadge}
-                </span>
-                {siteConfig.showViewerCounts !== false && (
-                  <span className="text-[#4B2E7A] dark:text-[#D5C9EB] font-tabular">
-                    · {totalLiveViewers.toLocaleString()} {t.viewers}
+              <div className="hidden lg:flex items-center gap-3">
+                <div className="inline-flex items-center p-1 rounded-xl rf-surface-soft border border-black/[0.06] dark:border-white/[0.08] gap-1">
+                  <button
+                    type="button"
+                    onClick={() => openView('home')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                      view !== 'community'
+                        ? 'rf-btn-primary shadow-sm'
+                        : 'text-[#3D226B] dark:text-[#D5C9EB] hover:bg-purple-500/10'
+                    }`}
+                  >
+                    {isAr ? 'البثوث' : 'Streams'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openView('community')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      view === 'community'
+                        ? 'rf-btn-primary shadow-sm'
+                        : 'text-[#3D226B] dark:text-[#D5C9EB] hover:bg-purple-500/10'
+                    }`}
+                  >
+                    <CommunityIcon className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'مجتمع ريسبكت' : 'Community'}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 text-xs font-bold text-[#2E1654] dark:text-[#DDD0FF]">
+                  <span className="rs-eq-bars shrink-0" aria-hidden="true">
+                    <span className="rs-eq-bar" />
+                    <span className="rs-eq-bar" />
+                    <span className="rs-eq-bar" />
                   </span>
-                )}
+                  <span className="font-tabular">
+                    {liveStreams.length} {t.liveBadge}
+                  </span>
+                  {siteConfig.showViewerCounts !== false && (
+                    <span className="hidden xl:inline text-[#4B2E7A] dark:text-[#D5C9EB] font-tabular">
+                      · {totalLiveViewers.toLocaleString()} {t.viewers}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -2753,30 +2779,6 @@ function RespectFansApp() {
               >
                 {isAr ? 'EN' : 'AR'}
               </button>
-
-              {siteConfig.enableTranslation !== false && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleUpdateSettings({ translationEnabled: !effectiveTranslationEnabled })
-                  }
-                  title={effectiveTranslationEnabled ? t.translationOn : t.translationOff}
-                  aria-label={t.translationSetting}
-                  className={`min-h-[38px] px-2.5 rounded-xl text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
-                    effectiveTranslationEnabled
-                      ? 'rf-btn-primary'
-                      : 'text-purple-900/80 dark:text-purple-100/80 hover:bg-purple-500/15'
-                  }`}
-                >
-                  {effectiveTranslationEnabled
-                    ? isAr
-                      ? 'ترجمة ON'
-                      : 'TR ON'
-                    : isAr
-                      ? 'ترجمة OFF'
-                      : 'TR OFF'}
-                </button>
-              )}
 
               {siteConfig.enableNotifications !== false && (
                 <button

@@ -299,7 +299,7 @@ async function startServer() {
     isLiveThumb: boolean;
   }
   const IMAGE_PROXY_CACHE_MAX_ENTRIES = 60;
-  const IMAGE_PROXY_CACHE_MAX_BYTES = 1.5 * 1024 * 1024;
+  const IMAGE_PROXY_CACHE_MAX_BYTES = 4.5 * 1024 * 1024;
   const imageProxyCache = new Map<string, CachedProxyImage>();
   const imageProxyInflight = new Map<string, Promise<CachedProxyImage | { status: number; error?: string }>>();
 
@@ -356,6 +356,8 @@ async function startServer() {
     if (freshHit) {
       res.setHeader('Content-Type', freshHit.contentType);
       res.setHeader('Cache-Control', freshHit.isLiveThumb ? 'public, max-age=60' : 'public, max-age=3600');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('X-Image-Proxy-Cache', 'HIT');
       res.send(freshHit.buffer);
@@ -406,7 +408,7 @@ async function startServer() {
     if (!task) {
       task = (async () => {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 9000);
+        const timer = setTimeout(() => controller.abort(), 11_000);
         try {
           let upstream = await fetchWithHopValidation(parsed, {}, controller.signal);
           if (upstream && upstream.status === 403) {
@@ -419,10 +421,11 @@ async function startServer() {
           if (upstream && upstream.status === 429) {
             const stale = getCachedImage(cacheKey, true);
             if (stale) return stale;
-            await new Promise((r) => setTimeout(r, 650));
-            upstream = await fetchWithHopValidation(parsed, {}, controller.signal);
+            return { status: 429 };
           }
           if (!upstream) {
+            const stale = getCachedImage(cacheKey, true);
+            if (stale) return stale;
             return { status: 403, error: 'Redirect target not allowed' };
           }
           if (!upstream.ok) {
@@ -446,8 +449,8 @@ async function startServer() {
           const entry: CachedProxyImage = {
             contentType: ct.split(';')[0],
             buffer: buf,
-            expiresAt: now + (isLiveThumb ? 60_000 : 10 * 60_000),
-            staleUntil: now + (isLiveThumb ? 5 * 60_000 : 30 * 60_000),
+            expiresAt: now + (isLiveThumb ? 120_000 : 10 * 60_000),
+            staleUntil: now + (isLiveThumb ? 15 * 60_000 : 30 * 60_000),
             isLiveThumb,
           };
           setCachedImage(cacheKey, entry);
@@ -468,6 +471,8 @@ async function startServer() {
     if ('buffer' in result) {
       res.setHeader('Content-Type', result.contentType);
       res.setHeader('Cache-Control', result.isLiveThumb ? 'public, max-age=60' : 'public, max-age=3600');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('X-Image-Proxy-Cache', 'MISS');
       res.send(result.buffer);

@@ -220,13 +220,13 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
   const isAr = lang === 'ar';
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('quality');
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(max-width: 639px)').matches : false
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
   );
   const settingsBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(max-width: 639px)');
+    const mq = window.matchMedia('(max-width: 767px)');
     const onChange = (e: MediaQueryListEvent) => setIsMobileViewport(e.matches);
     setIsMobileViewport(mq.matches);
     mq.addEventListener?.('change', onChange);
@@ -654,22 +654,22 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
               )}
             </button>
 
-            {/* لوحة الإعدادات الموحّدة — على الهواتف تُعرض كـ Bottom Sheet عبر Portal لمنع القص داخل إطار الفيديو */}
+            {/* لوحة الإعدادات الموحّدة — تُعرض عبر Portal خارج إطار الفيديو overflow-hidden لمنع أي قص على الجوال أو الكمبيوتر */}
             {settingsOpen && (() => {
-              const useBodyPortal = isMobileViewport && !isFullscreen && typeof document !== 'undefined';
+              const useBodyPortal = !isFullscreen && typeof document !== 'undefined';
               const panelContent = (
                 <div
                   dir={isAr ? 'rtl' : 'ltr'}
                   onClick={(e) => e.stopPropagation()}
                   className={
-                    useBodyPortal
-                      ? 'relative z-10 w-full max-h-[82dvh] overflow-y-auto rounded-t-3xl bg-[#12101B]/98 rf-glass border-t border-[#8C00FF]/45 shadow-[0_-18px_50px_rgba(0,0,0,0.85)] px-4 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))] space-y-3 text-xs text-white'
-                      : isMobileViewport && isFullscreen
-                        ? 'fixed bottom-16 inset-x-3 max-h-[72dvh] overflow-y-auto rounded-2xl bg-[#12101B]/96 rf-glass border border-[#8C00FF]/40 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.85)] p-3.5 pb-[calc(14px+env(safe-area-inset-bottom))] space-y-3 z-50 text-xs text-white'
-                        : 'absolute bottom-14 end-0 w-80 max-h-[72vh] overflow-y-auto rounded-2xl bg-[#12101B]/96 rf-glass border border-[#8C00FF]/40 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.85)] p-3.5 space-y-3 z-50 text-xs text-white'
+                    useBodyPortal && isMobileViewport
+                      ? 'relative z-10 w-full max-w-lg mx-auto max-h-[82dvh] overflow-y-auto rounded-t-3xl bg-[#12101B]/98 rf-glass border-t border-x border-[#8C00FF]/45 shadow-[0_-18px_50px_rgba(0,0,0,0.85)] px-4 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))] space-y-3 text-xs text-white'
+                      : useBodyPortal
+                        ? 'relative z-10 w-[340px] max-w-[calc(100vw-24px)] max-h-[min(78vh,540px)] overflow-y-auto rounded-2xl bg-[#12101B]/98 rf-glass border border-[#8C00FF]/45 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.88)] p-3.5 space-y-3 text-xs text-white'
+                        : 'fixed bottom-16 inset-x-3 max-w-md mx-auto max-h-[72dvh] overflow-y-auto rounded-2xl bg-[#12101B]/96 rf-glass border border-[#8C00FF]/45 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.88)] p-3.5 pb-[calc(14px+env(safe-area-inset-bottom))] space-y-3 z-50 text-xs text-white'
                   }
                 >
-                  {useBodyPortal && (
+                  {useBodyPortal && isMobileViewport && (
                     <div className="w-10 h-1.5 rounded-full bg-white/25 mx-auto mb-1" aria-hidden="true" />
                   )}
                   <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
@@ -705,63 +705,68 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
                   </button>
                 </div>
 
-                {/* تبويب الجودة */}
+                {/* تبويب الجودة — شبكة مضغوطة وواضحة بدون أي فراغات أو قص */}
                 {settingsTab === 'quality' && (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <button
                       type="button"
                       onClick={onBestQuality}
-                      className="w-full min-h-[42px] px-3 rounded-xl bg-amber-500/18 hover:bg-amber-500/30 border border-amber-400/30 text-amber-200 font-bold flex items-center justify-between"
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/35 text-amber-200 font-bold flex items-center justify-between transition-colors"
                     >
                       <span>★ {t.bestQuality}</span>
-                      <span className="font-tabular text-[11px] opacity-85">
+                      <span className="font-tabular text-[11px] opacity-90" dir="ltr">
                         {levelOptions[0]?.label || '1080p'}
                       </span>
                     </button>
 
-                    <div className="space-y-1 max-h-48 overflow-y-auto rf-scroll-clean">
-                      <button
-                        type="button"
-                        onClick={() => onSelectQuality('Auto')}
-                        className={`w-full min-h-[40px] px-3 rounded-xl flex items-center justify-between transition-colors ${
-                          selectedQuality === 'Auto'
-                            ? 'bg-[#7A00FF]/45 border border-[#C9A8FF]/45 text-white font-bold'
-                            : 'hover:bg-white/10 text-white/85'
-                        }`}
-                      >
-                        <span>
-                          {t.qualityAuto}{' '}
-                          <span className="font-tabular text-white/65">({activeQuality})</span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectQuality('Auto')}
+                      className={`w-full min-h-[40px] px-3 rounded-xl flex items-center justify-between border transition-colors ${
+                        selectedQuality === 'Auto'
+                          ? 'bg-[#7A00FF]/45 border-[#C9A8FF]/55 text-white font-bold'
+                          : 'bg-white/[0.06] border-white/10 hover:bg-white/12 text-white/90 font-semibold'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <span>{t.qualityAuto}</span>
+                        <span className="font-tabular text-[11px] text-white/75" dir="ltr">
+                          ({activeQuality})
                         </span>
-                        {selectedQuality === 'Auto' && <CheckIcon className="w-4 h-4 text-[#2EE6A6]" />}
-                      </button>
+                      </span>
+                      {selectedQuality === 'Auto' && <CheckIcon className="w-4 h-4 text-[#2EE6A6] shrink-0" />}
+                    </button>
 
-                      {levelOptions.map((lvl) => {
-                        const active = selectedQuality === lvl.label;
-                        return (
-                          <button
-                            key={lvl.index}
-                            type="button"
-                            onClick={() => onSelectQuality(lvl)}
-                            className={`w-full min-h-[40px] px-3 rounded-xl flex items-center justify-between font-tabular transition-colors ${
-                              active
-                                ? 'bg-[#7A00FF]/45 border border-[#C9A8FF]/45 text-white font-bold'
-                                : 'hover:bg-white/10 text-white/85'
-                            }`}
-                          >
-                            <span>{lvl.label}</span>
-                            {active && <CheckIcon className="w-4 h-4 text-[#2EE6A6]" />}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {levelOptions.length > 0 && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {levelOptions.map((lvl) => {
+                          const active = selectedQuality === lvl.label;
+                          return (
+                            <button
+                              key={lvl.index}
+                              type="button"
+                              dir="ltr"
+                              onClick={() => onSelectQuality(lvl)}
+                              className={`min-h-[38px] px-3 rounded-xl flex items-center justify-between font-tabular text-xs border transition-colors ${
+                                active
+                                  ? 'bg-[#7A00FF]/45 border-[#C9A8FF]/55 text-white font-bold'
+                                  : 'bg-white/[0.06] border-white/10 hover:bg-white/14 text-white/90 font-semibold'
+                              }`}
+                            >
+                              <span>{lvl.label}</span>
+                              {active && <CheckIcon className="w-3.5 h-3.5 text-[#2EE6A6] shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     <div className="pt-2 border-t border-white/10 flex items-center justify-between px-1">
                       <span className="font-semibold text-white/85">{t.lockQuality}</span>
                       <button
                         type="button"
                         onClick={onToggleLock}
-                        className={`min-h-[36px] px-3 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+                        className={`min-h-[34px] px-3 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
                           isLocked
                             ? 'bg-amber-400 text-[#0B0B0F]'
                             : 'bg-white/10 hover:bg-white/20 text-white'
@@ -1085,13 +1090,17 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
               if (useBodyPortal) {
                 return createPortal(
                   <div
-                    className="fixed inset-0 z-[80] flex flex-col justify-end"
+                    className={`fixed inset-0 z-[80] flex ${
+                      isMobileViewport
+                        ? 'flex-col justify-end'
+                        : 'items-end justify-end p-5 pb-16'
+                    }`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onSetSettingsOpen(false);
                     }}
                   >
-                    <div className="absolute inset-0 bg-black/65 rf-glass" aria-hidden="true" />
+                    <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" aria-hidden="true" />
                     {panelContent}
                   </div>,
                   document.body

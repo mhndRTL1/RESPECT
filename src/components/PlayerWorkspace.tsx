@@ -526,9 +526,9 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
         )}
       </AnimatePresence>
 
-      {/* ترويسة استوديو المشغّل: خفيفة وفائقة التنظيم على الهواتف، وكاملة على سطح المكتب */}
-      <div className="relative z-30 flex items-center justify-between gap-2.5 sm:gap-3">
-        <div className="min-w-0 flex items-center gap-2.5 sm:gap-3">
+      {/* ترويسة استوديو المشغّل: خفيفة وفائقة التنظيم على الهواتف، وكاملة بدون قص اسم القناة على سطح المكتب */}
+      <div className="relative z-30 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="min-w-[170px] flex-1 flex items-center gap-2.5 sm:gap-3">
           <div className="relative shrink-0">
             {activeChannel.avatarUrl ? (
               <img
@@ -552,7 +552,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
             )}
           </div>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
               <h1 className="font-display-rf text-lg sm:text-2xl font-extrabold leading-tight truncate text-[#170A2E] dark:text-white tracking-tight">
                 {activeChannel.displayName}
@@ -620,7 +620,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
         </div>
 
         {/* شريط أدوات سطح المكتب الكامل */}
-        <div className="hidden sm:flex flex-wrap items-center gap-2">
+        <div className="hidden sm:flex flex-wrap items-center justify-end gap-1.5 max-w-full">
           {onOpenProfile && (
             <motion.button
               whileTap={{ scale: 0.94 }}

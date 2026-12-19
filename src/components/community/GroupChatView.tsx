@@ -69,6 +69,7 @@ interface GroupChatViewProps {
   onOpenAuth: () => void;
   onSelectMember: (uid: string) => void;
   deepLinkQuestionId?: string | null;
+  embedded?: boolean;
 }
 
 type HubTab = 'chat' | 'polls' | 'qa' | 'topfans';
@@ -103,7 +104,9 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
   onOpenAuth,
   onSelectMember,
   deepLinkQuestionId,
+  embedded = false,
 }) => {
+  const [showStaffTools, setShowStaffTools] = useState(false);
   const { firebaseUser, isVerified, isAdmin, isModerator, isBanned, isMuted, hasPermission, dataSaver } =
     useAuth();
   const {
@@ -737,102 +740,111 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
   const isChatLocked = Boolean(settings.chatLockdown);
 
   return (
-    <section className="max-w-4xl mx-auto space-y-3 sm:space-y-4">
-      {/* Sub-Tabs Navigation Bar */}
-      <div className="grid grid-cols-4 gap-1.5 rounded-2xl bg-[#19181F] border border-white/10 p-1.5">
-        {hubTabs.map((tab) => {
-          const active = activeHubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveHubTab(tab.id)}
-              className={`min-h-[42px] px-2 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'bg-[#9730FF] text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              {tab.icon}
-              <span className="truncate">{tab.label}</span>
-              {tab.count !== undefined && tab.count > 0 && (
-                <span
-                  className={`hidden sm:inline font-mono-num text-[10px] ${
-                    active ? 'text-white/90' : 'text-zinc-500'
-                  }`}
-                >
-                  ({tab.count})
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* In-Community Staff Quick Control Strip */}
-      {isStaff && (
-        <div className="rounded-2xl bg-[#19181F] border border-[#9730FF]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#9730FF]">
-            <Shield className="w-4 h-4 shrink-0" />
-            <span>أدوات الإشراف السريع داخل المجتمع</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {canBroadcast && (
+    <section className={embedded ? 'w-full space-y-3' : 'max-w-4xl mx-auto space-y-3 sm:space-y-4'}>
+      {/* Sub-Tabs Navigation Bar (hidden when embedded inside RespectCommunityHub) */}
+      {!embedded && (
+        <div className="grid grid-cols-4 gap-1.5 rounded-2xl bg-[#19181F] border border-white/10 p-1.5">
+          {hubTabs.map((tab) => {
+            const active = activeHubTab === tab.id;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                onClick={() => setShowQuickBroadcast((v) => !v)}
-                className="min-h-[34px] px-3 rounded-xl bg-[#9730FF]/20 hover:bg-[#9730FF]/30 border border-[#9730FF]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={() => setActiveHubTab(tab.id)}
+                className={`min-h-[42px] px-2 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-[#9730FF] text-white shadow-sm'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                }`}
               >
-                <Megaphone className="w-3.5 h-3.5 text-[#9730FF]" />
-                <span>بث إشعار فوري</span>
+                {tab.icon}
+                <span className="truncate">{tab.label}</span>
+                {tab.count !== undefined && tab.count > 0 && (
+                  <span
+                    className={`hidden sm:inline font-mono-num text-[10px] ${
+                      active ? 'text-white/90' : 'text-zinc-500'
+                    }`}
+                  >
+                    ({tab.count})
+                  </span>
+                )}
               </button>
-            )}
+            );
+          })}
+        </div>
+      )}
 
-            {canManageSettings && (
-              <>
+      {/* Compact Collapsible Staff Quick Control Toggle */}
+      {isStaff && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={() => setShowStaffTools((v) => !v)}
+              className="h-8 px-3 rounded-xl bg-[#19181F] border border-[#9730FF]/35 hover:border-[#9730FF]/60 text-[11px] font-bold text-[#C9A8FF] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Shield className="w-3.5 h-3.5 shrink-0" />
+              <span>{showStaffTools ? 'إخفاء أدوات الإشراف' : 'أدوات الإشراف'}</span>
+            </button>
+          </div>
+          {showStaffTools && (
+            <div className="rounded-2xl bg-[#19181F] border border-[#9730FF]/35 px-3.5 py-2.5 flex flex-wrap items-center gap-1.5">
+              {canBroadcast && (
                 <button
                   type="button"
-                  disabled={togglingDiscussions}
-                  onClick={handleToggleDiscussions}
+                  onClick={() => setShowQuickBroadcast((v) => !v)}
+                  className="min-h-[34px] px-3 rounded-xl bg-[#9730FF]/20 hover:bg-[#9730FF]/30 border border-[#9730FF]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Megaphone className="w-3.5 h-3.5 text-[#9730FF]" />
+                  <span>بث إشعار فوري</span>
+                </button>
+              )}
+
+              {canManageSettings && (
+                <>
+                  <button
+                    type="button"
+                    disabled={togglingDiscussions}
+                    onClick={handleToggleDiscussions}
+                    className="min-h-[34px] px-3 rounded-xl bg-[#08080B] hover:bg-white/5 border border-white/15 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {settings.allowMemberDiscussions ? (
+                      <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    ) : (
+                      <Unlock className="w-3.5 h-3.5 text-emerald-400" />
+                    )}
+                    <span>{settings.allowMemberDiscussions ? 'إغلاق النقاشات' : 'فتح النقاشات'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={togglingDiscussions}
+                    onClick={handleToggleLockdown}
+                    className={`min-h-[34px] px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                      isChatLocked
+                        ? 'bg-red-500/20 border-red-500/40 text-red-200'
+                        : 'bg-[#08080B] hover:bg-white/5 border-white/15 text-zinc-200'
+                    }`}
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>{isChatLocked ? 'فتح القروب' : 'قفل القروب'}</span>
+                  </button>
+                </>
+              )}
+
+              {canCheckKick && kickChannels.length > 0 && (
+                <button
+                  type="button"
+                  disabled={checkingKick}
+                  onClick={handleQuickKickProbe}
                   className="min-h-[34px] px-3 rounded-xl bg-[#08080B] hover:bg-white/5 border border-white/15 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  {settings.allowMemberDiscussions ? (
-                    <Lock className="w-3.5 h-3.5 text-amber-400" />
-                  ) : (
-                    <Unlock className="w-3.5 h-3.5 text-emerald-400" />
-                  )}
-                  <span>{settings.allowMemberDiscussions ? 'إغلاق النقاشات' : 'فتح النقاشات'}</span>
+                  <Radio className={`w-3.5 h-3.5 text-emerald-400 ${checkingKick ? 'animate-spin' : ''}`} />
+                  <span>{checkingKick ? 'جاري الفحص...' : 'فحص KICK الآن'}</span>
                 </button>
-
-                <button
-                  type="button"
-                  disabled={togglingDiscussions}
-                  onClick={handleToggleLockdown}
-                  className={`min-h-[34px] px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                    isChatLocked
-                      ? 'bg-red-500/20 border-red-500/40 text-red-200'
-                      : 'bg-[#08080B] hover:bg-white/5 border-white/15 text-zinc-200'
-                  }`}
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{isChatLocked ? 'فتح القروب' : 'قفل القروب'}</span>
-                </button>
-              </>
-            )}
-
-            {canCheckKick && kickChannels.length > 0 && (
-              <button
-                type="button"
-                disabled={checkingKick}
-                onClick={handleQuickKickProbe}
-                className="min-h-[34px] px-3 rounded-xl bg-[#08080B] hover:bg-white/5 border border-white/15 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Radio className={`w-3.5 h-3.5 text-emerald-400 ${checkingKick ? 'animate-spin' : ''}`} />
-                <span>{checkingKick ? 'جاري الفحص...' : 'فحص KICK الآن'}</span>
-              </button>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

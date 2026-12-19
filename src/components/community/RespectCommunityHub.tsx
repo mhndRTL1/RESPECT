@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   BarChart3,
+  ChevronDown,
   Flame,
   HelpCircle,
   MessageCircle,
   MessagesSquare,
+  MoreHorizontal,
   Newspaper,
   Send,
   Sparkles,
@@ -60,30 +62,60 @@ const CommunityHubInner: React.FC<{
   const { liveToast, dismissToast } = useCommunity();
 
   const [activeTab, setActiveTab] = useState<CommunityTab>(initialTab);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [selectedMemberUid, setSelectedMemberUid] = useState<string | null>(null);
   const [dmOpen, setDmOpen] = useState(false);
   const [dmTargetUid, setDmTargetUid] = useState<string | null>(null);
   const [legalTab, setLegalTab] = useState<'rules' | 'privacy' | 'terms' | null>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
 
-  const tabs = useMemo<
-    { id: CommunityTab; label: string; icon: React.ReactNode }[]
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [moreOpen]);
+
+  const primaryTabs = useMemo<
+    { id: CommunityTab; label: string; shortLabel: string; icon: React.ReactNode }[]
   >(
     () => [
       {
         id: 'chat',
-        label: isAr ? 'القروب الرئيسي' : 'Group Chat',
+        label: isAr ? 'الدردشة' : 'Chat',
+        shortLabel: isAr ? 'الدردشة' : 'Chat',
         icon: <MessagesSquare className="w-4 h-4 shrink-0" />,
       },
       {
         id: 'feed',
-        label: isAr ? 'الأخبار والنقاشات' : 'Feed',
+        label: isAr ? 'المنشورات' : 'Feed',
+        shortLabel: isAr ? 'المنشورات' : 'Feed',
         icon: <Newspaper className="w-4 h-4 shrink-0" />,
       },
       {
         id: 'polls',
         label: isAr ? 'التصويتات' : 'Polls',
+        shortLabel: isAr ? 'تصويت' : 'Polls',
         icon: <BarChart3 className="w-4 h-4 shrink-0" />,
       },
+      {
+        id: 'events',
+        label: isAr ? 'الفعاليات' : 'Events',
+        shortLabel: isAr ? 'فعاليات' : 'Events',
+        icon: <Sparkles className="w-4 h-4 shrink-0" />,
+      },
+    ],
+    [isAr]
+  );
+
+  const moreTabs = useMemo<
+    { id: CommunityTab; label: string; icon: React.ReactNode }[]
+  >(
+    () => [
       {
         id: 'qa',
         label: isAr ? 'سؤال وجواب' : 'Q&A',
@@ -100,11 +132,6 @@ const CommunityHubInner: React.FC<{
         icon: <Flame className="w-4 h-4 shrink-0" />,
       },
       {
-        id: 'events',
-        label: isAr ? 'الفعاليات والتحديات' : 'Events',
-        icon: <Sparkles className="w-4 h-4 shrink-0" />,
-      },
-      {
         id: 'account',
         label: isAr ? 'حسابي والمكافآت' : 'Rewards',
         icon: <UserCircle2 className="w-4 h-4 shrink-0" />,
@@ -112,6 +139,8 @@ const CommunityHubInner: React.FC<{
     ],
     [isAr]
   );
+
+  const activeMoreItem = moreTabs.find((m) => m.id === activeTab);
 
   const handleOpenDm = (uid?: string) => {
     if (!firebaseUser) {
@@ -128,102 +157,155 @@ const CommunityHubInner: React.FC<{
   return (
     <section
       dir={isAr ? 'rtl' : 'ltr'}
-      className="space-y-4 sm:space-y-5 pb-10"
+      className="max-w-5xl mx-auto space-y-3 sm:space-y-4 pb-8"
     >
-      {/* Unified Community Header Strip */}
-      <div className="rf-surface rounded-2xl p-4 sm:p-5 border border-purple-200/50 dark:border-[#C9A8FF]/15 relative overflow-hidden">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -end-24 w-64 h-64 rounded-full bg-[#7A00FF]/15 blur-3xl"
-        />
-        <div className="relative flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <RespectLogo size="md" showText={false} />
-              <div className="min-w-0">
-                <h1 className="text-lg sm:text-xl font-black text-[#170A2E] dark:text-white tracking-tight truncate">
-                  {isAr ? 'مجتمع ريسبكت' : 'Respect Community'}
-                </h1>
-                <p className="text-xs text-[#5A4B78] dark:text-[#C9A8FF]/80 truncate">
-                  {isAr
-                    ? 'الدردشة، التصويتات، الفعاليات، المتصدرين ونظام النقاط والأوسمة في مكان واحد'
-                    : 'Chat, polls, events, leaderboards, and rewards under one roof'}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {firebaseUser && isVerified ? (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('account')}
-                  className="rf-surface-soft rounded-xl px-3 py-2 flex items-center gap-2 text-xs font-bold text-[#170A2E] dark:text-white hover:border-[#8C00FF]/50 transition-colors cursor-pointer"
-                  title={isAr ? 'نقاطي ومستواي' : 'My points & level'}
-                >
-                  <Award className="w-4 h-4 text-[#2EE6A6] shrink-0" />
-                  <span className="font-mono-num">
-                    {isAr ? `م ${level}` : `LV ${level}`}
-                  </span>
-                  <span className="text-[#5A4B78] dark:text-[#C9A8FF]/60">•</span>
-                  <span className="font-mono-num text-[#7A00FF] dark:text-[#C9A8FF]">
-                    {points.toLocaleString('en-US')}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onOpenAuth}
-                  className="rf-btn-primary rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer"
-                >
-                  {isAr ? 'تسجيل الدخول للمشاركة' : 'Sign in to join'}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => handleOpenDm()}
-                className="rf-surface-soft rounded-xl px-3 py-2 flex items-center gap-1.5 text-xs font-bold text-[#170A2E] dark:text-white hover:border-[#8C00FF]/50 transition-colors cursor-pointer"
-                title={isAr ? 'الرسائل الخاصة' : 'Direct Messages'}
-              >
-                <Send className="w-4 h-4 text-[#8C00FF] dark:text-[#C9A8FF] shrink-0" />
-                <span className="hidden sm:inline">
-                  {isAr ? 'الرسائل الخاصة' : 'Messages'}
-                </span>
-              </button>
+      {/* Clean Single-Row Community Header */}
+      <div className="rf-surface rounded-2xl p-3 sm:p-4 border border-purple-200/40 dark:border-[#C9A8FF]/15 space-y-3">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <RespectLogo size="sm" showText={false} />
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-black text-[#170A2E] dark:text-white tracking-tight truncate">
+                {isAr ? 'مجتمع ريسبكت' : 'Respect Community'}
+              </h1>
+              <p className="hidden sm:block text-xs text-[#5A4B78] dark:text-[#C9A8FF]/75 truncate">
+                {isAr
+                  ? 'الدردشة، التصويتات، الفعاليات، المتصدرين والمكافآت'
+                  : 'Chat, polls, events, leaderboard & rewards'}
+              </p>
             </div>
           </div>
 
-          {/* Sub-Tabs Navigation */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {firebaseUser && isVerified ? (
+              <button
+                type="button"
+                onClick={() => setActiveTab('account')}
+                className="rf-surface-soft rounded-xl h-9 px-2.5 flex items-center gap-1.5 text-xs font-bold text-[#170A2E] dark:text-white hover:border-[#8C00FF]/50 transition-colors cursor-pointer"
+                title={isAr ? 'نقاطي ومستواي' : 'My points & level'}
+              >
+                <Award className="w-4 h-4 text-[#2EE6A6] shrink-0" />
+                <span className="font-mono-num">
+                  {points.toLocaleString('en-US')}
+                </span>
+                <span className="hidden sm:inline text-[11px] text-[#5A4B78] dark:text-[#C9A8FF]/70 font-mono-num">
+                  · LV {level}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="rf-btn-primary rounded-xl h-9 px-3 text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                {isAr ? 'دخول' : 'Sign in'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleOpenDm()}
+              className="rf-surface-soft rounded-xl h-9 px-2.5 flex items-center gap-1.5 text-xs font-bold text-[#170A2E] dark:text-white hover:border-[#8C00FF]/50 transition-colors cursor-pointer"
+              aria-label={isAr ? 'الرسائل الخاصة' : 'Direct Messages'}
+              title={isAr ? 'الرسائل الخاصة' : 'Direct Messages'}
+            >
+              <Send className="w-4 h-4 text-[#8C00FF] dark:text-[#C9A8FF] shrink-0" />
+              <span className="hidden sm:inline">
+                {isAr ? 'الرسائل' : 'DMs'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Calm Single-Row 5-Slot Navigation (Fits Desktop & Mobile with zero wrapping/clutter) */}
+        <div className="flex items-center gap-1.5">
           <nav
-            aria-label={isAr ? 'أقسام مجتمع ريسبكت' : 'Respect Community Sections'}
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            aria-label={isAr ? 'أقسام مجتمع ريسبكت' : 'Community Sections'}
+            className="grid grid-cols-4 flex-1 gap-1 sm:gap-1.5"
           >
-            {tabs.map((tab) => {
+            {primaryTabs.map((tab) => {
               const active = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setMoreOpen(false);
+                  }}
+                  className={`h-10 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'rf-btn-primary border-transparent shadow-[0_6px_18px_rgba(122,0,255,0.28)]'
-                      : 'rf-surface-soft border-purple-200/40 dark:border-white/10 text-[#3D226B] dark:text-[#D5C9EB] hover:border-[#8C00FF]/45 hover:text-[#170A2E] dark:hover:text-white'
+                      ? 'rf-btn-primary shadow-sm'
+                      : 'rf-surface-soft text-[#3D226B] dark:text-[#D5C9EB] hover:text-[#170A2E] dark:hover:text-white'
                   }`}
                 >
                   {tab.icon}
-                  <span>{tab.label}</span>
+                  <span className="sm:hidden truncate">{tab.shortLabel}</span>
+                  <span className="hidden sm:inline truncate">{tab.label}</span>
                 </button>
               );
             })}
           </nav>
+
+          {/* Compact "More" Dropdown for Secondary Sections */}
+          <div className="relative shrink-0" ref={moreRef}>
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              aria-expanded={moreOpen}
+              className={`h-10 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                activeMoreItem
+                  ? 'rf-btn-primary shadow-sm'
+                  : 'rf-surface-soft text-[#3D226B] dark:text-[#D5C9EB] hover:text-[#170A2E] dark:hover:text-white'
+              }`}
+            >
+              {activeMoreItem ? (
+                <>
+                  {activeMoreItem.icon}
+                  <span className="hidden sm:inline">{activeMoreItem.label}</span>
+                </>
+              ) : (
+                <>
+                  <MoreHorizontal className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">{isAr ? 'المزيد' : 'More'}</span>
+                </>
+              )}
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {moreOpen && (
+              <div className="absolute end-0 top-12 z-40 w-48 rounded-2xl rf-surface border border-purple-200/50 dark:border-[#C9A8FF]/20 shadow-2xl p-1.5 space-y-0.5">
+                {moreTabs.map((item) => {
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        setMoreOpen(false);
+                      }}
+                      className={`w-full h-10 px-3 rounded-xl text-xs font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
+                        active
+                          ? 'rf-btn-primary'
+                          : 'text-[#2E1654] dark:text-[#E2D6FA] hover:bg-purple-500/10'
+                      }`}
+                    >
+                      {item.icon}
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Inline Toast for Community Events */}
       {liveToast && (
-        <div className="rf-surface rounded-xl px-4 py-3 border border-[#8C00FF]/40 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="rf-surface rounded-xl px-4 py-2.5 border border-[#8C00FF]/40 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
             <MessageCircle className="w-4 h-4 text-[#2EE6A6] shrink-0" />
             <div className="min-w-0">
               <p className="text-xs font-bold text-[#170A2E] dark:text-white truncate">
@@ -249,6 +331,7 @@ const CommunityHubInner: React.FC<{
       <div className="min-h-[420px]">
         {activeTab === 'chat' && (
           <GroupChatView
+            embedded
             onOpenAuth={onOpenAuth}
             onSelectMember={(uid) => setSelectedMemberUid(uid)}
           />

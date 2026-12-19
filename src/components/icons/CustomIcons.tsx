@@ -7,9 +7,9 @@ interface IconProps {
 
 // الشعار الرسمي السداسي المحدّث: التاج البنفسجي وحرف R الهندسي الحاد
 const R_MARK_UPPER_PATH =
-  'M18 16 H84 L55 45 L46 36 L58 24 H30 V66 L43 53 L52 62 L18 92 Z';
+  'M10 9 H90 L52 47 L45 40 L59 23 H25 V57 L36 46 L45 57 L10 91 Z';
 const R_MARK_LEG_PATH =
-  'M56 58 L67 47 L86 92 H66 L49 65 Z';
+  'M52 53 L90 91 H71 L45 61 Z';
 
 // الرمز المجرّد الرسمي R Mark بتدرج فضي معدني
 export const RespectRMark: React.FC<{
@@ -42,114 +42,30 @@ export const RespectRMark: React.FC<{
   );
 };
 
-// الشارة السداسية الرسمية الموحدة للموقع والمجتمع (تاج + حرف R الهندسي + شريط سفلي متوهج)
+// الشارة السداسية الرسمية الموحدة للموقع والمجتمع (مطابقة للشعار المرفق تماماً بدون أي انحراف)
 export const RespectHexBadge: React.FC<{
   sizePx?: number;
   className?: string;
   variant?: 'neon' | 'dark';
 }> = ({ sizePx, className = '', variant = 'neon' }) => {
-  const uid = useId().replace(/:/g, '');
-  const hexGradId = `rsHexGrad_${uid}`;
-  const rimGradId = `rsHexRim_${uid}`;
-  const clipId = `rsHexClip_${uid}`;
-  const markGradId = `rsHexMark_${uid}`;
-  const crownGradId = `rsHexCrown_${uid}`;
-  const glowGradId = `rsHexGlow_${uid}`;
-  const barGradId = `rsHexBar_${uid}`;
-  const hexPath =
-    'M38 10 H82 Q89 10 93 16 L112 53 Q116 60 112 67 L93 104 Q89 110 82 110 H38 Q31 110 27 104 L8 67 Q4 60 8 53 L27 16 Q31 10 38 10 Z';
-
   const sizeStyle = sizePx ? { width: sizePx, height: sizePx } : undefined;
   const fallbackSizeClass = !sizePx && !/\bw-\S+/.test(className) ? 'w-11 h-11' : '';
 
   return (
     <div
       style={sizeStyle}
-      className={`relative inline-flex items-center justify-center shrink-0 ${fallbackSizeClass} ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 select-none ${fallbackSizeClass} ${className}`}
     >
-      <svg
-        viewBox="0 0 120 120"
-        fill="none"
-        className="w-full h-full drop-shadow-[0_4px_14px_rgba(151,48,255,0.48)]"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={hexGradId} x1="14" y1="10" x2="106" y2="110" gradientUnits="userSpaceOnUse">
-            {variant === 'dark' ? (
-              <>
-                <stop offset="0%" stopColor="#140D24" />
-                <stop offset="55%" stopColor="#0C0716" />
-                <stop offset="100%" stopColor="#07040D" />
-              </>
-            ) : (
-              <>
-                <stop offset="0%" stopColor="#170E2A" />
-                <stop offset="52%" stopColor="#0E0819" />
-                <stop offset="100%" stopColor="#080510" />
-              </>
-            )}
-          </linearGradient>
-          <radialGradient id={glowGradId} cx="50%" cy="46%" r="54%">
-            <stop offset="0%" stopColor="#9730FF" stopOpacity={variant === 'dark' ? '0.2' : '0.32'} />
-            <stop offset="100%" stopColor="#080510" stopOpacity="0" />
-          </radialGradient>
-          <linearGradient id={rimGradId} x1="14" y1="10" x2="106" y2="110" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#C77DFF" />
-            <stop offset="50%" stopColor="#9730FF" />
-            <stop offset="100%" stopColor="#6A00F4" />
-          </linearGradient>
-          <linearGradient id={crownGradId} x1="42" y1="18" x2="78" y2="36" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#D4A1FF" />
-            <stop offset="55%" stopColor="#A855F7" />
-            <stop offset="100%" stopColor="#8C2EFF" />
-          </linearGradient>
-          <linearGradient id={markGradId} x1="34" y1="36" x2="86" y2="90" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="76%" stopColor="#F5EFFF" />
-            <stop offset="100%" stopColor="#DACDF5" />
-          </linearGradient>
-          <linearGradient id={barGradId} x1="44" y1="95" x2="76" y2="95" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#7A00FF" />
-            <stop offset="50%" stopColor="#BF73FF" />
-            <stop offset="100%" stopColor="#7A00FF" />
-          </linearGradient>
-          <clipPath id={clipId}>
-            <path d={hexPath} />
-          </clipPath>
-        </defs>
-
-        {/* جسم السداسي */}
-        <path d={hexPath} fill={`url(#${hexGradId})`} />
-
-        {/* الوهج الداخلي والخطوط القطرية المطابقة للشعار المرفق */}
-        <g clipPath={`url(#${clipId})`}>
-          <rect width="120" height="120" fill={`url(#${glowGradId})`} />
-          <polygon points="4,56 48,6 63,6 10,67" fill="#4E1C8E" fillOpacity="0.4" />
-          <polygon points="58,114 112,50 118,62 74,114" fill="#4E1C8E" fillOpacity="0.4" />
-        </g>
-
-        {/* الإطار السداسي المضيء */}
-        <path
-          d={hexPath}
-          stroke={`url(#${rimGradId})`}
-          strokeWidth="4.2"
-          strokeLinejoin="round"
-        />
-
-        {/* التاج البنفسجي الهندسي */}
-        <g transform="translate(26 10) scale(0.68)">
-          <polygon points="32,21 42,29 50,17 58,29 68,21 63,36 37,36" fill={`url(#${crownGradId})`} />
-        </g>
-
-        {/* حرف R الهندسي الأبيض */}
-        <g transform="translate(28 30) scale(0.64)">
-          <path d={R_MARK_UPPER_PATH} fill={`url(#${markGradId})`} />
-          <path d={R_MARK_LEG_PATH} fill={`url(#${markGradId})`} />
-        </g>
-
-        {/* الشريط السفلي المضيء */}
-        <rect x="44" y="94" width="32" height="4.2" rx="2.1" fill={`url(#${barGradId})`} />
-      </svg>
+      <img
+        src="/respect-hex-logo.png"
+        alt="RESPECT LIVE"
+        draggable={false}
+        className={`w-full h-full object-contain ${
+          variant === 'dark'
+            ? 'drop-shadow-[0_3px_10px_rgba(122,0,255,0.35)]'
+            : 'drop-shadow-[0_4px_14px_rgba(151,48,255,0.5)]'
+        }`}
+      />
     </div>
   );
 };
