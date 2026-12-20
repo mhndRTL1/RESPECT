@@ -46,8 +46,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!open) return null;
 
+  const isInAppBrowser =
+    typeof navigator !== 'undefined' &&
+    /(Instagram|FBAN|FBAV|TikTok|BytedanceWebview|Snapchat|Twitter|Line\/|MicroMessenger)/i.test(
+      navigator.userAgent || ''
+    );
+
   const handleGoogleLogin = async () => {
     setErrorMsg('');
+    setInfoMsg('');
     setLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
@@ -62,6 +69,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           lang === 'ar'
             ? `النطاق (${host}) غير مضاف بعد في قائمة Authorized Domains داخل Firebase Console → Authentication → Settings.`
             : `Domain (${host}) is not yet added to Authorized Domains in Firebase Console → Authentication → Settings.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'المتصفح منع النافذة المنبثقة لتسجيل الدخول. اسمح بالنوافذ المنبثقة ثم أعد المحاولة، أو استخدم البريد الإلكتروني بالأسفل.'
+            : 'Your browser blocked the sign-in popup. Allow popups and retry, or use Email sign-in below.'
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'تم إغلاق نافذة تسجيل الدخول قبل الإكمال. اضغط مجدداً للمتابعة.'
+            : 'Sign-in window was closed before completing. Click again to continue.'
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'تعذر الاتصال بخدمة الحسابات. تحقق من الإنترنت وحاول مرة أخرى.'
+            : 'Network error contacting authentication service. Check your connection and retry.'
+        );
+      } else if (code === 'auth/web-storage-unsupported') {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'المتصفح يوقف التخزين المحلي. افتح الموقع في Chrome أو Safari خارج التصفح الخاص.'
+            : 'Browser storage is disabled. Open in standard Chrome or Safari.'
         );
       } else {
         setErrorMsg(
@@ -116,6 +147,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             ? 'تسجيل البريد/كلمة المرور غير مفعل بعد في Firebase Console (Authentication → Sign-in method → Email/Password). يمكنك الدخول فوراً عبر Google.'
             : 'Email/Password provider is not enabled yet in Firebase Console. Use Google Sign-In for instant access.'
         );
+      } else if (code === 'auth/email-already-in-use') {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'هذا البريد مسجل بالفعل. بدّل إلى تسجيل الدخول أو ادخل عبر Google.'
+            : 'This email is already registered. Switch to Sign In or use Google.'
+        );
+      } else if (code === 'auth/weak-password') {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'كلمة المرور ضعيفة. اختر كلمة مرور من 6 أحرف أو أكثر.'
+            : 'Password is too weak. Choose at least 6 characters.'
+        );
+      } else if (code === 'auth/too-many-requests') {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'تم إيقاف المحاولات مؤقتاً لكثرة الطلبات. انتظر قليلاً ثم أعد المحاولة.'
+            : 'Too many attempts. Please wait a moment and try again.'
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'تعذر الاتصال بالشبكة. تحقق من الإنترنت وحاول مرة أخرى.'
+            : 'Network error. Check your internet connection and retry.'
+        );
+      } else if (code === 'auth/invalid-email') {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'صيغة البريد الإلكتروني غير صحيحة.'
+            : 'Invalid email format.'
+        );
       } else {
         setErrorMsg(
           lang === 'ar'
@@ -153,6 +214,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <CloseIcon className="w-5 h-5" />
           </button>
         </div>
+
+        <p className="text-xs text-purple-800/75 dark:text-purple-200/75 leading-relaxed">
+          {lang === 'ar'
+            ? 'حساب واحد يربط المفضلة، سجل المشاهدة، نقاط وأوسمة مجتمع ريسبكت، والرسائل والبصمات الصوتية تلقائياً.'
+            : 'One unified account automatically syncs your favorites, watch history, community points, badges, and voice notes.'}
+        </p>
+
+        {isInAppBrowser && (
+          <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+            {lang === 'ar'
+              ? 'أنت تتصفح داخل متصفح تطبيق (مثل X أو Instagram أو TikTok). إذا منع الدخول عبر Google، افتح الموقع في Chrome أو Safari أو سجّل بالبريد الإلكتروني بالأسفل.'
+              : 'You are inside an in-app browser. If Google Sign-In is blocked, open in Chrome/Safari or use Email sign-in below.'}
+          </div>
+        )}
 
         <button
           onClick={handleGoogleLogin}

@@ -976,6 +976,74 @@ export async function probeKickChannel(username: string): Promise<KickProbeResul
   }
 }
 
+export interface KickLiveDvrInfo {
+  available: boolean;
+  subOnly?: boolean;
+  videoId?: string | null;
+  title?: string | null;
+  playbackUrl: string | null;
+  durationSec: number;
+  startedAt?: string | null;
+  thumbnailUrl?: string | null;
+  fetchedAtMs?: number;
+}
+
+export interface KickLiveDvrResponse {
+  ok: boolean;
+  dvr: KickLiveDvrInfo;
+}
+
+export async function fetchKickLiveDvr(
+  username: string,
+  signal?: AbortSignal
+): Promise<KickLiveDvrResponse> {
+  const clean = sanitizeSlug(username);
+  if (!clean) {
+    return {
+      ok: false,
+      dvr: { available: false, playbackUrl: null, durationSec: 0 },
+    };
+  }
+  const res = await fetchJsonSafe(`/api/kick/channel/${encodeURIComponent(clean)}/live-dvr`, signal);
+  const raw = res.data as Record<string, unknown> | null;
+  if (!raw) {
+    return {
+      ok: false,
+      dvr: { available: false, playbackUrl: null, durationSec: 0 },
+    };
+  }
+  const dvrObj = (
+    raw.dvr && typeof raw.dvr === 'object' ? raw.dvr : raw
+  ) as Record<string, unknown>;
+  const playbackUrl =
+    typeof dvrObj.playbackUrl === 'string' && dvrObj.playbackUrl.startsWith('https://')
+      ? dvrObj.playbackUrl
+      : null;
+  const durationSec =
+    typeof dvrObj.durationSec === 'number' && Number.isFinite(dvrObj.durationSec)
+      ? Math.max(0, Math.round(dvrObj.durationSec))
+      : 0;
+  return {
+    ok: Boolean(raw.ok),
+    dvr: {
+      available: Boolean((raw.available ?? dvrObj.available) && playbackUrl),
+      subOnly: Boolean(raw.subOnly ?? dvrObj.subOnly),
+      videoId:
+        typeof dvrObj.id === 'string'
+          ? dvrObj.id
+          : typeof dvrObj.videoId === 'string'
+            ? dvrObj.videoId
+            : null,
+      title: typeof dvrObj.title === 'string' ? dvrObj.title : null,
+      playbackUrl,
+      durationSec,
+      startedAt: typeof dvrObj.startedAt === 'string' ? dvrObj.startedAt : null,
+      thumbnailUrl: typeof dvrObj.thumbnailUrl === 'string' ? dvrObj.thumbnailUrl : null,
+      fetchedAtMs: Date.now(),
+    },
+  };
+}
+
 export async function clearServerCache(): Promise<{ ok: boolean; clearedEntries: number }> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) {

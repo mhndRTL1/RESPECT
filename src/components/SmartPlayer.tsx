@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
-import { fetchKickChannel } from '../lib/kickApi';
+import { fetchKickChannel, fetchKickLiveDvr, KickLiveDvrInfo } from '../lib/kickApi';
 import { mediaUnlocker } from '../lib/mediaUnlocker';
 import {
   AdaptiveBandwidthEstimator,
@@ -45,6 +45,7 @@ interface SmartPlayerProps {
   captionsEnabled?: boolean;
   onToggleCaptions?: (next: boolean) => void;
   siteConfig?: SiteConfig;
+  isAdmin?: boolean;
   mutedExternal?: boolean;
   compact?: boolean;
   isTheater?: boolean;
@@ -56,6 +57,8 @@ interface SmartPlayerProps {
   onViewersUpdate?: (slug: string, viewers: number, isLive: boolean) => void;
   onChannelRefresh?: (updated: KickStreamItem) => void;
   onTrackWatchMinute?: () => void;
+  liveChannels?: KickStreamItem[];
+  onSwitchChannel?: (ch: KickStreamItem) => void;
 }
 
 interface QualityLevelOption {
@@ -79,11 +82,100 @@ interface NavigatorConnectionLike {
 function getNavigatorConnection(): NavigatorConnectionLike | null {
   if (typeof navigator === 'undefined') return null;
   const nav = navigator as Navigator & {
-    connection?: NavigatorConnectionLike;
-    mozConnection?: NavigatorConnectionLike;
-    webkitConnection?: NavigatorConnectionLike;
+    connection?: NavigatorConnectionLike & { type?: string };
+    mozConnection?: NavigatorConnectionLike & { type?: string };
+    webkitConnection?: NavigatorConnectionLike & { type?: string };
   };
   return nav.connection || nav.mozConnection || nav.webkitConnection || null;
+}
+
+const VOD_POS_KEY = 'rf_vod_pos_v1';
+const NET_QUALITY_KEY = 'rf_net_quality_v1';
+const LAST_CHANNEL_KEY = 'rf_last_channel_v1';
+const PLAYER_USAGE_KEY = 'rf_player_usage_v1';
+
+function detectNetworkBucket(): 'wifi' | 'cellular' {
+  const conn = getNavigatorConnection() as (NavigatorConnectionLike & { type?: string }) | null;
+  const rawType = String(conn?.type || '').toLowerCase();
+  if (rawType === 'cellular' || rawType === 'wimax') return 'cellular';
+  if (rawType === 'wifi' || rawType === 'ethernet') return 'wifi';
+  const eff = String(conn?.effectiveType || '').toLowerCase();
+  if (eff === '2g' || eff === 'slow-2g' || eff === '3g') return 'cellular';
+  return 'wifi';
+}
+
+function readNetPreferredQuality(): string | null {
+  try {
+    const raw = localStorage.getItem(NET_QUALITY_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, string>;
+    const val = map[detectNetworkBucket()];
+    return typeof val === 'string' && val.trim() ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeNetPreferredQuality(quality: string) {
+  try {
+    const raw = localStorage.getItem(NET_QUALITY_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    map[detectNetworkBucket()] = quality;
+    localStorage.setItem(NET_QUALITY_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+function readVodSavedPos(key: string): number {
+  if (!key) return 0;
+  try {
+    const raw = localStorage.getItem(VOD_POS_KEY);
+    if (!raw) return 0;
+    const map = JSON.parse(raw) as Record<string, { t: number; ts: number }>;
+    const entry = map[key];
+    return entry && Number.isFinite(entry.t) && entry.t > 15 ? entry.t : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeVodSavedPos(key: string, timeSec: number) {
+  if (!key) return;
+  try {
+    const raw = localStorage.getItem(VOD_POS_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, { t: number; ts: number }>) : {};
+    if (timeSec <= 0) {
+      delete map[key];
+    } else {
+      map[key] = { t: Math.round(timeSec), ts: Date.now() };
+      const keys = Object.keys(map);
+      if (keys.length > 40) {
+        keys.sort((a, b) => (map[a]?.ts || 0) - (map[b]?.ts || 0));
+        for (const oldKey of keys.slice(0, keys.length - 40)) delete map[oldKey];
+      }
+    }
+    localStorage.setItem(VOD_POS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+function incrementPlayerUsage(mode: 'live' | 'dvr' | 'vod') {
+  try {
+    const raw = localStorage.getItem(PLAYER_USAGE_KEY);
+    const data = raw
+      ? (JSON.parse(raw) as { liveMin?: number; dvrMin?: number; vodMin?: number })
+      : {};
+    const next = {
+      liveMin: Number(data.liveMin || 0) + (mode === 'live' ? 1 : 0),
+      dvrMin: Number(data.dvrMin || 0) + (mode === 'dvr' ? 1 : 0),
+      vodMin: Number(data.vodMin || 0) + (mode === 'vod' ? 1 : 0),
+    };
+    localStorage.setItem(PLAYER_USAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
 }
 
 function toLevelInfoList(levels: Array<{ bitrate?: number; height?: number; frameRate?: number }>) {
@@ -117,6 +209,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   captionsEnabled,
   onToggleCaptions,
   siteConfig,
+  isAdmin = false,
   mutedExternal = false,
   compact = false,
   isTheater = false,
@@ -128,6 +221,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   onViewersUpdate,
   onChannelRefresh,
   onTrackWatchMinute,
+  liveChannels,
+  onSwitchChannel,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
@@ -165,6 +260,15 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const [useHlsProxyFallback, setUseHlsProxyFallback] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
 
+  // Full-broadcast Live DVR (allows rewinding 1+ hour or all the way to 00:00 of the active live stream)
+  const [liveDvrInfo, setLiveDvrInfo] = useState<KickLiveDvrInfo | null>(null);
+  const [isDvrMode, setIsDvrMode] = useState(false);
+  const [dvrLoading, setDvrLoading] = useState(false);
+  const [dvrTick, setDvrTick] = useState(0);
+  const pendingDvrSeekSecRef = useRef<number | null>(null);
+  const isDvrModeRef = useRef(false);
+  isDvrModeRef.current = isDvrMode;
+
   const [isPlaying, setIsPlaying] = useState(true);
   const userIntentPlayingRef = useRef(true);
   const isInPipRef = useRef(false);
@@ -189,7 +293,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const [audioPreset, setAudioPreset] = useState<AudioEqPreset>('normal');
   const [networkProfile, setNetworkProfile] = useState<NetworkProfile>('auto');
   const [selectedQuality, setSelectedQuality] = useState(
-    defaultQuality || siteConfig?.playerDefaultQuality || 'Auto'
+    () => readNetPreferredQuality() || defaultQuality || siteConfig?.playerDefaultQuality || 'Auto'
   );
   const [activeQuality, setActiveQuality] = useState('Auto');
   const [isLocked, setIsLocked] = useState(false);
@@ -446,10 +550,15 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   }, [allowCaptionsPolicy, effectiveCaptions, onToggleCaptions]);
 
   const isReplayMode = Boolean(activeReplay?.playbackUrl);
+  const isSeekableVodMode = isReplayMode || isDvrMode;
   const activeReplayKey = activeReplay?.id
     ? `${activeReplay.id}|${activeReplay.playbackUrl || ''}`
     : activeReplay?.playbackUrl || '';
-  const effectivePlaybackUrl = activeReplay?.playbackUrl || overrideHlsUrl || pinnedStreamUrl;
+  const effectivePlaybackUrl =
+    activeReplay?.playbackUrl ||
+    (isAdmin ? overrideHlsUrl : null) ||
+    (isDvrMode && liveDvrInfo?.playbackUrl ? liveDvrInfo.playbackUrl : null) ||
+    pinnedStreamUrl;
 
   // مزامنة كتم الصوت الخارجي + الاشتراك التلقائي في فتح الصوت فور أول تفاعل للمستخدم
   useEffect(() => {
@@ -506,6 +615,26 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     return () => window.clearInterval(id);
   }, [channel.startedAt, isChannelLive, isReplayMode]);
 
+  // تذكر آخر قناة تم فتحها (#18)
+  useEffect(() => {
+    if (compact || !channel.slug) return;
+    try {
+      localStorage.setItem(
+        LAST_CHANNEL_KEY,
+        JSON.stringify({
+          slug: channel.slug,
+          displayName: channel.displayName,
+          avatarUrl: channel.avatarUrl || '',
+          thumbnailUrl: channel.thumbnailUrl || '',
+          isLive: Boolean(channel.isLive),
+          ts: Date.now(),
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [compact, channel.slug, channel.displayName, channel.avatarUrl, channel.thumbnailUrl, channel.isLive]);
+
   // عند تغيير القناة: تثبيت الرابط وإبقاء الصوت مفتوحاً تلقائياً
   useEffect(() => {
     const slugChanged = activeSlugRef.current !== channel.slug;
@@ -517,6 +646,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       setPinnedStreamUrl(channel.playbackUrl);
       latestMasterUrlRef.current = channel.playbackUrl;
       setOverrideHlsUrl(null);
+      setLiveDvrInfo(null);
+      setIsDvrMode(false);
+      setDvrLoading(false);
+      pendingDvrSeekSecRef.current = null;
       setUseHlsProxyFallback(false);
       setStreamError(null);
       setProxyError(null);
@@ -552,6 +685,54 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       setPinnedStreamUrl(channel.playbackUrl);
     }
   }, [channel.slug, channel.playbackUrl, channel.viewersCount, channel.isLive, setUserPlaying]);
+
+  // Poll Kick's active live recording manifest (DVR) so viewers can rewind the entire live stream (1+ hour / 00:00)
+  useEffect(() => {
+    if (compact || !isChannelLive || isReplayMode || (isAdmin && overrideHlsUrl)) {
+      setLiveDvrInfo(null);
+      if (isReplayMode || !isChannelLive) {
+        setIsDvrMode(false);
+        pendingDvrSeekSecRef.current = null;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const ctrl = new AbortController();
+    const targetSlug = channel.slug;
+
+    const loadDvr = async () => {
+      if (cancelled || document.hidden) return;
+      try {
+        const res = await fetchKickLiveDvr(targetSlug, ctrl.signal);
+        if (cancelled || activeSlugRef.current !== targetSlug) return;
+        if (res.dvr.available && res.dvr.playbackUrl) {
+          setLiveDvrInfo(res.dvr);
+        } else if (res.dvr.subOnly) {
+          setLiveDvrInfo(res.dvr);
+        } else {
+          setLiveDvrInfo(null);
+        }
+      } catch {
+        // Keep last valid DVR info on transient error
+      }
+    };
+
+    void loadDvr();
+    const interval = window.setInterval(loadDvr, 60_000);
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+      window.clearInterval(interval);
+    };
+  }, [channel.slug, compact, isChannelLive, isReplayMode, isAdmin, overrideHlsUrl]);
+
+  // Smoothly advance elapsed live DVR duration counter when live
+  useEffect(() => {
+    if (compact || !isChannelLive || isReplayMode || !liveDvrInfo?.available) return;
+    const id = window.setInterval(() => setDvrTick((t) => (t + 1) % 100000), 10_000);
+    return () => window.clearInterval(id);
+  }, [compact, isChannelLive, isReplayMode, liveDvrInfo?.available]);
 
   useEffect(() => {
     setUseHlsProxyFallback(false);
@@ -890,12 +1071,65 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   }, [pinnedStreamUrl, overrideHlsUrl, isReplayMode, channel.slug]);
 
   useEffect(() => {
-    if (compact || !onTrackWatchMinute || !effectivePlaybackUrl || !isPlaying) return;
+    if (compact || !effectivePlaybackUrl || !isPlaying) return;
     const timer = setInterval(() => {
-      onTrackWatchMinute();
+      onTrackWatchMinute?.();
+      incrementPlayerUsage(isReplayMode ? 'vod' : isDvrMode ? 'dvr' : 'live');
     }, 60_000);
     return () => clearInterval(timer);
-  }, [compact, onTrackWatchMinute, effectivePlaybackUrl, isPlaying]);
+  }, [compact, onTrackWatchMinute, effectivePlaybackUrl, isPlaying, isReplayMode, isDvrMode]);
+
+  // استئناف موضع VOD/الإعادة تلقائياً (#3)
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !isReplayMode || !activeReplayKey || compact) return;
+    let restored = false;
+    let lastSavedAt = 0;
+
+    const tryRestore = () => {
+      if (restored) return;
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      const saved = readVodSavedPos(activeReplayKey);
+      if (saved > 15 && (dur === 0 || saved < dur - 15)) {
+        try {
+          video.currentTime = saved;
+          setCurrentTime(saved);
+          setSnapshotNotice(
+            langRef.current === 'ar'
+              ? `تم الاستئناف من ${Math.floor(saved / 60)}:${String(Math.floor(saved % 60)).padStart(2, '0')}`
+              : `Resumed from ${Math.floor(saved / 60)}:${String(Math.floor(saved % 60)).padStart(2, '0')}`
+          );
+          scheduleUiTimeout(() => setSnapshotNotice(null), 2600);
+        } catch {
+          // ignore
+        }
+      }
+      restored = true;
+    };
+
+    const onTimeSave = () => {
+      const now = Date.now();
+      if (now - lastSavedAt < 5000) return;
+      lastSavedAt = now;
+      const t = video.currentTime;
+      const dur = Number.isFinite(video.duration) ? video.duration : 0;
+      if (t > 15 && (dur === 0 || t < dur - 15)) {
+        writeVodSavedPos(activeReplayKey, t);
+      }
+    };
+
+    const onEnded = () => writeVodSavedPos(activeReplayKey, 0);
+
+    video.addEventListener('loadedmetadata', tryRestore);
+    video.addEventListener('timeupdate', onTimeSave);
+    video.addEventListener('ended', onEnded);
+    if (video.readyState >= 1) tryRestore();
+    return () => {
+      video.removeEventListener('loadedmetadata', tryRestore);
+      video.removeEventListener('timeupdate', onTimeSave);
+      video.removeEventListener('ended', onEnded);
+    };
+  }, [isReplayMode, activeReplayKey, compact, scheduleUiTimeout]);
 
   // مزامنة التوقيت وشريط DVR وحالة التخزين المؤقت مع تخفيف وميض الانتظار
   useEffect(() => {
@@ -1041,6 +1275,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   maxReconnectsRef.current = maxReconnects;
   const isReplayModeRef = useRef(isReplayMode);
   isReplayModeRef.current = isReplayMode;
+  const isSeekableVodRef = useRef(isSeekableVodMode);
+  isSeekableVodRef.current = isSeekableVodMode;
   const lowLatencyCfgRef = useRef(Boolean(siteConfig?.scriptHlsLowLatency));
   lowLatencyCfgRef.current = Boolean(siteConfig?.scriptHlsLowLatency);
   const maxBufferCfgRef = useRef(Math.min(90, Math.max(20, Number(siteConfig?.hlsMaxBufferSec ?? 45))));
@@ -1069,7 +1305,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       if (hls && userIntentPlayingRef.current) {
         try {
           const resumePos =
-            video && video.currentTime > 0 && !isReplayModeRef.current
+            video && video.currentTime > 0 && !isSeekableVodRef.current
               ? Math.max(0, video.currentTime)
               : -1;
           hls.startLoad(resumePos);
@@ -1220,7 +1456,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         getLatestMasterUrl: () => latestMasterUrlRef.current,
         // Keep hedging & transparent failover completely silent (tracked inside Diagnostics panel only)
         onAuthError: () => {
-          if (isReplayModeRef.current || silentTokenRefreshInFlightRef.current) return;
+          if (isSeekableVodRef.current || silentTokenRefreshInFlightRef.current) return;
           silentTokenRefreshInFlightRef.current = true;
           const slug = activeSlugRef.current;
           void fetchKickChannel(slug)
@@ -1255,13 +1491,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         maxBufferLength: maxBufferSec,
         maxMaxBufferLength: Math.max(maxBufferSec * 2, isSurvivor ? 120 : 96),
         maxBufferSize: deviceProfile.maxBufferSizeBytes,
-        backBufferLength: isReplayModeRef.current
-          ? Math.min(90, deviceProfile.backBufferCapSec * 2)
-          : deviceProfile.backBufferCapSec,
-        liveBackBufferLength: isReplayModeRef.current
+        backBufferLength: isSeekableVodRef.current
+          ? 600
+          : deviceProfile.isLowEnd
+            ? 180
+            : 600,
+        liveBackBufferLength: isSeekableVodRef.current
           ? undefined
-          : Math.min(24, deviceProfile.backBufferCapSec),
-        liveDurationInfinity: true,
+          : deviceProfile.isLowEnd
+            ? 180
+            : 600,
+        liveDurationInfinity: !isSeekableVodRef.current,
         liveSyncDuration: liveSyncSec,
         liveMaxLatencyDuration: liveMaxLatencySec,
         liveSyncOnStallIncrease: 2,
@@ -1355,7 +1595,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           const lowestOpt = mapped.find((m) => m.index === lowestIdx);
           if (lowestOpt) setActiveQuality(lowestOpt.label);
           setAdaptationState('step-down');
-        } else if (!isReplayModeRef.current && ascLevels.length > 1) {
+        } else if (!isSeekableVodRef.current && ascLevels.length > 1) {
           // Start at a balanced crisp tier (~360p-480p) instead of 160p so normal links look sharp
           // immediately and ABR can climb quickly to 720p/1080p (or drop cleanly if weak).
           let startIdx = ascLevels[Math.min(1, ascLevels.length - 1)].index;
@@ -1390,6 +1630,28 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         if (!captionsRef.current) {
           hls.subtitleDisplay = false;
           hls.subtitleTrack = -1;
+        }
+        // Apply pending full-broadcast DVR jump once manifest is parsed
+        if (pendingDvrSeekSecRef.current !== null) {
+          const desired = Math.max(0, pendingDvrSeekSecRef.current);
+          pendingDvrSeekSecRef.current = null;
+          setDvrLoading(false);
+          const applySeek = () => {
+            if (!video) return;
+            const maxDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : desired;
+            const clamped = Math.max(0, Math.min(maxDur, desired));
+            try {
+              video.currentTime = clamped;
+              setCurrentTime(clamped);
+            } catch {
+              // ignore
+            }
+          };
+          if (video.readyState >= 1) {
+            applySeek();
+          } else {
+            video.addEventListener('loadedmetadata', applySeek, { once: true });
+          }
         }
         video.playbackRate = playbackRateRef.current;
         void attemptUnmutedPlayRef.current(video);
@@ -1600,7 +1862,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
           if (
             (statusCode === 401 || statusCode === 403) &&
-            !isReplayModeRef.current &&
+            !isSeekableVodRef.current &&
             !authRefreshTriedRef.current
           ) {
             authRefreshTriedRef.current = true;
@@ -1641,11 +1903,11 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
             const delayMs = Math.min(5000, Math.round(550 * Math.pow(1.4, attempt - 1)));
             reconnectTimerRef.current = window.setTimeout(() => {
-              if (attempt === 3 && !isReplayModeRef.current) {
+              if (attempt === 3 && !isSeekableVodRef.current) {
                 refreshFnRef.current(true);
               } else {
                 const curPos =
-                  video.currentTime > 0 && (isReplayModeRef.current || isBehindLiveRef.current)
+                  video.currentTime > 0 && (isSeekableVodRef.current || isBehindLiveRef.current)
                     ? Math.max(0, video.currentTime)
                     : -1;
                 lastStartLoadAtRef.current = Date.now();
@@ -1691,6 +1953,18 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         setProxyError(null);
         setStreamError(null);
         codecHintRef.current = 'Apple Native HLS';
+        if (pendingDvrSeekSecRef.current !== null) {
+          const desired = Math.max(0, pendingDvrSeekSecRef.current);
+          pendingDvrSeekSecRef.current = null;
+          setDvrLoading(false);
+          const maxDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : desired;
+          try {
+            video.currentTime = Math.max(0, Math.min(maxDur, desired));
+            setCurrentTime(video.currentTime);
+          } catch {
+            // ignore
+          }
+        }
         video.playbackRate = playbackRateRef.current;
         void attemptUnmutedPlayRef.current(video);
       };
@@ -2019,7 +2293,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
               try {
                 lastStartLoadAtRef.current = now;
                 const startAt =
-                  (isReplayModeRef.current || isBehindLiveRef.current) && video.currentTime > 0
+                  (isSeekableVodRef.current || isBehindLiveRef.current) && video.currentTime > 0
                     ? Math.max(0, video.currentTime)
                     : -1;
                 hls.startLoad(startAt);
@@ -2100,7 +2374,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       if (video && userIntentPlayingRef.current && !video.paused && !video.ended) {
         const targetMicroRate = computeBufferGuardPlaybackRate({
           enabled: smartContinuityRef.current,
-          isReplayMode: isReplayModeRef.current,
+          isReplayMode: isSeekableVodRef.current,
           userRate: playbackRateRef.current,
           bufferSec: currentBuffer,
           latencySec,
@@ -2273,7 +2547,53 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     [effectivePlaybackUrl, handleSeekTo, scheduleUiTimeout]
   );
 
+  const liveDvrDurationSec = useMemo(() => {
+    void dvrTick;
+    if (!liveDvrInfo?.available) return 0;
+    const base = liveDvrInfo.durationSec || 0;
+    const elapsedSinceFetch = liveDvrInfo.fetchedAtMs
+      ? Math.max(0, Math.floor((Date.now() - liveDvrInfo.fetchedAtMs) / 1000))
+      : 0;
+    const fromStartMs = liveDvrInfo.startedAt
+      ? new Date(liveDvrInfo.startedAt).getTime()
+      : channel.startedAt
+        ? new Date(channel.startedAt).getTime()
+        : 0;
+    const fromStartedAt =
+      Number.isFinite(fromStartMs) && fromStartMs > 0
+        ? Math.max(0, Math.floor((Date.now() - fromStartMs) / 1000))
+        : 0;
+    return Math.max(base + elapsedSinceFetch, fromStartedAt);
+  }, [liveDvrInfo, channel.startedAt, dvrTick]);
+
+  const handleExitDvrToLive = useCallback(() => {
+    pendingDvrSeekSecRef.current = null;
+    setDvrLoading(false);
+    setPlaybackRate(1);
+    if (isDvrMode) {
+      setIsDvrMode(false);
+      setReloadNonce((n) => n + 1);
+    } else {
+      const video = videoRef.current;
+      if (video) {
+        if (hlsRef.current && hlsRef.current.liveSyncPosition) {
+          video.currentTime = hlsRef.current.liveSyncPosition;
+          setCurrentTime(hlsRef.current.liveSyncPosition);
+        } else if (seekEnd > seekStart) {
+          const edge = Math.max(seekStart, seekEnd - 2);
+          video.currentTime = edge;
+          setCurrentTime(edge);
+        }
+      }
+    }
+    setUserPlaying(true);
+  }, [isDvrMode, seekEnd, seekStart, setUserPlaying]);
+
   const handleJumpToLive = useCallback(() => {
+    if (isDvrMode) {
+      handleExitDvrToLive();
+      return;
+    }
     const video = videoRef.current;
     if (!video) return;
     setPlaybackRate(1);
@@ -2286,7 +2606,78 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       setCurrentTime(edge);
     }
     setUserPlaying(true);
-  }, [seekStart, seekEnd, setUserPlaying]);
+  }, [isDvrMode, handleExitDvrToLive, seekStart, seekEnd, setUserPlaying]);
+
+  const handleDvrJumpBack = useCallback(
+    (secondsBack: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      const safeBack = Math.max(10, secondsBack);
+      if (isDvrMode) {
+        const anchor = Math.max(seekEnd, liveDvrDurationSec);
+        const target = Math.max(0, Math.min(anchor, (video.currentTime || anchor) - safeBack));
+        video.currentTime = target;
+        setCurrentTime(target);
+        setTapSkipFeedback('back');
+        scheduleUiTimeout(() => setTapSkipFeedback(null), 650);
+        setUserPlaying(true);
+        return;
+      }
+      // If requested jump fits inside local HLS live back-buffer, seek instantly without switching source
+      const localTarget = video.currentTime - safeBack;
+      if (seekEnd > seekStart && localTarget >= seekStart + 2 && safeBack <= 600) {
+        video.currentTime = localTarget;
+        setCurrentTime(localTarget);
+        setTapSkipFeedback('back');
+        scheduleUiTimeout(() => setTapSkipFeedback(null), 650);
+        setUserPlaying(true);
+        return;
+      }
+      // Otherwise seamlessly switch to Kick's active full-broadcast DVR recording (.m3u8)
+      if (liveDvrInfo?.available && liveDvrInfo.playbackUrl) {
+        const totalEst = Math.max(liveDvrDurationSec, seekEnd - seekStart);
+        const targetPos = Math.max(0, totalEst - safeBack);
+        pendingDvrSeekSecRef.current = targetPos;
+        setDvrLoading(true);
+        setUseHlsProxyFallback(false);
+        setIsDvrMode(true);
+        setUserPlaying(true);
+        setTapSkipFeedback('back');
+        scheduleUiTimeout(() => setTapSkipFeedback(null), 650);
+      } else if (seekEnd > seekStart) {
+        video.currentTime = seekStart;
+        setCurrentTime(seekStart);
+        setTapSkipFeedback('back');
+        scheduleUiTimeout(() => setTapSkipFeedback(null), 650);
+      }
+    },
+    [isDvrMode, liveDvrInfo, liveDvrDurationSec, seekStart, seekEnd, scheduleUiTimeout, setUserPlaying]
+  );
+
+  const handleDvrJumpToStart = useCallback(() => {
+    if (isDvrMode) {
+      const video = videoRef.current;
+      if (video) {
+        video.currentTime = 0;
+        setCurrentTime(0);
+        setUserPlaying(true);
+      }
+      return;
+    }
+    if (liveDvrInfo?.available && liveDvrInfo.playbackUrl) {
+      pendingDvrSeekSecRef.current = 0;
+      setDvrLoading(true);
+      setUseHlsProxyFallback(false);
+      setIsDvrMode(true);
+      setUserPlaying(true);
+    } else if (seekEnd > seekStart) {
+      const video = videoRef.current;
+      if (video) {
+        video.currentTime = seekStart;
+        setCurrentTime(seekStart);
+      }
+    }
+  }, [isDvrMode, liveDvrInfo, seekStart, seekEnd, setUserPlaying]);
 
   const toggleFullscreen = useCallback(async () => {
     const container = containerRef.current;
@@ -2295,7 +2686,13 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     }) | null;
     if (!container) return;
 
+    const orientation = (screen as Screen & { orientation?: { lock?: (m: string) => Promise<void>; unlock?: () => void } }).orientation;
     if (document.fullscreenElement) {
+      try {
+        orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
       await document.exitFullscreen().catch(() => {});
     } else {
       setSettingsOpen(false);
@@ -2303,6 +2700,13 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         await container.requestFullscreen().catch(() => {
           video?.webkitEnterFullscreen?.();
         });
+        try {
+          if (window.matchMedia('(max-width: 900px)').matches) {
+            await orientation?.lock?.('landscape');
+          }
+        } catch {
+          // orientation lock not supported on all browsers
+        }
       } else if (video?.webkitEnterFullscreen) {
         video.webkitEnterFullscreen();
       }
@@ -2725,6 +3129,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const handleSelectQuality = (opt: PlayerHudQualityOption | 'Auto') => {
     if (opt === 'Auto') {
       setSelectedQuality('Auto');
+      writeNetPreferredQuality('Auto');
       setIsLocked(false);
       if (hlsRef.current) {
         const asc = PredictiveAbrController.sortLevelsAsc(toLevelInfoList(hlsRef.current.levels));
@@ -2738,6 +3143,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       );
     } else {
       setSelectedQuality(opt.label);
+      writeNetPreferredQuality(opt.label);
       setActiveQuality(opt.label);
       if (hlsRef.current) {
         hlsRef.current.currentLevel = opt.index;
@@ -2821,8 +3227,12 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const stageBgOpacity = Math.min(100, Math.max(10, Number(siteConfig?.playerStageOpacity ?? 35))) / 100;
   const watermarkText = (siteConfig?.siteWatermarkText || '').trim();
   const hasSeekRange = seekEnd > seekStart + 1;
-  const behindLiveSec = Math.max(0, seekEnd - currentTime);
-  const isBehindLive = !isReplayMode && !isVodDuration && behindLiveSec > 8;
+  const behindLiveSec = isDvrMode
+    ? Math.max(0, Math.max(seekEnd, liveDvrDurationSec) - currentTime)
+    : Math.max(0, seekEnd - currentTime);
+  const isBehindLive = isDvrMode
+    ? behindLiveSec > 8
+    : !isReplayMode && !isVodDuration && behindLiveSec > 8;
   isBehindLiveRef.current = isBehindLive;
 
   return (
@@ -3068,7 +3478,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                   <span>{t.refreshStream}</span>
                 </button>
 
-                {!compact && (
+                {isAdmin && !compact && (
                   <button
                     type="button"
                     onClick={() => setShowCustomHlsForm((v) => !v)}
@@ -3085,7 +3495,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                 )}
               </div>
 
-              {!compact && showCustomHlsForm && (
+              {isAdmin && !compact && showCustomHlsForm && (
                 <form
                   onSubmit={handleLoadCustomHls}
                   className="pt-1 flex flex-col sm:flex-row gap-2 max-w-sm mx-auto"
@@ -3201,8 +3611,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             liveViewers={liveViewers}
             uptimeText={uptimeText}
             showViewers={showViewers}
-            showTelemetry={showTelemetry}
-            telemetryOpen={telemetryOpen}
+            showTelemetry={isAdmin && showTelemetry}
+            isAdmin={isAdmin}
+            liveDvrAvailable={Boolean(liveDvrInfo?.available)}
+            liveDvrSubOnly={Boolean(liveDvrInfo?.subOnly)}
+            liveDvrDurationSec={liveDvrDurationSec}
+            isDvrMode={isDvrMode}
+            dvrLoading={dvrLoading}
+            telemetryOpen={isAdmin && telemetryOpen}
             stabilityScore={telemetry.stabilityScore}
             fps={telemetry.fps}
             bufferSeconds={bufferSeconds}
@@ -3267,6 +3683,18 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
               handleJumpToLive();
               revealHudTemporarily();
             }}
+            onDvrJumpBack={(sec) => {
+              handleDvrJumpBack(sec);
+              revealHudTemporarily();
+            }}
+            onDvrJumpToStart={() => {
+              handleDvrJumpToStart();
+              revealHudTemporarily();
+            }}
+            onExitDvrToLive={() => {
+              handleExitDvrToLive();
+              revealHudTemporarily();
+            }}
             onSelectQuality={handleSelectQuality}
             onBestQuality={handleBestQuality}
             onToggleLock={toggleLock}
@@ -3293,6 +3721,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             onToggleSmartContinuity={() => setSmartContinuity((v) => !v)}
             onToggleProxy={() => setUseHlsProxyFallback((v) => !v)}
             onToggleTelemetry={() => {
+              if (!isAdmin) return;
               setTelemetryOpen((o) => {
                 const next = !o;
                 if (next) setTelemetry(telemetryRef.current);
@@ -3304,12 +3733,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             onTogglePip={togglePiP}
             onToggleTheater={onToggleTheater}
             onToggleFullscreen={toggleFullscreen}
+            liveChannels={liveChannels}
+            onSwitchChannel={onSwitchChannel}
           />
         )}
       </div>
 
-      {/* لوحة الفحص والتليميتري العميقة القابلة للفتح من زر إشارة البث داخل المشغّل */}
-      {!compact && !isFullscreen && showTelemetry && telemetryOpen && effectivePlaybackUrl && (
+      {/* لوحة الفحص والتليميتري العميقة — حصرية للمسؤولين فقط */}
+      {isAdmin && !compact && !isFullscreen && showTelemetry && telemetryOpen && effectivePlaybackUrl && (
         <PlayerTelemetryPanel
           telemetry={telemetry}
           lang={lang}

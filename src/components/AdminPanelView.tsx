@@ -68,6 +68,7 @@ import { AdminUsersTab } from './admin/AdminUsersTab';
 import { AdminCommunityTab } from './admin/AdminCommunityTab';
 import { AdminMediaTab } from './admin/AdminMediaTab';
 import { AdminScriptsTab } from './admin/AdminScriptsTab';
+import { AdminSecuritySuite } from './admin/AdminSecuritySuite';
 
 interface AdminPanelViewProps {
   user: User;
@@ -1574,31 +1575,41 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       )}
 
       {tab === 'overview' && (
-        <AdminOverviewTab
-          isAr={isAr}
-          viewersLabel={t.viewers}
-          clearCacheLabel={t.clearCacheBtn}
-          probeStreamLabel={t.probeStreamBtn}
-          usersCount={usersList.length}
-          totalWatchHours={totalWatchHours}
-          staffCount={staffCount}
-          bannedCount={bannedCount}
-          totalLiveViewers={totalLiveViewers}
-          snapshots={snapshots}
-          health={health}
-          healthError={healthError}
-          checkingHealth={checkingHealth}
-          clearingCache={clearingCache}
-          onCheckHealth={checkHealth}
-          onClearServerCache={handleClearServerCache}
-          probeSlug={probeSlug}
-          onChangeProbeSlug={setProbeSlug}
-          probeResult={probeResult}
-          probeError={probeError}
-          probing={probing}
-          onRunProbe={handleRunProbe}
-          onDeleteSnapshot={handleDeleteSnapshot}
-        />
+        <div className="space-y-5">
+          <AdminSecuritySuite
+            isAr={isAr}
+            lang={lang}
+            streams={streams}
+            cfgForm={cfgForm}
+            setCfgForm={setCfgForm}
+            onSaveConfig={(summary) => persistSiteConfig(cfgForm, summary)}
+          />
+          <AdminOverviewTab
+            isAr={isAr}
+            viewersLabel={t.viewers}
+            clearCacheLabel={t.clearCacheBtn}
+            probeStreamLabel={t.probeStreamBtn}
+            usersCount={usersList.length}
+            totalWatchHours={totalWatchHours}
+            staffCount={staffCount}
+            bannedCount={bannedCount}
+            totalLiveViewers={totalLiveViewers}
+            snapshots={snapshots}
+            health={health}
+            healthError={healthError}
+            checkingHealth={checkingHealth}
+            clearingCache={clearingCache}
+            onCheckHealth={checkHealth}
+            onClearServerCache={handleClearServerCache}
+            probeSlug={probeSlug}
+            onChangeProbeSlug={setProbeSlug}
+            probeResult={probeResult}
+            probeError={probeError}
+            probing={probing}
+            onRunProbe={handleRunProbe}
+            onDeleteSnapshot={handleDeleteSnapshot}
+          />
+        </div>
       )}
 
       {tab === 'brand' && (

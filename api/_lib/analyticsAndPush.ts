@@ -1968,3 +1968,487 @@ export function getStreamerStatsHistory(options: {
     series,
   };
 }
+
+let firestoreHydrateInflight: Promise<{ ok: boolean; daysMerged: number; snapshotsMerged: number }> | null = null;
+let lastFirestoreHydrateAt = 0;
+
+interface FirestoreRestConfig {
+  projectId?: string;
+  firestoreDatabaseId?: string;
+  apiKey?: string;
+}
+
+function loadFirestoreRestConfig(): FirestoreRestConfig {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      return JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as FirestoreRestConfig;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+function utcHourKeyToRiyadhHourKey(rawHourKey: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})$/.exec(rawHourKey.trim());
+  if (!m) return '';
+  const utcMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), 0, 0);
+  return getRiyadhHourKey(utcMs);
+}
+
+/**
+ * Strictly non-destructive (monotonic max/append-only) merge of a daily stat record.
+ * Never lowers peakViewers, samplesCount, activeChannelsMax, or totalLiveMinutes,
+ * and never deletes any existing date or streamer record.
+ */
+function mergeDailyBucketMonotonic(incoming: Partial<DailyStatBucket> & { dayKey: string }): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(incoming.dayKey)) return false;
+  const ex = analyticsStore.daily[incoming.dayKey];
+  const inSamples = Math.max(1, Math.round(Number(incoming.samplesCount) || 1));
+  const inPeak = sanitizeViewerCount(incoming.peakViewers);
+  const inAvg = sanitizeViewerCount(incoming.avgViewers);
+  const inSum = Math.max(
+    inAvg * inSamples,
+    Math.round(Number(incoming.totalViewersSum) || 0)
+  );
+  const inActive = Math.max(0, Math.round(Number(incoming.activeChannelsMax) || 0));
+  const inMins = Math.max(0, Number(incoming.totalLiveMinutes) || 0);
+  const nowIso = incoming.updatedAt || new Date().toISOString();
+
+  if (!ex) {
+    analyticsStore.daily[incoming.dayKey] = {
+      dayKey: incoming.dayKey,
+      totalViewersSum: inSum,
+      samplesCount: inSamples,
+      avgViewers: inSamples > 0 ? Math.round(inSum / inSamples) : inAvg,
+      peakViewers: Math.max(inPeak, inAvg),
+      peakAt: incoming.peakAt || nowIso,
+      activeChannelsMax: inActive,
+      totalLiveMinutes: Math.min(Math.max(1, inActive) * 1440, inMins),
+      streamers: incoming.streamers ? { ...incoming.streamers } : {},
+      updatedAt: nowIso,
+    };
+    return true;
+  }
+
+  let changed = false;
+  if (inPeak > ex.peakViewers) {
+    ex.peakViewers = inPeak;
+    if (incoming.peakAt) ex.peakAt = incoming.peakAt;
+    changed = true;
+  }
+  if (inActive > ex.activeChannelsMax) {
+    ex.activeChannelsMax = inActive;
+    changed = true;
+  }
+  if (inMins > ex.totalLiveMinutes) {
+    ex.totalLiveMinutes = Math.min(Math.max(1, ex.activeChannelsMax) * 1440, inMins);
+    changed = true;
+  }
+  // Keep richer sample count & weighted average — never let a partial post-restart record overwrite a richer day
+  if (inSamples > ex.samplesCount) {
+    ex.samplesCount = inSamples;
+    ex.totalViewersSum = Math.max(ex.totalViewersSum, inSum);
+    ex.avgViewers = inAvg > 0 ? inAvg : Math.round(ex.totalViewersSum / ex.samplesCount);
+    changed = true;
+  }
+  if (incoming.streamers) {
+    for (const [slugKey, st] of Object.entries(incoming.streamers)) {
+      if (!st || !st.slug) continue;
+      const k = slugKey.toLowerCase();
+      const prevSt = ex.streamers[k];
+      if (!prevSt) {
+        ex.streamers[k] = { ...st };
+        changed = true;
+      } else {
+        if (st.peakViewers > prevSt.peakViewers) {
+          prevSt.peakViewers = st.peakViewers;
+          if (st.peakAt) prevSt.peakAt = st.peakAt;
+          changed = true;
+        }
+        if (st.liveMinutes > prevSt.liveMinutes) {
+          prevSt.liveMinutes = st.liveMinutes;
+          changed = true;
+        }
+        if (st.samples > prevSt.samples) {
+          prevSt.samples = st.samples;
+          prevSt.viewersSum = Math.max(prevSt.viewersSum, st.viewersSum);
+          changed = true;
+        }
+      }
+    }
+  }
+  return changed;
+}
+
+/**
+ * Strictly non-destructive (monotonic max/append-only) merge of an hourly bucket.
+ */
+function mergeHourlyBucketMonotonic(incoming: Partial<HourlyStatBucket> & { hourKey: string }): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(incoming.hourKey)) return false;
+  const ex = analyticsStore.hourly.find((h) => h.hourKey === incoming.hourKey);
+  const inSamples = Math.max(1, Math.round(Number(incoming.samplesCount) || 1));
+  const inPeak = sanitizeViewerCount(incoming.peakViewers);
+  const inAvg = sanitizeViewerCount(incoming.avgViewers);
+  const inSum = Math.max(
+    inAvg * inSamples,
+    Math.round(Number(incoming.totalViewersSum) || 0)
+  );
+  const inActive = Math.max(0, Math.round(Number(incoming.activeChannelsMax) || 0));
+  const nowIso = incoming.updatedAt || new Date().toISOString();
+
+  if (!ex) {
+    analyticsStore.hourly.push({
+      hourKey: incoming.hourKey,
+      totalViewersSum: inSum,
+      samplesCount: inSamples,
+      avgViewers: inSamples > 0 ? Math.round(inSum / inSamples) : inAvg,
+      peakViewers: Math.max(inPeak, inAvg),
+      peakAt: incoming.peakAt || nowIso,
+      activeChannelsMax: inActive,
+      topChannelSlug: incoming.topChannelSlug || '',
+      topChannelName: incoming.topChannelName || incoming.topChannelSlug || '',
+      topChannelViewers: sanitizeViewerCount(incoming.topChannelViewers),
+      streamers: incoming.streamers ? { ...incoming.streamers } : {},
+      updatedAt: nowIso,
+    });
+    return true;
+  }
+
+  let changed = false;
+  if (inPeak > ex.peakViewers) {
+    ex.peakViewers = inPeak;
+    if (incoming.peakAt) ex.peakAt = incoming.peakAt;
+    changed = true;
+  }
+  if (inActive > ex.activeChannelsMax) {
+    ex.activeChannelsMax = inActive;
+    changed = true;
+  }
+  if (inSamples > ex.samplesCount) {
+    ex.samplesCount = inSamples;
+    ex.totalViewersSum = Math.max(ex.totalViewersSum, inSum);
+    ex.avgViewers = inAvg > 0 ? inAvg : Math.round(ex.totalViewersSum / ex.samplesCount);
+    changed = true;
+  }
+  if (!ex.topChannelSlug && incoming.topChannelSlug) {
+    ex.topChannelSlug = incoming.topChannelSlug;
+    ex.topChannelName = incoming.topChannelName || incoming.topChannelSlug;
+    ex.topChannelViewers = sanitizeViewerCount(incoming.topChannelViewers);
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * Hydrates permanent real historical data from Firestore daily_stats & stats_snapshots
+ * so container rebuilds/updates NEVER reset or wipe analytics.
+ */
+export async function hydrateAnalyticsFromFirestore(
+  force = false
+): Promise<{ ok: boolean; daysMerged: number; snapshotsMerged: number }> {
+  loadStoresFromDisk();
+  const now = Date.now();
+  if (!force && lastFirestoreHydrateAt > 0 && now - lastFirestoreHydrateAt < 10 * 60_000) {
+    return { ok: true, daysMerged: 0, snapshotsMerged: 0 };
+  }
+  if (firestoreHydrateInflight) return firestoreHydrateInflight;
+
+  firestoreHydrateInflight = (async () => {
+    const cfg = loadFirestoreRestConfig();
+    if (!cfg.projectId || !cfg.firestoreDatabaseId || !cfg.apiKey) {
+      return { ok: false, daysMerged: 0, snapshotsMerged: 0 };
+    }
+    const queryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      cfg.projectId
+    )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents:runQuery?key=${encodeURIComponent(
+      cfg.apiKey
+    )}`;
+
+    let daysMerged = 0;
+    let snapshotsMerged = 0;
+    let dirty = false;
+
+    try {
+      const [dailyRes, snapRes] = await Promise.all([
+        fetch(queryUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId: 'daily_stats' }],
+              where: {
+                fieldFilter: {
+                  field: { fieldPath: 'peakViewers' },
+                  op: 'GREATER_THAN_OR_EQUAL',
+                  value: { integerValue: '0' },
+                },
+              },
+              limit: 400,
+            },
+          }),
+          signal: AbortSignal.timeout(8000),
+        }).then((r) => (r.ok ? r.json() : [])),
+        fetch(queryUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId: 'stats_snapshots' }],
+              where: {
+                fieldFilter: {
+                  field: { fieldPath: 'totalViewers' },
+                  op: 'GREATER_THAN_OR_EQUAL',
+                  value: { integerValue: '0' },
+                },
+              },
+              limit: 500,
+            },
+          }),
+          signal: AbortSignal.timeout(8000),
+        }).then((r) => (r.ok ? r.json() : [])),
+      ]);
+
+      // 1) Merge permanent Firestore daily_stats (authoritative multi-day rollups)
+      const dailyRows = Array.isArray(dailyRes) ? dailyRes : [];
+      for (const row of dailyRows) {
+        const docFields = row?.document?.fields as Record<string, { stringValue?: string; integerValue?: string; doubleValue?: number; timestampValue?: string }> | undefined;
+        if (!docFields) continue;
+        const docId = String(row.document.name || '').split('/').pop() || '';
+        const dayKey = docFields.dayKey?.stringValue || docId;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) continue;
+
+        const peakViewers = Number(docFields.peakViewers?.integerValue ?? docFields.peakViewers?.doubleValue ?? 0);
+        const avgViewers = Number(docFields.avgViewers?.integerValue ?? docFields.avgViewers?.doubleValue ?? 0);
+        const activeChannelsMax = Number(docFields.activeChannelsMax?.integerValue ?? docFields.activeChannelsMax?.doubleValue ?? 0);
+        const samplesCount = Number(docFields.samplesCount?.integerValue ?? docFields.samplesCount?.doubleValue ?? 1);
+        const totalLiveMinutes = Number(docFields.totalLiveMinutes?.integerValue ?? docFields.totalLiveMinutes?.doubleValue ?? 0);
+        const updatedAt = docFields.updatedAt?.timestampValue || docFields.createdAt?.timestampValue || `${dayKey}T12:00:00.000Z`;
+
+        const streamers: Record<string, DailyStreamerStat> = {};
+        const perSlotMinutes = Math.round(totalLiveMinutes / Math.max(1, activeChannelsMax || 2));
+        for (const idx of [1, 2, 3] as const) {
+          const slug = docFields[`top${idx}Slug`]?.stringValue || '';
+          const name = docFields[`top${idx}Name`]?.stringValue || slug;
+          const peak = Number(docFields[`top${idx}Peak`]?.integerValue ?? docFields[`top${idx}Peak`]?.doubleValue ?? 0);
+          if (slug && peak > 0) {
+            streamers[slug.toLowerCase()] = {
+              slug,
+              displayName: name || slug,
+              peakViewers: sanitizeViewerCount(peak),
+              peakAt: updatedAt,
+              viewersSum: sanitizeViewerCount(peak),
+              samples: 1,
+              liveMinutes: Math.max(1, perSlotMinutes),
+              sessionsCount: 1,
+            };
+          }
+        }
+
+        if (
+          mergeDailyBucketMonotonic({
+            dayKey,
+            totalViewersSum: Math.max(0, avgViewers) * Math.max(1, samplesCount),
+            samplesCount,
+            avgViewers,
+            peakViewers,
+            peakAt: updatedAt,
+            activeChannelsMax,
+            totalLiveMinutes,
+            streamers,
+            updatedAt,
+          })
+        ) {
+          daysMerged += 1;
+          dirty = true;
+        }
+      }
+
+      // 2) Merge permanent Firestore stats_snapshots (fills earlier unrolled days like 2026-12-08..11)
+      const snapRows = Array.isArray(snapRes) ? snapRes : [];
+      const snapByDay = new Map<
+        string,
+        {
+          totalSum: number;
+          count: number;
+          peak: number;
+          peakAt: string;
+          activeMax: number;
+          estMinutes: number;
+          streamers: Record<string, DailyStreamerStat>;
+        }
+      >();
+
+      for (const row of snapRows) {
+        const docFields = row?.document?.fields as Record<string, { stringValue?: string; integerValue?: string; doubleValue?: number; timestampValue?: string }> | undefined;
+        if (!docFields) continue;
+        const rawHourKey = docFields.hourKey?.stringValue || '';
+        const riyadhHourKey = utcHourKeyToRiyadhHourKey(rawHourKey);
+        if (!riyadhHourKey) continue;
+
+        const viewers = sanitizeViewerCount(docFields.totalViewers?.integerValue ?? docFields.totalViewers?.doubleValue ?? 0);
+        const active = Math.max(0, Number(docFields.activeChannels?.integerValue ?? docFields.activeChannels?.doubleValue ?? 0));
+        const topSlug = docFields.topChannelSlug?.stringValue || '';
+        const topViewers = sanitizeViewerCount(docFields.topChannelViewers?.integerValue ?? docFields.topChannelViewers?.doubleValue ?? 0);
+        const createdAt = docFields.createdAt?.timestampValue || `${riyadhHourKey}:00:00+03:00`;
+
+        if (
+          mergeHourlyBucketMonotonic({
+            hourKey: riyadhHourKey,
+            totalViewersSum: viewers,
+            samplesCount: 1,
+            avgViewers: viewers,
+            peakViewers: viewers,
+            peakAt: createdAt,
+            activeChannelsMax: active,
+            topChannelSlug: topSlug,
+            topChannelName: topSlug,
+            topChannelViewers: topViewers,
+            updatedAt: createdAt,
+          })
+        ) {
+          snapshotsMerged += 1;
+          dirty = true;
+        }
+
+        const dayKey = riyadhHourKey.slice(0, 10);
+        const acc = snapByDay.get(dayKey) || {
+          totalSum: 0,
+          count: 0,
+          peak: 0,
+          peakAt: createdAt,
+          activeMax: 0,
+          estMinutes: 0,
+          streamers: {},
+        };
+        acc.totalSum += viewers;
+        acc.count += 1;
+        if (viewers > acc.peak) {
+          acc.peak = viewers;
+          acc.peakAt = createdAt;
+        }
+        if (active > acc.activeMax) acc.activeMax = active;
+        // Each hourly snapshot honestly represents ~60 mins of observed broadcast per active channel only if unseen by daily_stats
+        acc.estMinutes += Math.max(1, active) * 60;
+        if (topSlug) {
+          const sk = topSlug.toLowerCase();
+          const prevSt = acc.streamers[sk];
+          if (!prevSt || topViewers > prevSt.peakViewers) {
+            acc.streamers[sk] = {
+              slug: topSlug,
+              displayName: topSlug,
+              peakViewers: topViewers || viewers,
+              peakAt: createdAt,
+              viewersSum: (prevSt?.viewersSum || 0) + (topViewers || viewers),
+              samples: (prevSt?.samples || 0) + 1,
+              liveMinutes: Math.min(1440, (prevSt?.liveMinutes || 0) + 60),
+              sessionsCount: 1,
+            };
+          }
+        }
+        snapByDay.set(dayKey, acc);
+      }
+
+      // Only backfill daily buckets from hourly snapshots for dates NOT already richer in daily_stats
+      for (const [dayKey, acc] of snapByDay.entries()) {
+        if (!analyticsStore.daily[dayKey]) {
+          if (
+            mergeDailyBucketMonotonic({
+              dayKey,
+              totalViewersSum: acc.totalSum,
+              samplesCount: acc.count,
+              avgViewers: Math.round(acc.totalSum / Math.max(1, acc.count)),
+              peakViewers: acc.peak,
+              peakAt: acc.peakAt,
+              activeChannelsMax: acc.activeMax,
+              totalLiveMinutes: Math.min(Math.max(1, acc.activeMax) * 1440, acc.estMinutes),
+              streamers: acc.streamers,
+              updatedAt: acc.peakAt,
+            })
+          ) {
+            daysMerged += 1;
+            dirty = true;
+          }
+        }
+      }
+
+      if (dirty) {
+        analyticsStore.hourly.sort((a, b) => a.hourKey.localeCompare(b.hourKey));
+        sanitizeAndNormalizeAnalyticsStore();
+        pruneOldAnalytics();
+        safeWriteJson(ANALYTICS_FILE, analyticsStore);
+      }
+      lastFirestoreHydrateAt = Date.now();
+      return { ok: true, daysMerged, snapshotsMerged };
+    } catch {
+      return { ok: false, daysMerged, snapshotsMerged };
+    } finally {
+      firestoreHydrateInflight = null;
+    }
+  })();
+
+  return firestoreHydrateInflight;
+}
+
+export function exportAnalyticsBackup() {
+  loadStoresFromDisk();
+  const days = Object.keys(analyticsStore.daily).sort();
+  return {
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    coverage: {
+      earliestDate: days[0] || getRiyadhDateKey(),
+      latestDate: days[days.length - 1] || getRiyadhDateKey(),
+      totalDaysTracked: days.length,
+      totalHourlyBuckets: analyticsStore.hourly.length,
+    },
+    hourly: analyticsStore.hourly,
+    daily: analyticsStore.daily,
+  };
+}
+
+export function importAnalyticsBackupMergeOnly(payload: unknown): {
+  ok: boolean;
+  daysMerged: number;
+  hoursMerged: number;
+  totalDaysTracked: number;
+  error?: string;
+} {
+  loadStoresFromDisk();
+  if (!payload || typeof payload !== 'object') {
+    return { ok: false, daysMerged: 0, hoursMerged: 0, totalDaysTracked: Object.keys(analyticsStore.daily).length, error: 'صيغة الملف غير صالحة.' };
+  }
+  const obj = payload as { hourly?: unknown; daily?: unknown };
+  let daysMerged = 0;
+  let hoursMerged = 0;
+
+  if (obj.daily && typeof obj.daily === 'object' && !Array.isArray(obj.daily)) {
+    for (const [k, v] of Object.entries(obj.daily as Record<string, Partial<DailyStatBucket>>)) {
+      if (!v || typeof v !== 'object') continue;
+      if (mergeDailyBucketMonotonic({ ...v, dayKey: v.dayKey || k })) {
+        daysMerged += 1;
+      }
+    }
+  }
+  if (Array.isArray(obj.hourly)) {
+    for (const h of obj.hourly.slice(0, MAX_HOURLY_ENTRIES * 2)) {
+      if (!h || typeof h !== 'object') continue;
+      const rec = h as Partial<HourlyStatBucket>;
+      if (rec.hourKey && mergeHourlyBucketMonotonic({ ...rec, hourKey: rec.hourKey })) {
+        hoursMerged += 1;
+      }
+    }
+  }
+
+  sanitizeAndNormalizeAnalyticsStore();
+  pruneOldAnalytics();
+  safeWriteJson(ANALYTICS_FILE, analyticsStore);
+
+  return {
+    ok: true,
+    daysMerged,
+    hoursMerged,
+    totalDaysTracked: Object.keys(analyticsStore.daily).length,
+  };
+}

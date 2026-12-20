@@ -137,7 +137,8 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
 }) => {
   const t = TRANSLATIONS[lang];
   const [isMultiMode, setIsMultiMode] = useState(multiChannels.length > 1);
-  const [multiLayout, setMultiLayout] = useState<'grid' | 'focus'>('grid');
+  const [multiLayout, setMultiLayout] = useState<'grid' | 'focus' | 'compare2'>('grid');
+  const [syncLiveNonce, setSyncLiveNonce] = useState(0);
   const [theaterMode, setTheaterMode] = useState(false);
   const [cinemaDimmer, setCinemaDimmer] = useState(false);
   const [unmutedSlug, setUnmutedSlug] = useState<string>(activeChannel?.slug || '');
@@ -495,8 +496,10 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   };
 
   const handleCopyPlatformLink = async () => {
-    const replayParam = activeReplay ? `&replay=${encodeURIComponent(activeReplay.id)}` : '';
-    const platformUrl = `${window.location.origin}/?channel=${encodeURIComponent(activeChannel.slug)}${replayParam}`;
+    const cleanSlug = encodeURIComponent(activeChannel.slug);
+    const platformUrl = activeReplay
+      ? `${window.location.origin}/${cleanSlug}?replay=${encodeURIComponent(activeReplay.id)}`
+      : `${window.location.origin}/${cleanSlug}`;
     await copyWithFeedback(platformUrl, 'platform');
   };
 
@@ -796,6 +799,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 captionsEnabled={captionsEnabled}
                 onToggleCaptions={onToggleCaptions}
                 siteConfig={siteConfig}
+                isAdmin={isAdmin}
                 isTheater={theaterMode}
                 seekRequest={seekRequest}
                 onExitReplay={() => setActiveReplay(null)}
@@ -803,6 +807,8 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 onToggleTheater={() => setTheaterMode((v) => !v)}
                 onChannelRefresh={onSelectActive}
                 onTrackWatchMinute={onTrackWatchMinute}
+                liveChannels={streams}
+                onSwitchChannel={onSelectActive}
               />
             </div>
 
@@ -1463,7 +1469,35 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                   )}
                   <span className="relative z-10">{lang === 'ar' ? 'تركيز 1+3' : 'Focus 1+3'}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpotlightSlug(null);
+                    setMultiLayout('compare2');
+                  }}
+                  className={`relative px-2.5 py-1 rounded-lg transition-colors ${
+                    multiLayout === 'compare2' ? 'text-white' : ''
+                  }`}
+                >
+                  {multiLayout === 'compare2' && (
+                    <motion.span
+                      layoutId="rfMultiLayoutPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-lg rf-btn-primary"
+                    />
+                  )}
+                  <span className="relative z-10">{lang === 'ar' ? 'مقارنة 2 قنوات' : 'Compare 2'}</span>
+                </button>
               </div>
+              {multiLayout === 'compare2' && (
+                <button
+                  type="button"
+                  onClick={() => setSyncLiveNonce((n) => n + 1)}
+                  className="min-h-[34px] px-3 py-1 rounded-xl bg-[#2EE6A6]/18 hover:bg-[#2EE6A6]/30 border border-[#2EE6A6]/40 text-[#9BF8D4] text-[11px] font-bold whitespace-nowrap transition-colors"
+                >
+                  {lang === 'ar' ? 'مزامنة المباشر' : 'Sync Live'}
+                </button>
+              )}
             </div>
 
             {slots.length < maxMultiSlots && (
@@ -1496,14 +1530,14 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                   : 'grid-cols-1 md:grid-cols-2'
             }`}
           >
-            {slots
+            {(multiLayout === 'compare2' ? slots.slice(0, 2) : slots)
               .filter((s) => !spotlightSlug || s.slug === spotlightSlug)
               .map((ch, idx) => {
                 const isAudioActive = unmutedSlug === ch.slug;
                 return (
                   <motion.div
                     layout
-                    key={ch.slug}
+                    key={`${ch.slug}-${multiLayout === 'compare2' ? syncLiveNonce : 0}`}
                     transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                     className={`rf-surface rf-glass rounded-3xl p-3 space-y-2.5 ${
                       isAudioActive ? 'ring-1 ring-purple-400/45' : ''
@@ -1578,6 +1612,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                       captionsEnabled={captionsEnabled}
                       onToggleCaptions={onToggleCaptions}
                       siteConfig={siteConfig}
+                      isAdmin={isAdmin}
                       mutedExternal={!isAudioActive}
                       compact={!spotlightSlug && !(multiLayout === 'focus' && idx === 0) && slots.length > 1}
                       onUserUnmute={() => setUnmutedSlug(ch.slug)}

@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Language } from '../types';
 import { CheckIcon, CloseIcon, DownloadIcon, ShareIcon, SparkIcon } from './icons/CustomIcons';
-import heroShowcaseImg from '../assets/images/respect_hero_showcase_1797003116269.jpg';
-import streamPlayerImg from '../assets/images/respect_stream_player_1797003117950.jpg';
-import clipsMultiviewImg from '../assets/images/respect_clips_multiview_1797003119193.jpg';
-import chatAlertsImg from '../assets/images/respect_chat_alerts_1797003120213.jpg';
-import quickControlImg from '../assets/images/respect_quick_control_1797003120801.jpg';
+import heroShowcaseImg from '../assets/images/respect_hero_showcase_1797003116269.webp';
+import streamPlayerImg from '../assets/images/respect_stream_player_1797003117950.webp';
+import clipsMultiviewImg from '../assets/images/respect_clips_multiview_1797003119193.webp';
+import chatAlertsImg from '../assets/images/respect_chat_alerts_1797003120213.webp';
+import quickControlImg from '../assets/images/respect_quick_control_1797003120801.webp';
 
 interface ShowcaseGalleryModalProps {
   open: boolean;

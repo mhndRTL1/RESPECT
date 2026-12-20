@@ -66,6 +66,12 @@ interface PlayerHudOverlayProps {
   uptimeText: string;
   showViewers: boolean;
   showTelemetry: boolean;
+  isAdmin?: boolean;
+  liveDvrAvailable?: boolean;
+  liveDvrSubOnly?: boolean;
+  liveDvrDurationSec?: number;
+  isDvrMode?: boolean;
+  dvrLoading?: boolean;
   telemetryOpen: boolean;
   stabilityScore: number;
   fps: number | null;
@@ -97,6 +103,9 @@ interface PlayerHudOverlayProps {
   onSeekTo: (val: number) => void;
   onSkip: (deltaSec: number) => void;
   onJumpToLive: () => void;
+  onDvrJumpBack?: (secondsBack: number) => void;
+  onDvrJumpToStart?: () => void;
+  onExitDvrToLive?: () => void;
   onSelectQuality: (opt: PlayerHudQualityOption | 'Auto') => void;
   onBestQuality: () => void;
   onToggleLock: () => void;
@@ -118,6 +127,8 @@ interface PlayerHudOverlayProps {
   onTogglePip: () => void;
   onToggleTheater?: () => void;
   onToggleFullscreen: () => void;
+  liveChannels?: KickStreamItem[];
+  onSwitchChannel?: (ch: KickStreamItem) => void;
 }
 
 type SettingsTab = 'quality' | 'studio' | 'network';
@@ -163,6 +174,12 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
   uptimeText,
   showViewers,
   showTelemetry,
+  isAdmin = false,
+  liveDvrAvailable = false,
+  liveDvrSubOnly = false,
+  liveDvrDurationSec = 0,
+  isDvrMode = false,
+  dvrLoading = false,
   telemetryOpen,
   stabilityScore,
   fps,
@@ -194,6 +211,9 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
   onSeekTo,
   onSkip,
   onJumpToLive,
+  onDvrJumpBack,
+  onDvrJumpToStart,
+  onExitDvrToLive,
   onSelectQuality,
   onBestQuality,
   onToggleLock,
@@ -215,10 +235,14 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
   onTogglePip,
   onToggleTheater,
   onToggleFullscreen,
+  liveChannels,
+  onSwitchChannel,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('quality');
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [scrubHover, setScrubHover] = useState<{ pct: number; timeSec: number } | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
   );
@@ -246,7 +270,7 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
 
   if (!hasPlaybackUrl) return null;
 
-  const showOverlay = hudVisible || !isPlaying || settingsOpen;
+  const showOverlay = hudVisible || !isPlaying || settingsOpen || switcherOpen;
   const isReplayMode = Boolean(activeReplay?.playbackUrl);
 
   const clampedCurrent = Math.min(seekEnd, Math.max(seekStart, currentTime));
@@ -360,7 +384,7 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
 
           {/* أزرار الحالة العلوية النظيفة */}
           <div className="flex items-center gap-2 shrink-0">
-            {showTelemetry && !isFullscreen && (
+            {isAdmin && showTelemetry && !isFullscreen && (
               <button
                 type="button"
                 onClick={onToggleTelemetry}
@@ -376,6 +400,95 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
                 <span className="hidden sm:inline text-white/75">· {stabilityScore}%</span>
                 {fps !== null && <span className="hidden md:inline text-white/75">· {fps}fps</span>}
               </button>
+            )}
+
+            {liveChannels && liveChannels.length > 1 && onSwitchChannel && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSwitcherOpen((v) => !v);
+                    onSetSettingsOpen(false);
+                  }}
+                  title={isAr ? 'تبديل سريع للقناة' : 'Quick switch channel'}
+                  aria-label={isAr ? 'تبديل سريع للقناة' : 'Quick switch channel'}
+                  className={`min-h-[40px] sm:min-h-[38px] px-3 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    switcherOpen
+                      ? 'bg-[#7A00FF] border-[#C9A8FF]/55 text-white'
+                      : 'bg-black/60 hover:bg-black/85 border-white/15 text-white'
+                  }`}
+                >
+                  <SparkIcon className="w-3.5 h-3.5 text-[#C9A8FF]" />
+                  <span className={isFullscreen ? 'inline' : 'hidden md:inline'}>
+                    {isAr ? 'القنوات' : 'Channels'}
+                  </span>
+                </button>
+                {switcherOpen && (
+                  <div
+                    dir={isAr ? 'rtl' : 'ltr'}
+                    className="absolute top-12 end-0 w-64 max-h-72 overflow-y-auto rf-scroll-clean rounded-2xl bg-[#12101B]/96 rf-glass border border-[#8C00FF]/45 shadow-2xl p-2 space-y-1 z-50"
+                  >
+                    <div className="flex items-center justify-between px-2 py-1 text-[10px] font-bold text-[#C9A8FF]">
+                      <span>{isAr ? 'تبديل بدون خروج من المشغل' : 'Switch without exiting'}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSwitcherOpen(false)}
+                        className="text-white/60 hover:text-white"
+                      >
+                        <CloseIcon className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {liveChannels.map((ch) => {
+                      const active = ch.slug === channel.slug;
+                      return (
+                        <button
+                          key={ch.slug}
+                          type="button"
+                          onClick={() => {
+                            setSwitcherOpen(false);
+                            if (!active) onSwitchChannel(ch);
+                          }}
+                          className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-start transition-colors ${
+                            active
+                              ? 'bg-[#7A00FF]/45 border border-[#C9A8FF]/45 text-white'
+                              : 'hover:bg-white/10 text-white/90 border border-transparent'
+                          }`}
+                        >
+                          <div className="relative shrink-0">
+                            {ch.avatarUrl ? (
+                              <img
+                                src={ch.avatarUrl}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                className="w-7 h-7 rounded-full object-cover"
+                              />
+                            ) : (
+                              <span className="w-7 h-7 rounded-full bg-[#7A00FF]/40 flex items-center justify-center text-[10px] font-bold">
+                                {ch.displayName.slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                            {ch.isLive && (
+                              <span className="absolute -bottom-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-[#2EE6A6] ring-1 ring-[#12101B]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11px] font-bold truncate">{ch.displayName}</div>
+                            <div className="text-[10px] text-white/60 font-tabular truncate">
+                              {ch.isLive
+                                ? `${ch.viewersCount.toLocaleString()} ${isAr ? 'مشاهد' : 'viewers'}`
+                                : isAr
+                                  ? 'أوفلاين'
+                                  : 'Offline'}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
 
             {isReplayMode && onExitReplay ? (
@@ -464,58 +577,228 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
             : 'opacity-0 translate-y-2 pointer-events-none'
         }`}
       >
-        {/* شريط التمرير الزمني DVR / VOD */}
-        {allowDvr && hasSeekRange && (
-          <div className="flex items-center gap-2.5 sm:gap-3 text-[11px] font-tabular text-white px-0.5 py-1">
-            {!isVodDuration && !isReplayMode ? (
+        {/* شريط الترجيع الكامل للبث المباشر DVR (من البداية / قبل ساعة / 30 د / 15 د / 5 د / 30 ث) */}
+        {allowDvr && !compact && !isReplayMode && isChannelLive && (liveDvrAvailable || hasSeekRange || isDvrMode) && (
+          <div
+            dir={isAr ? 'rtl' : 'ltr'}
+            className="flex items-center gap-1.5 overflow-x-auto rf-scroll-clean pb-0.5"
+          >
+            {liveDvrAvailable && onDvrJumpToStart && (
               <button
                 type="button"
-                onClick={isBehindLive ? onJumpToLive : undefined}
-                disabled={!isBehindLive}
-                title={isBehindLive ? t.jumpToLive : t.liveBadge}
-                className={`min-h-[28px] px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
-                  isBehindLive
-                    ? 'bg-[#7A00FF] hover:bg-[#8C00FF] text-white cursor-pointer'
-                    : 'bg-black/55 border border-white/15 text-white cursor-default'
-                }`}
+                disabled={dvrLoading}
+                onClick={onDvrJumpToStart}
+                className="min-h-[28px] px-2.5 rounded-lg bg-white/10 hover:bg-[#7A00FF]/70 border border-white/12 text-[10px] sm:text-[11px] font-bold text-white whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    isBehindLive ? 'bg-amber-300' : 'bg-[#2EE6A6]'
-                  }`}
-                />
-                <span>{isBehindLive ? `-${formatTime(behindLiveSec)} · LIVE` : 'LIVE'}</span>
+                {isAr ? 'من البداية' : 'Start'}
               </button>
-            ) : (
-              <span className="min-w-[44px] text-start text-white/95 font-semibold">
-                {formatTime(clampedCurrent)}
+            )}
+            {onDvrJumpBack && (
+              <>
+                {liveDvrAvailable && liveDvrDurationSec >= 3600 && (
+                  <button
+                    type="button"
+                    disabled={dvrLoading}
+                    onClick={() => onDvrJumpBack(3600)}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-white/10 hover:bg-[#7A00FF]/70 border border-white/12 text-[10px] sm:text-[11px] font-bold text-white whitespace-nowrap shrink-0 font-tabular transition-colors disabled:opacity-50"
+                  >
+                    {isAr ? '-1 س' : '-1h'}
+                  </button>
+                )}
+                {liveDvrAvailable && liveDvrDurationSec >= 1800 && (
+                  <button
+                    type="button"
+                    disabled={dvrLoading}
+                    onClick={() => onDvrJumpBack(1800)}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-white/10 hover:bg-[#7A00FF]/70 border border-white/12 text-[10px] sm:text-[11px] font-bold text-white whitespace-nowrap shrink-0 font-tabular transition-colors disabled:opacity-50"
+                  >
+                    {isAr ? '-30 د' : '-30m'}
+                  </button>
+                )}
+                {liveDvrAvailable && liveDvrDurationSec >= 900 && (
+                  <button
+                    type="button"
+                    disabled={dvrLoading}
+                    onClick={() => onDvrJumpBack(900)}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-white/10 hover:bg-[#7A00FF]/70 border border-white/12 text-[10px] sm:text-[11px] font-bold text-white whitespace-nowrap shrink-0 font-tabular transition-colors disabled:opacity-50"
+                  >
+                    {isAr ? '-15 د' : '-15m'}
+                  </button>
+                )}
+                {(liveDvrAvailable ? liveDvrDurationSec >= 300 : seekEnd - seekStart >= 300) && (
+                  <button
+                    type="button"
+                    disabled={dvrLoading}
+                    onClick={() => onDvrJumpBack(300)}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-white/10 hover:bg-[#7A00FF]/70 border border-white/12 text-[10px] sm:text-[11px] font-bold text-white whitespace-nowrap shrink-0 font-tabular transition-colors disabled:opacity-50"
+                  >
+                    {isAr ? '-5 د' : '-5m'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={dvrLoading}
+                  onClick={() => onDvrJumpBack(30)}
+                  className="min-h-[28px] px-2.5 rounded-lg bg-white/10 hover:bg-[#7A00FF]/70 border border-white/12 text-[10px] sm:text-[11px] font-bold text-white whitespace-nowrap shrink-0 font-tabular transition-colors disabled:opacity-50"
+                >
+                  {isAr ? '-30 ث' : '-30s'}
+                </button>
+              </>
+            )}
+            {(isDvrMode || isBehindLive) && (
+              <button
+                type="button"
+                onClick={isDvrMode && onExitDvrToLive ? onExitDvrToLive : onJumpToLive}
+                className="min-h-[28px] px-2.5 rounded-lg bg-[#2EE6A6]/20 hover:bg-[#2EE6A6]/35 border border-[#2EE6A6]/45 text-[10px] sm:text-[11px] font-bold text-[#9BF8D4] whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[#2EE6A6] animate-pulse" />
+                <span>{isAr ? 'العودة للمباشر' : 'Back to Live'}</span>
+              </button>
+            )}
+            {dvrLoading && (
+              <span className="text-[10px] font-semibold text-[#C9A8FF] whitespace-nowrap shrink-0 px-1">
+                {isAr ? 'جاري تحميل المقطع...' : 'Loading DVR...'}
               </span>
             )}
-
-            <input
-              type="range"
-              min={seekStart}
-              max={seekEnd}
-              step={0.5}
-              value={clampedCurrent}
-              onChange={(e) => onSeekTo(parseFloat(e.target.value))}
-              aria-label="Seek timeline"
-              style={
-                {
-                  '--range-pct': `${seekPct}%`,
-                  '--range-color': isBehindLive || isReplayMode ? '#8C00FF' : '#2EE6A6',
-                } as React.CSSProperties
-              }
-              className="rf-range flex-1"
-            />
-
-            <span className="min-w-[42px] text-end text-white/80">
-              {isVodDuration || isReplayMode
-                ? formatTime(seekEnd)
-                : formatTime(seekEnd - seekStart)}
-            </span>
+            {!liveDvrAvailable && liveDvrSubOnly && (
+              <span className="text-[10px] font-medium text-amber-200/80 whitespace-nowrap shrink-0 px-1">
+                {isAr ? 'الأرشيف الكامل للمشتركين فقط' : 'Full DVR sub-only'}
+              </span>
+            )}
           </div>
         )}
+
+        {/* شريط التمرير الزمني DVR / VOD (يمتد لكامل البث عند توفر DVR) */}
+        {allowDvr && (hasSeekRange || (liveDvrAvailable && liveDvrDurationSec > 10)) && (() => {
+          const useFullLiveTimeline =
+            !isReplayMode && !isDvrMode && liveDvrAvailable && liveDvrDurationSec > Math.max(seekEnd - seekStart, 30);
+          const timelineMin = useFullLiveTimeline ? 0 : seekStart;
+          const timelineMax = useFullLiveTimeline
+            ? liveDvrDurationSec
+            : isDvrMode
+              ? Math.max(seekEnd, liveDvrDurationSec)
+              : seekEnd;
+          const timelineValue = useFullLiveTimeline
+            ? Math.max(0, liveDvrDurationSec - behindLiveSec)
+            : Math.max(timelineMin, Math.min(timelineMax, clampedCurrent));
+          const timelinePct =
+            timelineMax > timelineMin
+              ? Math.min(100, Math.max(0, ((timelineValue - timelineMin) / (timelineMax - timelineMin)) * 100))
+              : 100;
+
+          return (
+            <div className="flex items-center gap-2.5 sm:gap-3 text-[11px] font-tabular text-white px-0.5 py-1">
+              {!isVodDuration && !isReplayMode && !isDvrMode ? (
+                <button
+                  type="button"
+                  onClick={isBehindLive ? onJumpToLive : undefined}
+                  disabled={!isBehindLive}
+                  title={isBehindLive ? t.jumpToLive : t.liveBadge}
+                  className={`min-h-[28px] px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
+                    isBehindLive
+                      ? 'bg-[#7A00FF] hover:bg-[#8C00FF] text-white cursor-pointer'
+                      : 'bg-black/55 border border-white/15 text-white cursor-default'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isBehindLive ? 'bg-amber-300' : 'bg-[#2EE6A6]'
+                    }`}
+                  />
+                  <span>{isBehindLive ? `-${formatTime(behindLiveSec)} · LIVE` : 'LIVE'}</span>
+                </button>
+              ) : isDvrMode ? (
+                <button
+                  type="button"
+                  onClick={onExitDvrToLive || onJumpToLive}
+                  title={t.jumpToLive}
+                  className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-[#7A00FF] hover:bg-[#8C00FF] text-white font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
+                  <span>{behindLiveSec > 8 ? `DVR · -${formatTime(behindLiveSec)}` : 'LIVE'}</span>
+                </button>
+              ) : (
+                <span className="min-w-[44px] text-start text-white/95 font-semibold">
+                  {formatTime(clampedCurrent)}
+                </span>
+              )}
+
+              <div
+                className="relative flex-1 flex items-center"
+                onPointerMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                  const timeSec = timelineMin + ratio * Math.max(0.1, timelineMax - timelineMin);
+                  setScrubHover({ pct: ratio * 100, timeSec });
+                }}
+                onPointerLeave={() => setScrubHover(null)}
+              >
+                {scrubHover && !compact && (
+                  <div
+                    style={{ left: `clamp(56px, ${scrubHover.pct}%, calc(100% - 56px))` }}
+                    className="pointer-events-none absolute -top-[88px] -translate-x-1/2 z-40 w-28 rounded-xl overflow-hidden bg-[#12101B]/95 border border-[#C9A8FF]/45 shadow-2xl"
+                  >
+                    <div className="relative h-14 bg-black">
+                      {(activeReplay?.thumbnailUrl || channel.thumbnailUrl) && (
+                        <img
+                          src={activeReplay?.thumbnailUrl || channel.thumbnailUrl || ''}
+                          alt=""
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover opacity-85"
+                        />
+                      )}
+                      <span className="absolute top-1 start-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-bold text-[#C9A8FF]">
+                        {isReplayMode ? (activeReplay?.kind === 'clip' ? 'CLIP' : 'VOD') : useFullLiveTimeline || isDvrMode ? 'DVR' : 'LIVE'}
+                      </span>
+                    </div>
+                    <div className="py-1 text-center font-tabular text-[11px] font-bold text-white">
+                      {useFullLiveTimeline || isDvrMode
+                        ? `-${formatTime(Math.max(0, timelineMax - scrubHover.timeSec))}`
+                        : formatTime(scrubHover.timeSec)}
+                    </div>
+                  </div>
+                )}
+                <input
+                  type="range"
+                  min={timelineMin}
+                  max={timelineMax}
+                  step={useFullLiveTimeline || isDvrMode ? 1 : 0.5}
+                  value={timelineValue}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    if (useFullLiveTimeline && onDvrJumpBack) {
+                      const secBack = Math.max(0, liveDvrDurationSec - val);
+                      if (secBack <= 10) {
+                        onJumpToLive();
+                      } else {
+                        onDvrJumpBack(secBack);
+                      }
+                    } else {
+                      onSeekTo(val);
+                    }
+                  }}
+                  aria-label="Seek timeline"
+                  style={
+                    {
+                      '--range-pct': `${timelinePct}%`,
+                      '--range-color': isBehindLive || isReplayMode || isDvrMode ? '#8C00FF' : '#2EE6A6',
+                    } as React.CSSProperties
+                  }
+                  className="rf-range w-full"
+                />
+              </div>
+
+              <span className="min-w-[42px] text-end text-white/80">
+                {useFullLiveTimeline || isDvrMode
+                  ? formatTime(timelineMax)
+                  : isVodDuration || isReplayMode
+                    ? formatTime(seekEnd)
+                    : formatTime(seekEnd - seekStart)}
+              </span>
+            </div>
+          );
+        })()}
 
         {/* صف الأزرار الأساسية فقط — مسافات مريحة وأحجام لمس 44px */}
         <div className="flex items-center justify-between gap-2 text-white">
@@ -663,16 +946,16 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
                   onClick={(e) => e.stopPropagation()}
                   className={
                     useBodyPortal && isMobileViewport
-                      ? 'relative z-10 w-full max-w-lg mx-auto max-h-[82dvh] overflow-y-auto rounded-t-3xl bg-[#12101B]/98 rf-glass border-t border-x border-[#8C00FF]/45 shadow-[0_-18px_50px_rgba(0,0,0,0.85)] px-4 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))] space-y-3 text-xs text-white'
+                      ? 'relative z-10 w-full max-w-lg mx-auto max-h-[82dvh] flex flex-col overflow-hidden rounded-t-3xl bg-[#12101B]/98 rf-glass border-t border-x border-[#8C00FF]/45 shadow-[0_-18px_50px_rgba(0,0,0,0.85)] px-4 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))] space-y-3 text-xs text-white'
                       : useBodyPortal
-                        ? 'relative z-10 w-[340px] max-w-[calc(100vw-24px)] max-h-[min(78vh,540px)] overflow-y-auto rounded-2xl bg-[#12101B]/98 rf-glass border border-[#8C00FF]/45 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.88)] p-3.5 space-y-3 text-xs text-white'
-                        : 'fixed bottom-16 inset-x-3 max-w-md mx-auto max-h-[72dvh] overflow-y-auto rounded-2xl bg-[#12101B]/96 rf-glass border border-[#8C00FF]/45 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.88)] p-3.5 pb-[calc(14px+env(safe-area-inset-bottom))] space-y-3 z-50 text-xs text-white'
+                        ? 'relative z-10 w-[340px] max-w-[calc(100vw-24px)] max-h-[min(78vh,540px)] flex flex-col overflow-hidden rounded-2xl bg-[#12101B]/98 rf-glass border border-[#8C00FF]/45 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.88)] p-3.5 space-y-3 text-xs text-white'
+                        : 'fixed bottom-16 inset-x-3 max-w-md mx-auto max-h-[72dvh] flex flex-col overflow-hidden rounded-2xl bg-[#12101B]/96 rf-glass border border-[#8C00FF]/45 shadow-[0_24px_60px_-10px_rgba(0,0,0,0.88)] p-3.5 pb-[calc(14px+env(safe-area-inset-bottom))] space-y-3 z-50 text-xs text-white'
                   }
                 >
                   {useBodyPortal && isMobileViewport && (
-                    <div className="w-10 h-1.5 rounded-full bg-white/25 mx-auto mb-1" aria-hidden="true" />
+                    <div className="w-10 h-1.5 rounded-full bg-white/25 mx-auto shrink-0" aria-hidden="true" />
                   )}
-                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10 shrink-0">
                     <div className="flex items-center gap-1 flex-1 bg-white/5 p-1 rounded-xl">
                     {(
                       [
@@ -707,7 +990,7 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
 
                 {/* تبويب الجودة — شبكة مضغوطة وواضحة بدون أي فراغات أو قص */}
                 {settingsTab === 'quality' && (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5 min-h-0 overflow-y-auto rf-scroll-clean pr-0.5">
                     <button
                       type="button"
                       onClick={onBestQuality}
@@ -781,7 +1064,7 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
 
                 {/* تبويب الأدوات والاستوديو (بأزرار واضحة ومسمّاة بالكامل) */}
                 {settingsTab === 'studio' && (
-                  <div className="space-y-3">
+                  <div className="space-y-3 min-h-0 overflow-y-auto rf-scroll-clean pr-0.5">
                     {/* أزرار سريعة واضحة بالاسم والأيقونة */}
                     <div className="grid grid-cols-2 gap-1.5">
                       {onSaveBookmark && (
@@ -971,7 +1254,7 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
 
                 {/* تبويب الشبكة والأداء */}
                 {settingsTab === 'network' && (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5 min-h-0 overflow-y-auto rf-scroll-clean pr-0.5">
                     <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/5 font-tabular text-[11px]">
                       <div>
                         <span className="text-white/55 block">{t.bufferHealth}</span>
@@ -1048,20 +1331,22 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
                       <span>{smartContinuity ? 'ON' : 'OFF'}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={onToggleProxy}
-                      className={`w-full min-h-[40px] px-3 rounded-xl flex items-center justify-between font-bold transition-colors ${
-                        useProxy
-                          ? 'bg-emerald-500/20 border border-emerald-400/35 text-emerald-200'
-                          : 'bg-white/10 hover:bg-white/15'
-                      }`}
-                    >
-                      <span>{isAr ? 'مسار البروكسي الآمن' : 'Safe HLS Proxy'}</span>
-                      <span>{useProxy ? 'PROXY' : 'DIRECT'}</span>
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={onToggleProxy}
+                        className={`w-full min-h-[40px] px-3 rounded-xl flex items-center justify-between font-bold transition-colors ${
+                          useProxy
+                            ? 'bg-emerald-500/20 border border-emerald-400/35 text-emerald-200'
+                            : 'bg-white/10 hover:bg-white/15'
+                        }`}
+                      >
+                        <span>{isAr ? 'مسار البروكسي الآمن' : 'Safe HLS Proxy'}</span>
+                        <span>{useProxy ? 'PROXY' : 'DIRECT'}</span>
+                      </button>
+                    )}
 
-                    {showTelemetry && (
+                    {isAdmin && showTelemetry && (
                       <button
                         type="button"
                         onClick={() => {

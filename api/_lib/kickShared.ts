@@ -1559,6 +1559,191 @@ export async function fetchKickReplaysReal(
   return { ok: true, vods, clips };
 }
 
+export interface KickLiveDvrInfo {
+  id: string;
+  playbackUrl: string;
+  startedAt: string;
+  durationSec: number;
+  title: string;
+  thumbnailUrl: string;
+  isLiveRecording: boolean;
+  externalUrl: string;
+}
+
+export async function fetchKickLiveDvrReal(slug: string): Promise<{
+  ok: boolean;
+  available: boolean;
+  dvr: KickLiveDvrInfo | null;
+  reason?: string;
+}> {
+  const channelRes = await fetchKickChannelReal(slug).catch(() => null);
+  const channel = channelRes?.channel;
+  const channelId = channel?.kickChannelId ?? null;
+  const apiSlug = channel?.username || slug;
+
+  if (!channel || !channel.isLive) {
+    return { ok: true, available: false, dvr: null, reason: 'offline' };
+  }
+
+  const startedMs = channel.startedAt ? new Date(channel.startedAt).getTime() : 0;
+  const elapsedSec = startedMs > 0 ? Math.max(0, Math.floor((Date.now() - startedMs) / 1000)) : 0;
+
+  const [webVideosData, v2VideosData] = await Promise.all([
+    channelId
+      ? fetchJsonWithTimeout(
+          `https://web.kick.com/api/v1/channels/${channelId}/videos`,
+          KICK_WEB_HEADERS,
+          `livedvr_web:${channelId}`,
+          3200,
+          15_000
+        ).then((r) => (r.status === 200 ? r.data : null))
+      : Promise.resolve(null),
+    fetchKickAnyThroughProxyOrDirect(
+      `https://kick.com/api/v2/channels/${encodeURIComponent(apiSlug)}/videos`,
+      `livedvr_v2:${apiSlug}`,
+      15_000
+    ),
+  ]);
+
+  const webVideosArr =
+    webVideosData &&
+    typeof webVideosData === 'object' &&
+    Array.isArray((webVideosData as { data?: unknown }).data)
+      ? ((webVideosData as { data: Array<Record<string, unknown>> }).data)
+      : [];
+
+  const v2List = Array.isArray(v2VideosData) ? (v2VideosData as Array<Record<string, unknown>>) : [];
+
+  const isSameSession = (isoStr: string | undefined): boolean => {
+    if (!isoStr || startedMs <= 0) return false;
+    const t = new Date(isoStr).getTime();
+    if (!Number.isFinite(t)) return false;
+    return Math.abs(t - startedMs) <= 20 * 60_000;
+  };
+
+  // 1) Prefer web.kick.com video entry marked is_live or matching startedAt
+  if (webVideosArr.length > 0 && channelId) {
+    const liveCandidate =
+      webVideosArr.find((v) => v.is_live === true) ||
+      webVideosArr.find((v) => typeof v.start_time === 'string' && isSameSession(v.start_time));
+
+    if (liveCandidate) {
+      const status = typeof liveCandidate.status === 'string' ? liveCandidate.status : 'public';
+      if (status === 'sub_only' || status === 'subscriber_only') {
+        return { ok: true, available: false, dvr: null, reason: 'sub_only' };
+      }
+      const vidId = String(liveCandidate.id || '');
+      let recUrl =
+        typeof liveCandidate.recording_url === 'string' &&
+        liveCandidate.recording_url.startsWith('https://')
+          ? liveCandidate.recording_url.trim()
+          : '';
+
+      if (!recUrl && vidId) {
+        const detailRes = await fetchJsonWithTimeout(
+          `https://web.kick.com/api/v1/channels/${channelId}/videos/${encodeURIComponent(vidId)}`,
+          KICK_WEB_HEADERS,
+          `livedvr_rec:${channelId}:${vidId}`,
+          3500,
+          15_000
+        );
+        if (detailRes.status === 200 && detailRes.data && typeof detailRes.data === 'object') {
+          const inner = (detailRes.data as { data?: Record<string, unknown> }).data;
+          const candidateUrl =
+            typeof inner?.recording_url === 'string' ? inner.recording_url.trim() : '';
+          if (candidateUrl.startsWith('https://')) {
+            recUrl = candidateUrl;
+          }
+        }
+      }
+
+      if (recUrl) {
+        const durVal = typeof liveCandidate.duration === 'number' ? liveCandidate.duration : 0;
+        const durSec = durVal > 86400 ? Math.round(durVal / 1000) : Math.round(durVal);
+        const startIso =
+          typeof liveCandidate.start_time === 'string'
+            ? liveCandidate.start_time
+            : channel.startedAt || new Date().toISOString();
+        return {
+          ok: true,
+          available: true,
+          dvr: {
+            id: vidId || `live_dvr_${apiSlug}`,
+            playbackUrl: recUrl,
+            startedAt: startIso,
+            durationSec: Math.max(durSec, elapsedSec),
+            title:
+              typeof liveCandidate.title === 'string' && liveCandidate.title.trim()
+                ? liveCandidate.title.trim()
+                : channel.title || channel.displayName,
+            thumbnailUrl: extractThumbnailUrl(liveCandidate.thumbnail) || channel.thumbnailUrl || '',
+            isLiveRecording: true,
+            externalUrl: vidId
+              ? `https://kick.com/${apiSlug}/videos/${vidId}`
+              : `https://kick.com/${apiSlug}`,
+          },
+        };
+      }
+    }
+  }
+
+  // 2) Fallback: v2 videos endpoint marked is_live or matching startedAt
+  if (v2List.length > 0) {
+    const liveV2 =
+      v2List.find((v) => v.is_live === true) ||
+      v2List.find((v) => typeof v.created_at === 'string' && isSameSession(v.created_at));
+
+    if (liveV2) {
+      const videoObj = (liveV2.video && typeof liveV2.video === 'object' ? liveV2.video : {}) as Record<
+        string,
+        unknown
+      >;
+      const subOnly =
+        videoObj.status === 'subscriber_only' ||
+        videoObj.status === 'sub_only' ||
+        videoObj.is_private === true;
+      if (subOnly) {
+        return { ok: true, available: false, dvr: null, reason: 'sub_only' };
+      }
+      const src =
+        typeof liveV2.source === 'string' && liveV2.source.startsWith('https://')
+          ? liveV2.source.trim()
+          : typeof videoObj.s3 === 'string' && videoObj.s3.startsWith('https://')
+            ? videoObj.s3.trim()
+            : '';
+      if (src) {
+        const uuid = typeof videoObj.uuid === 'string' ? videoObj.uuid : String(liveV2.id || '');
+        const durMs = typeof liveV2.duration === 'number' ? liveV2.duration : 0;
+        const durSec = durMs > 10000 ? Math.round(durMs / 1000) : Math.round(durMs);
+        return {
+          ok: true,
+          available: true,
+          dvr: {
+            id: uuid || `live_dvr_${apiSlug}`,
+            playbackUrl: src,
+            startedAt:
+              typeof liveV2.created_at === 'string'
+                ? liveV2.created_at
+                : channel.startedAt || new Date().toISOString(),
+            durationSec: Math.max(durSec, elapsedSec),
+            title:
+              typeof liveV2.session_title === 'string' && liveV2.session_title.trim()
+                ? liveV2.session_title.trim()
+                : channel.title || channel.displayName,
+            thumbnailUrl: extractThumbnailUrl(liveV2.thumbnail) || channel.thumbnailUrl || '',
+            isLiveRecording: true,
+            externalUrl: uuid
+              ? `https://kick.com/${apiSlug}/videos/${uuid}`
+              : `https://kick.com/${apiSlug}`,
+          },
+        };
+      }
+    }
+  }
+
+  return { ok: true, available: false, dvr: null, reason: 'not_recorded_yet' };
+}
+
 export interface KickLiveChatMessageServer {
   id: string;
   authorName: string;

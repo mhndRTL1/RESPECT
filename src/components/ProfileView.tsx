@@ -30,6 +30,7 @@ interface ProfileViewProps {
   onOpenAuth: () => void;
   onNotify: (title: string, body: string) => void;
   onWatchSlug?: (slug: string) => void;
+  onOpenCommunity?: () => void;
 }
 
 const WINDOW_DURATION_MS = 24 * 60 * 60 * 1000;
@@ -52,6 +53,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenAuth,
   onNotify,
   onWatchSlug,
+  onOpenCommunity,
 }) => {
   const t = TRANSLATIONS[lang];
 
@@ -373,6 +375,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
       </section>
+
+      {onOpenCommunity && (
+        <section className="rf-surface rf-glass rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 border border-purple-400/25">
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-purple-950 dark:text-white">
+              {lang === 'ar' ? 'ملفك في مجتمع ريسبكت' : 'Your Respect Community Hub'}
+            </div>
+            <p className="text-xs text-purple-700/80 dark:text-purple-200/75 mt-0.5 leading-relaxed">
+              {lang === 'ar'
+                ? 'النقاط، الأوسمة، القروب الرئيسي، التصويتات، سؤال وجواب، والرسائل الخاصة مربوطة تلقائياً بهذا الحساب.'
+                : 'Points, badges, group chat, polls, Q&A, and direct messages are automatically linked to this account.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenCommunity}
+            className="min-h-[40px] px-4 py-2 rounded-2xl rf-btn-primary text-xs font-bold shrink-0 cursor-pointer"
+          >
+            {lang === 'ar' ? 'افتح مجتمع ريسبكت' : 'Open Community'}
+          </button>
+        </section>
+      )}
 
       {/* شارات الإنجاز الحقيقية */}
       <section className="rf-surface rf-glass rounded-3xl p-5 space-y-3">

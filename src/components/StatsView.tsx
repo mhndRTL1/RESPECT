@@ -21,6 +21,7 @@ import {
   StudioRangeKey,
 } from '../lib/statsImageStudio';
 import { StatsImageStudioModal } from './StatsImageStudioModal';
+import { AnalyticsInsightsPanel } from './AnalyticsInsightsPanel';
 import {
   CameraIcon,
   CheckIcon,
@@ -535,9 +536,9 @@ export const StatsView: React.FC<StatsViewProps> = ({
       const byDay = new Map<string, StatsHistorySeriesPoint>();
       serverSeries.forEach((pt) => byDay.set(pt.key, pt));
       matchingDailyDocs.forEach((docItem) => {
-        // فقط أضف الأيام غير الموجودة في سجل الخادم لتفادي تلويث الذروات المحسوبة بدقة
-        if (!byDay.has(docItem.dayKey)) {
-          const docHours = Number((docItem.totalLiveMinutes / 60).toFixed(1));
+        const docHours = Number((docItem.totalLiveMinutes / 60).toFixed(1));
+        const existing = byDay.get(docItem.dayKey);
+        if (!existing) {
           byDay.set(docItem.dayKey, {
             key: docItem.dayKey,
             label: docItem.dayKey.slice(5, 10),
@@ -546,8 +547,28 @@ export const StatsView: React.FC<StatsViewProps> = ({
             peakViewers: docItem.peakViewers,
             activeChannels: docItem.activeChannelsMax,
             liveHours: docHours,
+            samplesCount: docItem.samplesCount,
             topChannelSlug: docItem.top1Slug || '',
             topChannelName: docItem.top1Name || docItem.top1Slug || '—',
+          });
+        } else {
+          // Non-destructive monotonic merge: a fresh container restart must never lower stored metrics
+          const docHasMoreSamples = (docItem.samplesCount || 0) > (existing.samplesCount || 0);
+          byDay.set(docItem.dayKey, {
+            ...existing,
+            peakViewers: Math.max(existing.peakViewers, docItem.peakViewers),
+            activeChannels: Math.max(existing.activeChannels, docItem.activeChannelsMax),
+            liveHours: Math.max(existing.liveHours, docHours),
+            avgViewers:
+              docHasMoreSamples && docItem.avgViewers > 0
+                ? docItem.avgViewers
+                : existing.avgViewers || docItem.avgViewers,
+            samplesCount: Math.max(existing.samplesCount || 0, docItem.samplesCount || 0),
+            topChannelSlug: existing.topChannelSlug || docItem.top1Slug || '',
+            topChannelName:
+              existing.topChannelName && existing.topChannelName !== '—'
+                ? existing.topChannelName
+                : docItem.top1Name || docItem.top1Slug || '—',
           });
         }
       });
@@ -902,6 +923,12 @@ export const StatsView: React.FC<StatsViewProps> = ({
       {/* التبويب 1: النظرة الحية والأرشيف الزمني الموثّق */}
       {activeTab === 'overview' && (
         <>
+          <AnalyticsInsightsPanel
+            streams={streams}
+            lang={lang}
+            onWatchSlug={onWatchSlug}
+            onOpenCompare={() => setActiveTab('compare')}
+          />
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div className="rounded-2xl bg-white/95 dark:bg-[#171422] border border-purple-500/15 dark:border-white/[0.08] border-t-2 border-t-[#8C00FF] p-4 sm:p-5 space-y-2 shadow-sm">
               <div className="flex items-center justify-between gap-2">

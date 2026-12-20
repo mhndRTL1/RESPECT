@@ -32,7 +32,15 @@ interface SettingsViewProps {
   onSignOut: () => void;
   onOpenAuth: () => void;
   onOpenProfile: () => void;
+  onOpenTour?: () => void;
+  onOpenFeedback?: () => void;
+  onOpenLegal?: () => void;
+  onOpenViewerCard?: () => void;
 }
+
+const HOME_ORDER_KEY = 'rf_home_order_v1';
+const EXTREME_SAVER_KEY = 'rf_extreme_saver_v1';
+const DEFAULT_HOME_ORDER = ['live', 'featured', 'favorites', 'community'];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
@@ -48,6 +56,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSignOut,
   onOpenAuth,
   onOpenProfile,
+  onOpenTour,
+  onOpenFeedback,
+  onOpenLegal,
+  onOpenViewerCard,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
@@ -742,6 +754,276 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
       </section>
+
+      {/* التخصيص والأدوات الإضافية (#70, #73, #74, #85, #88, #96, #97, #100) */}
+      <ExtraSettingsTools
+        lang={lang}
+        onOpenTour={onOpenTour}
+        onOpenFeedback={onOpenFeedback}
+        onOpenLegal={onOpenLegal}
+        onOpenViewerCard={onOpenViewerCard}
+      />
     </div>
+  );
+};
+
+interface ExtraSettingsToolsProps {
+  lang: Language;
+  onOpenTour?: () => void;
+  onOpenFeedback?: () => void;
+  onOpenLegal?: () => void;
+  onOpenViewerCard?: () => void;
+}
+
+const ExtraSettingsTools: React.FC<ExtraSettingsToolsProps> = ({
+  lang,
+  onOpenTour,
+  onOpenFeedback,
+  onOpenLegal,
+  onOpenViewerCard,
+}) => {
+  const isAr = lang === 'ar';
+  const [extremeSaver, setExtremeSaver] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(EXTREME_SAVER_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [homeOrder, setHomeOrder] = useState<string[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(HOME_ORDER_KEY) || '[]') as string[];
+      if (Array.isArray(raw) && raw.length === DEFAULT_HOME_ORDER.length) {
+        const valid = raw.filter((k) => DEFAULT_HOME_ORDER.includes(k));
+        if (valid.length === DEFAULT_HOME_ORDER.length) return valid;
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_HOME_ORDER;
+  });
+  const [cacheNotice, setCacheNotice] = useState('');
+
+  const sectionLabels: Record<string, string> = isAr
+    ? {
+        live: 'البثوث المباشرة',
+        featured: 'القنوات المميزة',
+        favorites: 'مفضلتك السريعة',
+        community: 'نشاط المجتمع',
+      }
+    : {
+        live: 'Live Streams',
+        featured: 'Featured Channels',
+        favorites: 'Quick Favorites',
+        community: 'Community Activity',
+      };
+
+  const toggleExtremeSaver = () => {
+    const next = !extremeSaver;
+    setExtremeSaver(next);
+    try {
+      localStorage.setItem(EXTREME_SAVER_KEY, next ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  };
+
+  const moveOrder = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= homeOrder.length) return;
+    const next = [...homeOrder];
+    const tmp = next[index];
+    next[index] = next[target];
+    next[target] = tmp;
+    setHomeOrder(next);
+    try {
+      localStorage.setItem(HOME_ORDER_KEY, JSON.stringify(next));
+      window.dispatchEvent(new Event('rf-home-order-updated'));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleClearCache = async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      const tempKeys = [
+        'rf_vod_pos_v1',
+        'rf_net_quality_v1',
+        'rf_offline_favs_v1',
+      ];
+      tempKeys.forEach((k) => localStorage.removeItem(k));
+      setCacheNotice(
+        isAr
+          ? 'تم مسح الكاش المؤقت بنجاح مع الاحتفاظ بحسابك وإعداداتك.'
+          : 'Temporary cache cleared while keeping your account and settings.'
+      );
+    } catch {
+      setCacheNotice(isAr ? 'تعذر مسح الكاش في هذا المتصفح.' : 'Could not clear cache here.');
+    }
+    window.setTimeout(() => setCacheNotice(''), 4000);
+  };
+
+  return (
+    <section className="rf-surface rf-glass rounded-3xl p-5 space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-extrabold">
+          {isAr ? 'التخصيص والأدوات الإضافية' : 'Extra Customization & Tools'}
+        </h3>
+      </div>
+
+      {/* #73 وضع توفير البيانات الأقصى */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <span className="text-sm font-bold block">
+            {isAr ? 'وضع توفير البيانات الأقصى' : 'Extreme Data Saver'}
+          </span>
+          <span className="text-xs text-purple-700/75 dark:text-purple-200/75">
+            {isAr
+              ? 'يقلل من تحميل الصور المصغرة الإضافية والحركات لتوفير باقة الإنترنت.'
+              : 'Reduces extra thumbnails and animations to save mobile data.'}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={toggleExtremeSaver}
+          className={`min-h-[42px] px-4 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer ${
+            extremeSaver ? 'rf-btn-primary' : 'rf-surface-soft'
+          }`}
+        >
+          {extremeSaver ? 'ON' : 'OFF'}
+        </button>
+      </div>
+
+      <div className="h-px bg-purple-200/70 dark:bg-purple-300/15" />
+
+      {/* #97 ترتيب أقسام الصفحة الرئيسية */}
+      <div className="space-y-2.5">
+        <div className="text-sm font-bold">
+          {isAr ? 'ترتيب أقسام الرئيسية' : 'Home Section Order'}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {homeOrder.map((key, idx) => (
+            <div
+              key={key}
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl rf-surface-soft text-xs font-bold"
+            >
+              <span className="truncate">
+                {idx + 1}. {sectionLabels[key] || key}
+              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={idx === 0}
+                  onClick={() => moveOrder(idx, -1)}
+                  aria-label={isAr ? 'تحريك لأعلى' : 'Move up'}
+                  className="min-w-[30px] min-h-[30px] rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === homeOrder.length - 1}
+                  onClick={() => moveOrder(idx, 1)}
+                  aria-label={isAr ? 'تحريك لأسفل' : 'Move down'}
+                  className="min-w-[30px] min-h-[30px] rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                >
+                  ↓
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="h-px bg-purple-200/70 dark:bg-purple-300/15" />
+
+      {/* #74 دليل التثبيت المخصص للآيفون والأندرويد */}
+      <div className="space-y-2.5">
+        <div className="text-sm font-bold">
+          {isAr ? 'إضافة الموقع للشاشة الرئيسية' : 'Add Site to Home Screen'}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="rounded-2xl rf-surface-soft p-3.5 space-y-1">
+            <div className="font-extrabold text-[#7A00FF] dark:text-[#C9A8FF]">
+              iPhone (Safari)
+            </div>
+            <p className="opacity-85 leading-relaxed">
+              {isAr
+                ? 'اضغط زر المشاركة أسفل المتصفح ثم اختر «إضافة إلى الشاشة الرئيسية» للفتح السريع بملء الشاشة.'
+                : 'Tap the Share button at the bottom of Safari, then select "Add to Home Screen".'}
+            </p>
+          </div>
+          <div className="rounded-2xl rf-surface-soft p-3.5 space-y-1">
+            <div className="font-extrabold text-[#047857] dark:text-[#2EE6A6]">
+              Android (Chrome)
+            </div>
+            <p className="opacity-85 leading-relaxed">
+              {isAr
+                ? 'اضغط قائمة النقاط الثلاث أعلى المتصفح ثم اختر «تثبيت التطبيق» أو «إضافة للشاشة الرئيسية».'
+                : 'Tap the three-dot menu in Chrome, then choose "Install app" or "Add to Home screen".'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="h-px bg-purple-200/70 dark:bg-purple-300/15" />
+
+      {/* #85, #88, #96, #70, #100 أزرار سريعة */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={handleClearCache}
+          className="min-h-[42px] px-4 py-2 rounded-xl rf-surface-soft hover:bg-purple-500/15 text-xs font-bold cursor-pointer"
+        >
+          {isAr ? 'مسح الكاش المؤقت' : 'Clear Local Cache'}
+        </button>
+        {onOpenViewerCard && (
+          <button
+            type="button"
+            onClick={onOpenViewerCard}
+            className="min-h-[42px] px-4 py-2 rounded-xl rf-surface-soft hover:bg-purple-500/15 text-xs font-bold cursor-pointer"
+          >
+            {isAr ? 'بطاقة المشاهد للمشاركة' : 'Shareable Viewer Card'}
+          </button>
+        )}
+        {onOpenTour && (
+          <button
+            type="button"
+            onClick={onOpenTour}
+            className="min-h-[42px] px-4 py-2 rounded-xl rf-surface-soft hover:bg-purple-500/15 text-xs font-bold cursor-pointer"
+          >
+            {isAr ? 'إعادة الجولة التعريفية' : 'Replay Welcome Tour'}
+          </button>
+        )}
+        {onOpenFeedback && (
+          <button
+            type="button"
+            onClick={onOpenFeedback}
+            className="min-h-[42px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold cursor-pointer"
+          >
+            {isAr ? 'اقتراح أو بلاغ مع صور' : 'Feedback / Bug Report'}
+          </button>
+        )}
+        {onOpenLegal && (
+          <button
+            type="button"
+            onClick={onOpenLegal}
+            className="min-h-[42px] px-4 py-2 rounded-xl rf-surface-soft hover:bg-purple-500/15 text-xs font-bold cursor-pointer"
+          >
+            {isAr ? 'الخصوصية والشروط' : 'Privacy & Terms'}
+          </button>
+        )}
+      </div>
+
+      {cacheNotice && (
+        <div className="rounded-xl bg-[#2EE6A6]/15 border border-[#2EE6A6]/35 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-[#2EE6A6]">
+          {cacheNotice}
+        </div>
+      )}
+    </section>
   );
 };

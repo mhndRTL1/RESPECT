@@ -249,20 +249,54 @@ export async function uploadCommunityMedia(
   return { url: fallbackUrl, mediaType: isImage ? 'image' : 'video' };
 }
 
+function normalizeVoiceContentType(rawMime: string): string {
+  const baseMime = (rawMime || '').split(';')[0].trim().toLowerCase();
+  if (
+    baseMime === 'audio/mp4' ||
+    baseMime === 'audio/x-m4a' ||
+    baseMime === 'audio/m4a' ||
+    baseMime === 'audio/aac' ||
+    baseMime === 'video/mp4'
+  ) {
+    return 'audio/mp4';
+  }
+  if (baseMime === 'audio/ogg' || baseMime === 'audio/opus') {
+    return 'audio/ogg';
+  }
+  if (baseMime === 'audio/mpeg' || baseMime === 'audio/mp3') {
+    return 'audio/mpeg';
+  }
+  if (baseMime === 'audio/webm' || baseMime === 'video/webm') {
+    return 'audio/webm';
+  }
+  return ALLOWED_AUDIO_TYPES.includes(baseMime) ? baseMime : 'audio/webm';
+}
+
 export async function uploadVoiceNote(blob: Blob, uid: string): Promise<string> {
-  const baseMime = (blob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
-  const contentType = ALLOWED_AUDIO_TYPES.includes(baseMime) ? baseMime : 'audio/webm';
-  if (blob.size <= 0 || blob.size > FIRESTORE_MEDIA_MAX_BYTES) {
-    throw new Error('الرسالة الصوتية تتجاوز الحد المسموح (600 كيلوبايت) أو فارغة.');
+  const contentType = normalizeVoiceContentType(blob.type);
+  if (blob.size <= 0) {
+    throw new Error('لم يتم التقاط أي صوت. تأكد من الميكروفون وحاول مرة أخرى.');
+  }
+  if (blob.size > FIRESTORE_MEDIA_MAX_BYTES) {
+    throw new Error('حجم البصمة الصوتية تجاوز الحد المسموح (600 كيلوبايت). سجّل مقطعاً أقصر.');
   }
 
+  const normalizedBlob = blob.type === contentType ? blob : new Blob([blob], { type: contentType });
+
   if (!storageUnavailable) {
-    const ext = contentType === 'audio/mp4' ? 'm4a' : contentType === 'audio/ogg' ? 'ogg' : 'webm';
+    const ext =
+      contentType === 'audio/mp4'
+        ? 'm4a'
+        : contentType === 'audio/ogg'
+        ? 'ogg'
+        : contentType === 'audio/mpeg'
+        ? 'mp3'
+        : 'webm';
     const fileId = `${generateSafeId('voc')}.${ext}`;
     const storageRef = ref(storage, `voice/${uid}/${fileId}`);
     try {
       await Promise.race([
-        uploadBytes(storageRef, blob, { contentType }),
+        uploadBytes(storageRef, normalizedBlob, { contentType }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('storage/timeout')), 4500)
         ),
@@ -273,5 +307,19 @@ export async function uploadVoiceNote(blob: Blob, uid: string): Promise<string> 
     }
   }
 
-  return uploadToFirestoreMedia(blob, contentType, uid, 'voice');
+  try {
+    return await uploadToFirestoreMedia(normalizedBlob, contentType, uid, 'voice');
+  } catch (firstErr) {
+    const msg = firstErr instanceof Error ? firstErr.message : '';
+    if (msg.includes('كبيراً') || msg.includes('600')) {
+      throw firstErr;
+    }
+    // Single quick retry on transient network glitch
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    try {
+      return await uploadToFirestoreMedia(normalizedBlob, contentType, uid, 'voice');
+    } catch {
+      throw new Error('تعذر رفع البصمة الصوتية الآن. تحقق من الاتصال وحاول مجدداً.');
+    }
+  }
 }

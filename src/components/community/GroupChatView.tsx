@@ -1,7 +1,10 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   AtSign,
   BarChart3,
+  BellOff,
+  BellRing,
   Check,
   ChevronUp,
   ExternalLink,
@@ -59,6 +62,7 @@ import { PollsSection } from './PollsSection';
 import { QASection } from './QASection';
 import { AdminCrownSvg, ModShieldSvg, RespectLogo } from './RespectLogo';
 import { TopFansSection } from './TopFansSection';
+import { ArchivedMessagesModal } from './ArchivedMessagesModal';
 
 const VoiceNotePlayer = lazy(() =>
   import('./VoiceNotePlayer').then((m) => ({ default: m.VoiceNotePlayer }))
@@ -141,8 +145,32 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
   const memeFileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
+  const voiceBytesRef = useRef(0);
+  const voiceCancelRef = useRef(false);
+  const voiceStreamRef = useRef<MediaStream | null>(null);
   const voiceTimerRef = useRef<number | null>(null);
   const voiceSecondsRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (voiceTimerRef.current) {
+        window.clearInterval(voiceTimerRef.current);
+        voiceTimerRef.current = null;
+      }
+      voiceCancelRef.current = true;
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (voiceStreamRef.current) {
+        voiceStreamRef.current.getTracks().forEach((t) => t.stop());
+        voiceStreamRef.current = null;
+      }
+    };
+  }, []);
 
   const [activeHubTab, setActiveHubTab] = useState<HubTab>(
     deepLinkQuestionId ? 'qa' : 'chat'
@@ -226,14 +254,93 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
   const [checkingKick, setCheckingKick] = useState(false);
   const [togglingDiscussions, setTogglingDiscussions] = useState(false);
 
+  const [mentionsOnly, setMentionsOnly] = useState(false);
+  const [groupMuteUntil, setGroupMuteUntil] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem('rf_group_mute_until_v1') || 0);
+      return Number.isFinite(raw) ? raw : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [showMuteMenu, setShowMuteMenu] = useState(false);
+  const [slowCooldownSec, setSlowCooldownSec] = useState(0);
+  const [failedVoiceDraft, setFailedVoiceDraft] = useState<{
+    blob: Blob;
+    durationSec: number;
+    error: string;
+  } | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [modNotices, setModNotices] = useState<Array<{ id: string; text: string }>>([]);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (slowCooldownSec <= 0) return;
+    const id = window.setInterval(() => {
+      setSlowCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [slowCooldownSec]);
+
+  const setMuteDuration = (hours: number | 'forever' | 0) => {
+    const until =
+      hours === 0
+        ? 0
+        : hours === 'forever'
+          ? Date.now() + 100 * 365 * 24 * 60 * 60 * 1000
+          : Date.now() + hours * 60 * 60 * 1000;
+    setGroupMuteUntil(until);
+    setShowMuteMenu(false);
+    try {
+      if (until === 0) localStorage.removeItem('rf_group_mute_until_v1');
+      else localStorage.setItem('rf_group_mute_until_v1', String(until));
+    } catch {
+      // ignore
+    }
+  };
+
+  const isGroupMuted = groupMuteUntil > Date.now();
+
   const pinnedMessages = useMemo(
     () => groupMessages.filter((m) => m.isPinned),
     [groupMessages]
   );
 
+  const authorMessageCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const m of groupMessages) {
+      map[m.authorId] = (map[m.authorId] || 0) + 1;
+    }
+    return map;
+  }, [groupMessages]);
+
+  const myMentionToken = useMemo(() => {
+    const name = (firebaseUser?.displayName || '').trim().toLowerCase();
+    const emailPrefix = (firebaseUser?.email || '').split('@')[0]?.toLowerCase() || '';
+    return { name, emailPrefix };
+  }, [firebaseUser]);
+
+  const mentionsCount = useMemo(() => {
+    if (!firebaseUser) return 0;
+    return groupMessages.filter((m) => {
+      if (m.authorId === firebaseUser.uid) return false;
+      const body = (m.text || '').toLowerCase();
+      if (!body.includes('@')) return false;
+      if (myMentionToken.name && body.includes(`@${myMentionToken.name}`)) return true;
+      if (myMentionToken.emailPrefix && body.includes(`@${myMentionToken.emailPrefix}`)) return true;
+      return false;
+    }).length;
+  }, [groupMessages, firebaseUser, myMentionToken]);
+
   const visibleMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return groupMessages.filter((m) => {
+      if (mentionsOnly && firebaseUser) {
+        const body = (m.text || '').toLowerCase();
+        const hitName = myMentionToken.name && body.includes(`@${myMentionToken.name}`);
+        const hitEmail = myMentionToken.emailPrefix && body.includes(`@${myMentionToken.emailPrefix}`);
+        if (!hitName && !hitEmail && m.replyToAuthor !== firebaseUser.displayName) return false;
+      }
       if (q) {
         const hay = `${m.authorName} ${m.text} ${m.linkTitle}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -244,7 +351,7 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
       }
       return true;
     });
-  }, [groupMessages, searchQuery, searchDate]);
+  }, [groupMessages, searchQuery, searchDate, mentionsOnly, firebaseUser, myMentionToken]);
 
   useEffect(() => {
     if (!showMemesDrawer) return;
@@ -430,46 +537,144 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
       window.clearInterval(voiceTimerRef.current);
       voiceTimerRef.current = null;
     }
+    voiceCancelRef.current = false;
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
     }
     setIsRecordingVoice(false);
   };
 
+  const cancelVoiceRecording = () => {
+    if (voiceTimerRef.current) {
+      window.clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+    voiceCancelRef.current = true;
+    voiceChunksRef.current = [];
+    voiceBytesRef.current = 0;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (voiceStreamRef.current) {
+      voiceStreamRef.current.getTracks().forEach((t) => t.stop());
+      voiceStreamRef.current = null;
+    }
+    setIsRecordingVoice(false);
+    setVoiceSeconds(0);
+  };
+
   const startVoiceRecording = async () => {
-    if (!firebaseUser || !isVerified) {
+    if (!firebaseUser) {
+      setFeedbackError('يرجى تسجيل الدخول أولاً لإرسال بصمة صوتية.');
       onOpenAuth();
       return;
     }
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setFeedbackError('تسجيل البصمة الصوتية غير مدعوم على هذا المتصفح.');
+    if (!isVerified) {
+      setFeedbackError('يرجى تأكيد حسابك (البريد الإلكتروني) قبل إرسال بصمة صوتية.');
+      onOpenAuth();
+      return;
+    }
+    if (
+      typeof window === 'undefined' ||
+      typeof MediaRecorder === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      setFeedbackError('تسجيل البصمة الصوتية غير مدعوم على هذا المتصفح. جرّب Chrome أو Safari الحديث.');
       return;
     }
     setFeedbackError('');
+    setFeedbackSuccess('');
+
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : '';
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream);
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      voiceStreamRef.current = stream;
+
+      const mimeCandidates = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+        'audio/ogg',
+      ];
+      const preferredMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+          : '';
+
+      let recorder: MediaRecorder;
+      try {
+        const opts: MediaRecorderOptions = { audioBitsPerSecond: 32000 };
+        if (preferredMime) opts.mimeType = preferredMime;
+        recorder = new MediaRecorder(stream, opts);
+      } catch {
+        recorder = preferredMime
+          ? new MediaRecorder(stream, { mimeType: preferredMime })
+          : new MediaRecorder(stream);
+      }
 
       voiceChunksRef.current = [];
+      voiceBytesRef.current = 0;
+      voiceCancelRef.current = false;
       voiceSecondsRef.current = 0;
       setVoiceSeconds(0);
 
       recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) voiceChunksRef.current.push(ev.data);
+        if (ev.data && ev.data.size > 0) {
+          voiceChunksRef.current.push(ev.data);
+          voiceBytesRef.current += ev.data.size;
+          // Auto-stop gracefully before hitting Firestore 600 KB document limit
+          if (voiceBytesRef.current >= 520 * 1024 && recorder.state !== 'inactive') {
+            stopVoiceRecording();
+          }
+        }
+      };
+
+      recorder.onerror = () => {
+        if (voiceTimerRef.current) {
+          window.clearInterval(voiceTimerRef.current);
+          voiceTimerRef.current = null;
+        }
+        stream?.getTracks().forEach((t) => t.stop());
+        voiceStreamRef.current = null;
+        setIsRecordingVoice(false);
+        setFeedbackError('حدث خطأ أثناء تسجيل الصوت. أعد المحاولة.');
       };
 
       recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const duration = Math.max(1, voiceSecondsRef.current);
-        const blob = new Blob(voiceChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        if (blob.size < 200) return;
+        stream?.getTracks().forEach((t) => t.stop());
+        if (voiceStreamRef.current === stream) {
+          voiceStreamRef.current = null;
+        }
+        if (voiceCancelRef.current) {
+          voiceChunksRef.current = [];
+          voiceBytesRef.current = 0;
+          return;
+        }
+        const duration = Math.min(60, Math.max(1, voiceSecondsRef.current));
+        const finalMime = recorder.mimeType || preferredMime || 'audio/webm';
+        const blob = new Blob(voiceChunksRef.current, { type: finalMime });
+        voiceChunksRef.current = [];
+        voiceBytesRef.current = 0;
+
+        if (blob.size < 250) {
+          setFeedbackError('المقطع الصوتي قصير جداً أو فارغ. اضغط وتحدث لبضع ثوانٍ.');
+          return;
+        }
 
         setUploadingMedia(true);
         try {
@@ -481,16 +686,20 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
             audioDurationSec: duration,
             replyTo,
           });
+          setFailedVoiceDraft(null);
           setReplyTo(null);
         } catch (err) {
-          setFeedbackError(err instanceof Error ? err.message : 'تعذر إرسال البصمة الصوتية.');
+          const msg = err instanceof Error ? err.message : 'تعذر إرسال البصمة الصوتية.';
+          setFailedVoiceDraft({ blob, durationSec: duration, error: msg });
+          setFeedbackError(msg);
         } finally {
           setUploadingMedia(false);
         }
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      // Use a 250ms timeslice so mobile Safari/Chrome flush chunks reliably before stop
+      recorder.start(250);
       setIsRecordingVoice(true);
 
       voiceTimerRef.current = window.setInterval(() => {
@@ -500,8 +709,21 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
           stopVoiceRecording();
         }
       }, 1000);
-    } catch {
-      setFeedbackError('يرجى السماح بالوصول للميكروفون لتسجيل بصمة صوتية.');
+    } catch (err) {
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        voiceStreamRef.current = null;
+      }
+      const errName = err instanceof DOMException ? err.name : '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setFeedbackError('تم رفض صلاحية الميكروفون. فعّل الميكروفون من إعدادات المتصفح ثم أعد المحاولة.');
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        setFeedbackError('لم يتم العثور على ميكروفون متصل بجهازك.');
+      } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+        setFeedbackError('الميكروفون مستخدم حالياً في تطبيق آخر. أغلقه وحاول مجدداً.');
+      } else {
+        setFeedbackError('يرجى السماح بالوصول للميكروفون لتسجيل بصمة صوتية.');
+      }
     }
   };
 
@@ -600,10 +822,38 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
       setAttachedLinkUrl('');
       setAttachedLinkTitle('');
       setReplyTo(null);
+      if (!isStaff && (settings.slowModeSeconds || 0) > 0) {
+        setSlowCooldownSec(settings.slowModeSeconds || 0);
+      }
     } catch (err) {
       setFeedbackError(err instanceof Error ? err.message : 'فشل إرسال الرسالة، حاول مجدداً.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleRetryFailedVoice = async () => {
+    if (!failedVoiceDraft || !firebaseUser) return;
+    setUploadingMedia(true);
+    setFeedbackError('');
+    try {
+      const url = await uploadVoiceNote(failedVoiceDraft.blob, firebaseUser.uid);
+      await sendGroupMessage({
+        text: '',
+        mediaUrl: url,
+        mediaType: 'audio',
+        audioDurationSec: failedVoiceDraft.durationSec,
+        replyTo,
+      });
+      setFailedVoiceDraft(null);
+      setReplyTo(null);
+      setFeedbackSuccess('تمت إعادة إرسال البصمة الصوتية بنجاح.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذرت إعادة إرسال البصمة الصوتية.';
+      setFailedVoiceDraft((prev) => (prev ? { ...prev, error: msg } : null));
+      setFeedbackError(msg);
+    } finally {
+      setUploadingMedia(false);
     }
   };
 
@@ -832,6 +1082,17 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                 </>
               )}
 
+              {canModerate && (
+                <button
+                  type="button"
+                  onClick={() => setArchiveOpen(true)}
+                  className="min-h-[34px] px-3 rounded-xl bg-[#08080B] hover:bg-white/5 border border-white/15 text-[11px] font-semibold text-amber-200 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Archive className="w-3.5 h-3.5 text-amber-300" />
+                  <span>الأرشيف (7 أيام)</span>
+                </button>
+              )}
+
               {canCheckKick && kickChannels.length > 0 && (
                 <button
                   type="button"
@@ -929,7 +1190,66 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 relative">
+              {firebaseUser && (
+                <button
+                  type="button"
+                  onClick={() => setMentionsOnly((v) => !v)}
+                  title="إظهار الإشارات لي فقط"
+                  className={`min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                    mentionsOnly
+                      ? 'bg-[#9730FF] border-[#C9A8FF]/50 text-white'
+                      : 'bg-[#19181F] border-white/10 text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <AtSign className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">إشاراتي</span>
+                  {mentionsCount > 0 && (
+                    <span className="font-mono-num text-[10px] px-1 rounded-full bg-black/30">
+                      {mentionsCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowMuteMenu((v) => !v)}
+                  title={isGroupMuted ? 'إشعارات القروب مكتومة' : 'كتم إشعارات القروب'}
+                  aria-label="كتم إشعارات القروب"
+                  className={`min-h-[34px] min-w-[34px] rounded-full border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    isGroupMuted
+                      ? 'bg-amber-500/20 border-amber-400/45 text-amber-300'
+                      : 'bg-[#19181F] border-white/10 text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {isGroupMuted ? <BellOff className="w-3.5 h-3.5" /> : <BellRing className="w-3.5 h-3.5" />}
+                </button>
+                {showMuteMenu && (
+                  <div className="absolute top-10 left-0 w-44 rounded-xl bg-[#16151E] border border-white/15 p-1.5 shadow-2xl z-30 space-y-1 text-[11px]">
+                    <div className="px-2 py-1 text-[10px] font-bold text-[#C9A8FF] border-b border-white/10">
+                      إشعارات القروب
+                    </div>
+                    {[
+                      { label: 'كتم ساعة واحدة', val: 1 as const },
+                      { label: 'كتم 24 ساعة', val: 24 as const },
+                      { label: 'كتم دائم', val: 'forever' as const },
+                      ...(isGroupMuted ? [{ label: 'إلغاء الكتم', val: 0 as const }] : []),
+                    ].map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => setMuteDuration(opt.val)}
+                        className="w-full px-2 py-1.5 rounded-lg text-right text-zinc-200 hover:bg-white/10 cursor-pointer"
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={() => setShowSearch((v) => !v)}
@@ -1004,7 +1324,7 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
           {/* Collapsible Pinned Strip */}
           {pinnedMessages.length > 0 && showPinnedList && (
             <div className="px-3.5 py-2 border-b border-white/10 bg-[#9730FF]/[0.08] space-y-1 shrink-0">
-              {pinnedMessages.slice(0, 2).map((pm) => (
+              {pinnedMessages.slice(0, 3).map((pm) => (
                 <div
                   key={`pin_${pm.id}`}
                   className="flex items-center justify-between gap-2 text-xs text-zinc-200"
@@ -1083,15 +1403,20 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                   ([, count]) => count > 0
                 );
                 const isOfficialMsg = msg.authorRole === 'admin' || msg.authorRole === 'moderator';
+                const authorMsgCount = authorMessageCounts[msg.authorId] || 0;
+                const isActiveMemberBadge = !isOfficialMsg && authorMsgCount >= 5;
 
                 return (
                   <motion.article
                     key={msg.id}
+                    id={`rf-msg-${msg.id}`}
                     initial={shouldReduceMotion ? false : { opacity: 0, y: 5 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.14 }}
                     className={`rounded-2xl border p-3 sm:p-3.5 space-y-2 transition-colors ${
-                      msg.authorRole === 'admin'
+                      highlightedMsgId === msg.id
+                        ? 'bg-[#9730FF]/20 border-[#C9A8FF]'
+                        : msg.authorRole === 'admin'
                         ? 'bg-[#13121A] border-amber-500/30'
                         : msg.authorRole === 'moderator'
                         ? 'bg-[#13121A] border-[#9730FF]/35'
@@ -1136,6 +1461,11 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#9730FF]/15 border border-[#9730FF]/35 text-[10px] text-zinc-200 font-bold">
                               <ModShieldSvg className="w-3 h-3" />
                               مشرف
+                            </span>
+                          )}
+                          {isActiveMemberBadge && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#7A00FF]/18 text-[#C9A8FF] border border-[#9730FF]/30 font-semibold">
+                              عضو نشط
                             </span>
                           )}
                           {msg.authorFavoriteSlug && (
@@ -1206,11 +1536,17 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                             type="button"
                             onClick={() =>
                               handleSafeAction(
-                                () => hideGroupMessage(msg.id, true),
-                                'تعذر إخفاء الرسالة.'
+                                async () => {
+                                  await hideGroupMessage(msg.id, true);
+                                  setModNotices((prev) => [
+                                    ...prev.slice(-4),
+                                    { id: `mn_${Date.now()}`, text: `تمت أرشفة رسالة لـ ${msg.authorName} بواسطة الإشراف (تُحذف نهائياً بعد 7 أيام).` },
+                                  ]);
+                                },
+                                'تعذر أرشفة الرسالة.'
                               )
                             }
-                            title="إخفاء الرسالة"
+                            title="أرشفة الرسالة (تُحذف نهائياً بعد أسبوع)"
                             className="p-1.5 rounded-lg text-zinc-500 hover:text-amber-400 hover:bg-white/5 cursor-pointer"
                           >
                             <EyeOff className="w-3.5 h-3.5" />
@@ -1221,7 +1557,15 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                             type="button"
                             onClick={() =>
                               handleSafeAction(
-                                () => deleteGroupMessage(msg.id),
+                                async () => {
+                                  await deleteGroupMessage(msg.id);
+                                  if (canModerate && !isMine) {
+                                    setModNotices((prev) => [
+                                      ...prev.slice(-4),
+                                      { id: `md_${Date.now()}`, text: `تم حذف رسالة ${msg.authorName} بواسطة الإشراف.` },
+                                    ]);
+                                  }
+                                },
                                 'تعذر حذف الرسالة.'
                               )
                             }
@@ -1264,10 +1608,21 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                     </div>
 
                     {msg.replyToId && (
-                      <div className="rounded-xl bg-[#08080B]/70 border border-white/10 px-3 py-1.5 text-xs space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = document.getElementById(`rf-msg-${msg.replyToId}`);
+                          if (target) {
+                            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            setHighlightedMsgId(msg.replyToId || null);
+                            window.setTimeout(() => setHighlightedMsgId(null), 1600);
+                          }
+                        }}
+                        className="w-full text-start rounded-xl bg-[#08080B]/70 hover:bg-[#9730FF]/12 border border-white/10 px-3 py-1.5 text-xs space-y-0.5 transition-colors cursor-pointer"
+                      >
                         <div className="text-[#9730FF] font-semibold">رد على {msg.replyToAuthor}</div>
                         <p className="text-zinc-400 line-clamp-1">{msg.replyToPreview}</p>
-                      </div>
+                      </button>
                     )}
 
                     {/* Inline Edit Form (#20) */}
@@ -1487,6 +1842,14 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                 );
               })
             )}
+            {modNotices.map((n) => (
+              <div
+                key={n.id}
+                className="text-center text-[11px] text-zinc-400 bg-white/[0.03] border border-white/8 rounded-xl py-1.5 px-3"
+              >
+                {n.text}
+              </div>
+            ))}
           </div>
 
           {/* Global Emoji Picker Modal (#13) */}
@@ -1533,6 +1896,32 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                     }}
                   />
                 </Suspense>
+              </div>
+            </div>
+          )}
+
+          {/* Failed Voice Note Retry Bar (#34) */}
+          {failedVoiceDraft && (
+            <div className="px-4 py-2 border-t border-amber-500/35 bg-amber-950/35 shrink-0 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+              <span className="truncate">
+                تعذر إرسال البصمة ({failedVoiceDraft.durationSec} ث) — لم يتم حذف التسجيل!
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={uploadingMedia}
+                  onClick={handleRetryFailedVoice}
+                  className="min-h-[30px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0B0F] font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                >
+                  {uploadingMedia ? 'جاري الإرسال...' : 'إعادة إرسال البصمة'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFailedVoiceDraft(null)}
+                  className="text-amber-200/70 hover:text-white p-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
           )}
@@ -1906,19 +2295,30 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                 )}
 
                 {isRecordingVoice ? (
-                  <div className="flex items-center justify-between gap-3 rounded-2xl bg-red-500/15 border border-red-500/40 px-4 py-2.5">
-                    <div className="flex items-center gap-2 text-xs text-red-200 font-semibold">
-                      <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-                      <span>جاري تسجيل بصمة صوتية... ({voiceSeconds} / 25 ث)</span>
+                  <div className="flex items-center justify-between gap-2 rounded-2xl bg-red-500/15 border border-red-500/40 px-3.5 py-2.5">
+                    <div className="flex items-center gap-2 text-xs text-red-200 font-semibold min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
+                      <span className="truncate">جاري التسجيل... ({voiceSeconds} / 25 ث)</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={stopVoiceRecording}
-                      className="min-h-[36px] px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Square className="w-3 h-3 fill-current" />
-                      <span>إيقاف وإرسال</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={cancelVoiceRecording}
+                        aria-label="إلغاء التسجيل"
+                        className="min-h-[36px] px-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>إلغاء</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopVoiceRecording}
+                        className="min-h-[36px] px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Square className="w-3 h-3 fill-current" />
+                        <span>إرسال</span>
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex items-end gap-1.5 rounded-2xl bg-[#13121A] border border-white/12 focus-within:border-[#9730FF]/70 px-2 py-1.5 transition-colors">
@@ -1993,6 +2393,16 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                       >
                         <Link2 className="w-4 h-4" />
                       </button>
+                      {!embedded && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveHubTab('polls')}
+                          title="إنشاء تصويت سريع"
+                          className="w-8 h-8 rounded-xl text-zinc-400 hover:text-[#C9A8FF] hover:bg-white/5 inline-flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <BarChart3 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
 
                     <textarea
@@ -2003,7 +2413,7 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
-                          if (!sending && (text.trim() || mediaFileUrl || attachedLinkUrl)) {
+                          if (!sending && slowCooldownSec === 0 && (text.trim() || mediaFileUrl || attachedLinkUrl)) {
                             handleSend(e);
                           }
                         }
@@ -2014,11 +2424,17 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
 
                     <button
                       type="submit"
-                      disabled={sending || uploadingMedia || (!text.trim() && !mediaFileUrl && !attachedLinkUrl)}
+                      disabled={sending || uploadingMedia || slowCooldownSec > 0 || (!text.trim() && !mediaFileUrl && !attachedLinkUrl)}
                       aria-label="إرسال"
-                      className="w-9 h-9 rounded-xl bg-[#9730FF] hover:bg-[#8220E8] active:scale-95 disabled:opacity-35 text-white inline-flex items-center justify-center transition-all cursor-pointer shrink-0"
+                      className="min-w-[36px] h-9 px-2 rounded-xl bg-[#9730FF] hover:bg-[#8220E8] active:scale-95 disabled:opacity-35 text-white inline-flex items-center justify-center transition-all cursor-pointer shrink-0 font-mono-num text-xs font-bold"
                     >
-                      {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                      {sending ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : slowCooldownSec > 0 ? (
+                        `${slowCooldownSec}s`
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
                     </button>
                   </div>
                 )}
@@ -2069,6 +2485,22 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
             <p className="text-xs text-zinc-400 line-clamp-2 rounded-xl bg-[#08080B] p-3 border border-white/10">
               {reportingMsg.text || reportingMsg.linkTitle || 'مرفق وسائط'}
             </p>
+            <div className="flex flex-wrap gap-1.5">
+              {['إزعاج / سبام', 'إساءة أو تنمر', 'محتوى مخالف', 'رابط مشبوه'].map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => setReportReason(reason)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
+                    reportReason === reason
+                      ? 'bg-[#9730FF]/25 border-[#9730FF] text-white'
+                      : 'bg-[#08080B] border-white/10 text-zinc-300 hover:border-white/25'
+                  }`}
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
             <textarea
               required
               minLength={3}
@@ -2097,6 +2529,14 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
             </div>
           </form>
         </div>
+      )}
+
+      {/* Mods & Admins Only 7-Day Archived Messages Modal (#35) */}
+      {canModerate && (
+        <ArchivedMessagesModal
+          open={archiveOpen}
+          onClose={() => setArchiveOpen(false)}
+        />
       )}
     </section>
   );

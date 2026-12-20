@@ -92,6 +92,9 @@ import { PlayerWorkspace } from './components/PlayerWorkspace';
 import { SmartPlayer } from './components/SmartPlayer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomPlacedImageSlot } from './components/CustomPlacedImageSlot';
+import { DraggableMiniPlayer } from './components/DraggableMiniPlayer';
+import { DailyChallengesWidget, markDailyChallenge } from './components/DailyChallengesWidget';
+import { QuickCommunityPollBanner } from './components/QuickCommunityPollBanner';
 import {
   mergeSiteConfigSections,
   normalizeSiteConfigForm,
@@ -141,6 +144,61 @@ const RespectCommunityHub = lazy(() =>
     default: m.RespectCommunityHub,
   }))
 );
+const OnboardingTourModal = lazy(() =>
+  import('./components/OnboardingTourModal').then((m) => ({ default: m.OnboardingTourModal }))
+);
+const FeedbackModal = lazy(() =>
+  import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
+const LegalModal = lazy(() =>
+  import('./components/LegalModal').then((m) => ({ default: m.LegalModal }))
+);
+const ViewerCardModal = lazy(() =>
+  import('./components/ViewerCardModal').then((m) => ({ default: m.ViewerCardModal }))
+);
+
+const RESERVED_SHORT_PATHS = new Set([
+  'api',
+  'assets',
+  'src',
+  'memes',
+  'home',
+  'player',
+  'community',
+  'favorites',
+  'stats',
+  'notifications',
+  'profile',
+  'settings',
+  'admin',
+  'about',
+  'node_modules',
+  'public',
+  'manifest',
+  'sw',
+  'robots',
+  'sitemap',
+]);
+
+function readActiveTickerBanner(): string {
+  try {
+    const raw = localStorage.getItem('rf_scheduled_banner_v1');
+    if (!raw) return '';
+    const parsed = JSON.parse(raw) as { text?: string; until?: string; expiresAt?: number };
+    const text = (parsed.text || '').trim();
+    if (!text) return '';
+    if (parsed.until) {
+      const ts = Date.parse(parsed.until);
+      if (Number.isFinite(ts) && ts < Date.now()) return '';
+    }
+    if (typeof parsed.expiresAt === 'number' && parsed.expiresAt > 0 && parsed.expiresAt < Date.now()) {
+      return '';
+    }
+    return text;
+  } catch {
+    return '';
+  }
+}
 
 const DEFAULT_SETTINGS: UserSettings = {
   language: 'ar',
@@ -470,6 +528,13 @@ function RespectFansApp() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
+  const [viewerCardOpen, setViewerCardOpen] = useState(false);
+  const [scheduledBannerText, setScheduledBannerText] = useState<string>(() => readActiveTickerBanner());
+  const [tickerDismissed, setTickerDismissed] = useState(false);
+  const [pwaUpdateReady, setPwaUpdateReady] = useState(false);
   const showcaseUrlHandledRef = useRef(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const knownLiveRef = useRef<Set<string>>(new Set());
@@ -484,6 +549,74 @@ function RespectFansApp() {
   useEffect(() => {
     streamsRef.current = streams;
   }, [streams]);
+
+  // #94 مزامنة شريط الأخبار المجدول
+  useEffect(() => {
+    const syncBanner = () => {
+      setScheduledBannerText(readActiveTickerBanner());
+      setTickerDismissed(false);
+    };
+    window.addEventListener('rf-banner-updated', syncBanner);
+    return () => window.removeEventListener('rf-banner-updated', syncBanner);
+  }, []);
+
+  // #77 حفظ نسخة المفضلة للوصول السريع عند انقطاع الإنترنت
+  useEffect(() => {
+    try {
+      if (favorites.length > 0) {
+        localStorage.setItem('rf_offline_favs_v1', JSON.stringify(favorites.slice(0, 50)));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [favorites]);
+
+  // #75 تنبيه تحديث التطبيق دون قطع البث المباشر
+  useEffect(() => {
+    const onPreloadErr = () => setPwaUpdateReady(true);
+    window.addEventListener('vite:preloadError', onPreloadErr);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistration().then((reg) => {
+        if (!reg) return;
+        if (reg.waiting) setPwaUpdateReady(true);
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              setPwaUpdateReady(true);
+            }
+          });
+        });
+      }).catch(() => {});
+    }
+    return () => window.removeEventListener('vite:preloadError', onPreloadErr);
+  }, []);
+
+  // #68 حارس خمول جلسة الإدارة (60 دقيقة مع استثناء وقت مشاهدة البث)
+  useEffect(() => {
+    if (!isAdmin || !user) return;
+    let lastActivity = Date.now();
+    const touch = () => {
+      lastActivity = Date.now();
+    };
+    window.addEventListener('pointerdown', touch, { passive: true });
+    window.addEventListener('keydown', touch, { passive: true });
+    const interval = window.setInterval(() => {
+      if (view === 'player') {
+        lastActivity = Date.now();
+        return;
+      }
+      if (Date.now() - lastActivity > 60 * 60 * 1000) {
+        void signOut(auth);
+      }
+    }, 60 * 1000);
+    return () => {
+      window.removeEventListener('pointerdown', touch);
+      window.removeEventListener('keydown', touch);
+      window.clearInterval(interval);
+    };
+  }, [isAdmin, user, view]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -988,7 +1121,7 @@ function RespectFansApp() {
         collection(db, 'stats_snapshots'),
         where('totalViewers', '>=', 0),
         orderBy('createdAt', 'asc'),
-        limit(168)
+        limit(500)
       )
     )
       .then((snap) => {
@@ -1643,9 +1776,15 @@ function RespectFansApp() {
         const dayRef = doc(db, 'daily_stats', rep.date);
         const existingSnap = await getDoc(dayRef).catch(() => null);
         const ex = existingSnap?.exists() ? existingSnap.data() : null;
-        const samplesCount = Math.max(ex ? Number(ex.samplesCount || 1) : 1, rep.samplesCount || 1);
+        const exSamples = ex ? Number(ex.samplesCount || 0) : 0;
+        const repSamples = rep.samplesCount || 1;
+        const samplesCount = Math.max(exSamples || 1, repSamples);
         const peakViewers = Math.max(ex ? Number(ex.peakViewers || 0) : 0, rep.peakViewers || 0);
-        const avgViewers = rep.avgViewers || (ex ? Number(ex.avgViewers || 0) : 0);
+        // Never overwrite a richer historical average with a partial post-restart sample count
+        const avgViewers =
+          ex && exSamples > repSamples && Number(ex.avgViewers || 0) > 0
+            ? Number(ex.avgViewers)
+            : rep.avgViewers || (ex ? Number(ex.avgViewers || 0) : 0);
         const activeChannelsMax = Math.max(
           ex ? Number(ex.activeChannelsMax || 0) : 0,
           rep.activeChannelsPeak || 0
@@ -1788,7 +1927,21 @@ function RespectFansApp() {
     deepLinkHandledRef.current = true;
 
     const params = new URLSearchParams(window.location.search);
-    const paramChannel = (params.get('channel') || '').trim().replace(/^@/, '').toLowerCase();
+    const queryChannel = (params.get('channel') || '').trim().replace(/^@/, '').toLowerCase();
+    const rawPathSeg = window.location.pathname.replace(/^\/+|\/+$/g, '').trim();
+    const shortPathChannel =
+      !queryChannel &&
+      rawPathSeg &&
+      !rawPathSeg.includes('/') &&
+      !rawPathSeg.includes('.') &&
+      /^[a-zA-Z0-9_-]{2,40}$/.test(rawPathSeg) &&
+      !RESERVED_SHORT_PATHS.has(rawPathSeg.toLowerCase())
+        ? rawPathSeg.toLowerCase()
+        : '';
+    const paramChannel = queryChannel || shortPathChannel;
+    if (shortPathChannel) {
+      markDailyChallenge('usedShortLink');
+    }
     const paramReplay = (params.get('replay') || '').trim();
     const paramView = (params.get('view') || '').trim() as AppView;
 
@@ -1863,13 +2016,15 @@ function RespectFansApp() {
     deepLinkReadyRef.current = true;
   }, [handleWatchChannel, handleWatchReplay]);
 
-  // مزامنة الرابط في شريط العنوان لتسهيل النسخ والمشاركة المباشرة
+  // مزامنة الرابط القصير في شريط العنوان لتسهيل الحفظ والمشاركة (#98)
   useEffect(() => {
     if (!deepLinkReadyRef.current) return;
     const url = new URL(window.location.href);
+    let nextPath = '/';
     if (view === 'player' && activeChannel) {
       url.searchParams.delete('view');
-      url.searchParams.set('channel', activeChannel.slug);
+      url.searchParams.delete('channel');
+      nextPath = `/${encodeURIComponent(activeChannel.slug.toLowerCase())}`;
       if (activeReplayId) {
         url.searchParams.set('replay', activeReplayId);
       } else {
@@ -1884,7 +2039,7 @@ function RespectFansApp() {
         url.searchParams.set('view', view);
       }
     }
-    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    const nextUrl = `${nextPath}${url.search}${url.hash}`;
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl !== currentUrl) {
       window.history.replaceState({}, '', nextUrl);
@@ -2218,6 +2373,9 @@ function RespectFansApp() {
       }
       if (next === 'player') {
         setMiniPlayerEligible(true);
+      }
+      if (next === 'community') {
+        markDailyChallenge('visitedCommunity');
       }
       setMobileMenuOpen(false);
       setView(next);
@@ -2868,6 +3026,48 @@ function RespectFansApp() {
           </div>
         </header>
 
+        {/* #94 شريط أخبار/تنبيهات مجدول قابل للإغلاق */}
+        {scheduledBannerText && !tickerDismissed && (
+          <div className="bg-gradient-to-l from-[#7A00FF]/25 via-[#9730FF]/20 to-[#2EE6A6]/15 border-b border-[#9730FF]/25 px-4 py-2 text-xs font-bold flex items-center justify-between gap-3">
+            <span className="truncate">{scheduledBannerText}</span>
+            <button
+              type="button"
+              onClick={() => setTickerDismissed(true)}
+              aria-label={isAr ? 'إغلاق الشريط' : 'Dismiss banner'}
+              className="shrink-0 w-6 h-6 rounded-lg hover:bg-white/15 inline-flex items-center justify-center cursor-pointer"
+            >
+              <CloseIcon className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* #75 إشعار توفر تحديث جديد دون قطع البث المباشر */}
+        {pwaUpdateReady && (
+          <div className="bg-[#1B0E35] border-b border-[#2EE6A6]/35 px-4 py-2 text-xs text-white flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {isAr
+                ? 'يتوفر تحديث جديد للمنصة. يمكنك التحديث وقت ما تحب دون مقاطعة مشاهدتك الحالية.'
+                : 'A new update is ready. Reload whenever you want without interrupting your stream.'}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-3 py-1 rounded-lg bg-[#2EE6A6] text-[#0B0912] font-extrabold cursor-pointer"
+              >
+                {isAr ? 'تحديث الآن' : 'Reload'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPwaUpdateReady(false)}
+                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
+              >
+                {isAr ? 'لاحقاً' : 'Later'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* المحتوى الرئيسي */}
         <main
           style={{ maxWidth: 'var(--rf-max-width, 1280px)' }}
@@ -2887,6 +3087,10 @@ function RespectFansApp() {
                     ? 'نعمل حالياً على تحديث المنصة وتطوير البثوث. سنعود للعمل خلال لحظات.'
                     : 'We are currently upgrading the platform. Please check back shortly.')}
               </p>
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-bold">
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                <span>{isAr ? 'نعود قريباً — يرجى المحاولة بعد دقائق' : 'Back soon — please check back shortly'}</span>
+              </div>
               {!user && (
                 <button
                   type="button"
@@ -2919,32 +3123,40 @@ function RespectFansApp() {
               transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             >
               {view === 'home' && (
-                <HomeBrowseView
-                  streams={streams}
-                  streamFeedOk={streamFeedOk}
-                  streamFeedMessage={streamFeedMessage}
-                  featured={featured}
-                  favoriteSlugs={favoriteSlugs}
-                  history={history}
-                  siteConfig={siteConfig}
-                  loading={loadingStreams}
-                  hydrating={hydratingBatches}
-                  lastUpdatedAt={lastUpdatedAt}
-                  isAdmin={isAdmin}
-                  lang={lang}
-                  announcement={isAr ? siteConfig.announcementAr : siteConfig.announcementEn}
-                  onRefreshStreams={() => loadStreams()}
-                  onWatch={handleWatchChannel}
-                  onWatchSlug={handleWatchBySlug}
-                  onOpenProfile={(ch) => setProfileModalChannel(ch)}
-                  onAddToMulti={handleAddToMulti}
-                  onLaunchMultiRoom={handleLaunchMultiRoom}
-                  onOpenChannelRequest={() => setChannelRequestModalOpen(true)}
-                  onAdminAddStreamerToRoster={handleAdminAddStreamerToRoster}
-                  onToggleFavorite={handleToggleFavorite}
-                  onOpenManualAdd={handleOpenManualAdd}
-                  onNavigateView={(next) => openView(next)}
-                />
+                <div className="space-y-4">
+                  <HomeBrowseView
+                    streams={streams}
+                    streamFeedOk={streamFeedOk}
+                    streamFeedMessage={streamFeedMessage}
+                    featured={featured}
+                    favoriteSlugs={favoriteSlugs}
+                    history={history}
+                    siteConfig={siteConfig}
+                    loading={loadingStreams}
+                    hydrating={hydratingBatches}
+                    lastUpdatedAt={lastUpdatedAt}
+                    isAdmin={isAdmin}
+                    lang={lang}
+                    announcement={isAr ? siteConfig.announcementAr : siteConfig.announcementEn}
+                    onRefreshStreams={() => loadStreams()}
+                    onWatch={handleWatchChannel}
+                    onWatchSlug={handleWatchBySlug}
+                    onOpenProfile={(ch) => setProfileModalChannel(ch)}
+                    onAddToMulti={handleAddToMulti}
+                    onLaunchMultiRoom={handleLaunchMultiRoom}
+                    onOpenChannelRequest={() => setChannelRequestModalOpen(true)}
+                    onAdminAddStreamerToRoster={handleAdminAddStreamerToRoster}
+                    onToggleFavorite={handleToggleFavorite}
+                    onOpenManualAdd={handleOpenManualAdd}
+                    onNavigateView={(next) => openView(next)}
+                  />
+                  <QuickCommunityPollBanner lang={lang} />
+                  <DailyChallengesWidget
+                    lang={lang}
+                    watchMinutes={userProfile?.watchMinutes || 0}
+                    favoritesCount={favorites.length}
+                  />
+                </div>
               )}
 
               {view === 'player' && (
@@ -3062,6 +3274,7 @@ function RespectFansApp() {
                   onOpenAuth={() => setAuthModalOpen(true)}
                   onNotify={(title, body) => showToast(title, body)}
                   onWatchSlug={handleWatchBySlug}
+                  onOpenCommunity={() => openView('community')}
                 />
               )}
 
@@ -3080,6 +3293,10 @@ function RespectFansApp() {
                   onSignOut={() => signOut(auth)}
                   onOpenAuth={() => setAuthModalOpen(true)}
                   onOpenProfile={() => openView('profile')}
+                  onOpenTour={() => setTourOpen(true)}
+                  onOpenFeedback={() => setFeedbackOpen(true)}
+                  onOpenLegal={() => setLegalOpen(true)}
+                  onOpenViewerCard={() => setViewerCardOpen(true)}
                 />
               )}
 
@@ -3181,10 +3398,24 @@ function RespectFansApp() {
               </button>
               <button
                 type="button"
-                onClick={() => openView('about')}
+                onClick={() => setLegalOpen(true)}
                 className="hover:text-[#7A00FF] dark:hover:text-white transition-colors"
               >
-                {isAr ? 'الخصوصية' : 'Privacy'}
+                {isAr ? 'الخصوصية والشروط' : 'Privacy & Terms'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewerCardOpen(true)}
+                className="hover:text-[#7A00FF] dark:hover:text-white transition-colors"
+              >
+                {isAr ? 'بطاقة المشاهد' : 'Viewer Card'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedbackOpen(true)}
+                className="text-[#047857] dark:text-[#2EE6A6] hover:underline transition-colors"
+              >
+                {isAr ? 'اقتراح أو بلاغ' : 'Feedback'}
               </button>
               <button
                 type="button"
@@ -3217,51 +3448,23 @@ function RespectFansApp() {
       {/* صور/ملصقات حرة عائمة على الشاشة */}
       <CustomPlacedImageSlot placement="floating_corner" siteConfig={siteConfig} />
 
-      {/* المشغّل العائم عند التصفح بعيداً عن صفحة المشغّل */}
+      {/* #19 المشغّل العائم القابل للتحريك أثناء التصفح */}
       {showFloatingMiniPlayer && activeChannel && (
-        <div className="fixed bottom-[calc(82px+env(safe-area-inset-bottom))] lg:bottom-5 end-3 sm:end-4 z-40 w-[min(18rem,calc(100vw-24px))] sm:w-80 rounded-2xl bg-[#15141B]/95 rf-glass overflow-hidden shadow-2xl shadow-black/75 border border-white/[0.12] rf-enter">
-          <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-white/[0.08] bg-black/40 text-xs text-white">
-            <div className="min-w-0 flex items-center gap-2">
-              <span className="rs-eq-bars shrink-0" aria-hidden="true">
-                <span className="rs-eq-bar" />
-                <span className="rs-eq-bar" />
-                <span className="rs-eq-bar" />
-              </span>
-              <span className="font-bold truncate">{activeChannel.displayName}</span>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  mediaUnlocker.markUnlocked();
-                  setMiniMuted((m) => !m);
-                }}
-                title={miniMuted ? t.unmute : t.mute}
-                aria-label={miniMuted ? t.unmute : t.mute}
-                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg hover:bg-white/15"
-              >
-                {miniMuted ? <MuteIcon className="w-4 h-4 text-amber-300" /> : <VolumeIcon className="w-4 h-4 text-[#2EE6A6]" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => openView('player')}
-                title={t.expandSlot}
-                aria-label={t.expandSlot}
-                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg hover:bg-white/15"
-              >
-                <FullscreenIcon className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setMiniPlayerDismissed(true)}
-                title={t.close}
-                aria-label={t.close}
-                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg hover:bg-rose-500/25 text-rose-400"
-              >
-                <CloseIcon className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+        <DraggableMiniPlayer
+          title={activeChannel.displayName}
+          isMuted={miniMuted}
+          muteLabel={t.mute}
+          unmuteLabel={t.unmute}
+          expandLabel={t.expandSlot}
+          closeLabel={t.close}
+          isAr={isAr}
+          onToggleMute={() => {
+            mediaUnlocker.markUnlocked();
+            setMiniMuted((m) => !m);
+          }}
+          onExpand={() => openView('player')}
+          onClose={() => setMiniPlayerDismissed(true)}
+        >
           <SmartPlayer
             channel={activeChannel}
             lang={lang}
@@ -3271,10 +3474,11 @@ function RespectFansApp() {
             captionsEnabled={effectiveCaptionsEnabled}
             onToggleCaptions={(next) => handleUpdateSettings({ captionsEnabled: next })}
             siteConfig={siteConfig}
+            isAdmin={isAdmin}
             compact
             onChannelRefresh={(updated) => setActiveChannel(updated)}
           />
-        </div>
+        </DraggableMiniPlayer>
       )}
 
       {/* شريط تنقل سفلي مطابق لصفحة 5 بالهوية مع زر الشعار السداسي المتوهج بالمنتصف (<=15% sticky cap) */}
@@ -3656,6 +3860,45 @@ function RespectFansApp() {
             open={showcaseOpen}
             lang={lang}
             onClose={() => setShowcaseOpen(false)}
+          />
+        )}
+
+        {tourOpen && (
+          <OnboardingTourModal
+            open={tourOpen}
+            lang={lang}
+            onClose={() => setTourOpen(false)}
+          />
+        )}
+
+        {feedbackOpen && (
+          <FeedbackModal
+            open={feedbackOpen}
+            lang={lang}
+            onClose={() => setFeedbackOpen(false)}
+            onRequireSignIn={() => {
+              setFeedbackOpen(false);
+              setAuthModalOpen(true);
+            }}
+          />
+        )}
+
+        {legalOpen && (
+          <LegalModal
+            open={legalOpen}
+            lang={lang}
+            onClose={() => setLegalOpen(false)}
+          />
+        )}
+
+        {viewerCardOpen && (
+          <ViewerCardModal
+            open={viewerCardOpen}
+            lang={lang}
+            displayName={userProfile?.displayName || user?.displayName || (isAr ? 'مشاهد ريسبكت' : 'Respect Viewer')}
+            watchMinutes={userProfile?.watchMinutes || 0}
+            favorites={favorites}
+            onClose={() => setViewerCardOpen(false)}
           />
         )}
       </Suspense>

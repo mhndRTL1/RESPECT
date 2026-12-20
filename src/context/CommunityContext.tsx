@@ -372,7 +372,7 @@ export const CommunityProvider: React.FC<{
 
       const options: NotificationOptions = {
         body,
-        icon: '/assets/aistudio/28bab784-6284-43cc-b193-0ec904e3b53b_874de363.png',
+        icon: '/respect-hex-logo.png',
         badge: '/notification-icon.png',
         tag,
         dir: 'rtl',

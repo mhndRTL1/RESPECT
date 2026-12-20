@@ -5,7 +5,13 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { handleHlsProxyRequest } from './api/_lib/hlsProxyCore.ts';
-import { registerCommunityRoutes } from './api/_lib/communityRoutes.ts';
+import {
+  clearSecurityAlerts,
+  getSecurityAlerts,
+  recordSecurityAlert,
+  registerCommunityRoutes,
+} from './api/_lib/communityRoutes.ts';
+import { buildAnalyticsInsights } from './api/_lib/analyticsInsights.ts';
 import {
   PROXY_URL,
   RESPECT_ROSTER,
@@ -13,6 +19,7 @@ import {
   clearSharedCache,
   fetchKickChannelChatReal,
   fetchKickChannelReal,
+  fetchKickLiveDvrReal,
   fetchKickReplaysReal,
   fetchKickStreamsReal,
   isPrivateOrLocalHost,
@@ -26,11 +33,14 @@ import {
   buildCalendarDayReport,
   buildDaily24hReport,
   dispatchBroadcastPush,
+  exportAnalyticsBackup,
   getNotificationFeedSnapshot,
   getPublicVapidKey,
   getPushStats,
   getStatsHistory,
   getStreamerStatsHistory,
+  hydrateAnalyticsFromFirestore,
+  importAnalyticsBackupMergeOnly,
   removePushSubscription,
   renderDailyReportSvg,
   sendTestPushToEndpoint,
@@ -111,17 +121,29 @@ async function startServer() {
 
   registerCommunityRoutes(app, getGeminiClient);
 
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const isAdminCaller = req.headers.authorization
+      ? (await verifyAdminBearerToken(req.headers.authorization)).ok
+      : false;
+    if (isAdminCaller) {
+      res.json({
+        ok: true,
+        service: 'RESPECT LIVE',
+        proxyUrl: PROXY_URL,
+        workerConfigured: true,
+        proxyChain: ['cloudflare-worker', 'kick-web'],
+        rosterSize: RESPECT_ROSTER.length,
+        aiConfigured: Boolean(getGeminiClient()),
+        pushSubscriptions: getPushStats().totalSubscriptions,
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
     res.json({
       ok: true,
-      service: 'RESPECT COMMUNITY',
-      proxyUrl: PROXY_URL,
-      workerConfigured: true,
-      proxyChain: ['cloudflare-worker', 'kick-web'],
+      service: 'RESPECT LIVE',
       rosterSize: RESPECT_ROSTER.length,
-      aiConfigured: Boolean(getGeminiClient()),
-      pushSubscriptions: getPushStats().totalSubscriptions,
       timestamp: new Date().toISOString(),
     });
   });
@@ -132,8 +154,131 @@ async function startServer() {
   // Web Push & Personalized Notification Preferences
   app.get('/api/push/vapid-public-key', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const stats = getPushStats();
-    res.json({ ok: true, publicKey: getPublicVapidKey(), totalSubscriptions: stats.totalSubscriptions });
+    res.json({ ok: true, publicKey: getPublicVapidKey() });
+  });
+
+  app.get('/api/admin/push-stats', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      recordSecurityAlert(req.ip || req.socket.remoteAddress || 'unknown', req.originalUrl, authResult.status, authResult.error || 'Unauthorized admin access');
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, totalSubscriptions: getPushStats().totalSubscriptions });
+  });
+
+  app.get('/api/admin/security-alerts', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      recordSecurityAlert(req.ip || req.socket.remoteAddress || 'unknown', req.originalUrl, authResult.status, authResult.error || 'Unauthorized security alert read');
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, alerts: getSecurityAlerts() });
+  });
+
+  app.post('/api/admin/security-alerts/clear', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      recordSecurityAlert(req.ip || req.socket.remoteAddress || 'unknown', req.originalUrl, authResult.status, authResult.error || 'Unauthorized security alert clear');
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    clearSecurityAlerts();
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/full-health-check', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      recordSecurityAlert(req.ip || req.socket.remoteAddress || 'unknown', req.originalUrl, authResult.status, authResult.error || 'Unauthorized health check');
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const checks: Array<{ key: string; labelAr: string; labelEn: string; status: 'ok' | 'warn' | 'fail'; detail: string }> = [];
+
+    const kickStart = Date.now();
+    try {
+      const sample = await fetchKickChannelReal('drb7h');
+      const latency = Date.now() - kickStart;
+      checks.push({
+        key: 'kick',
+        labelAr: 'اتصال Kick API',
+        labelEn: 'Kick API Connectivity',
+        status: sample.ok ? 'ok' : 'warn',
+        detail: sample.ok ? `${latency}ms · ${sample.source}` : `status ${sample.status}`,
+      });
+    } catch {
+      checks.push({
+        key: 'kick',
+        labelAr: 'اتصال Kick API',
+        labelEn: 'Kick API Connectivity',
+        status: 'fail',
+        detail: 'Request failed',
+      });
+    }
+
+    const proxyStart = Date.now();
+    try {
+      const pRes = await fetch(PROXY_URL, { signal: AbortSignal.timeout(4000) });
+      checks.push({
+        key: 'proxy',
+        labelAr: 'بروكسي البث (Cloudflare Worker)',
+        labelEn: 'Stream Proxy (Cloudflare Worker)',
+        status: pRes.status < 500 ? 'ok' : 'warn',
+        detail: `HTTP ${pRes.status} · ${Date.now() - proxyStart}ms`,
+      });
+    } catch {
+      checks.push({
+        key: 'proxy',
+        labelAr: 'بروكسي البث (Cloudflare Worker)',
+        labelEn: 'Stream Proxy (Cloudflare Worker)',
+        status: 'warn',
+        detail: 'Unreachable (direct fallback active)',
+      });
+    }
+
+    const analyticsHydrate = await hydrateAnalyticsFromFirestore(false);
+    const insights = buildAnalyticsInsights();
+    checks.push({
+      key: 'analytics',
+      labelAr: 'سجل الإحصائيات الدائم',
+      labelEn: 'Permanent Analytics Store',
+      status: insights.allTimeRecord.totalTrackedDays > 0 ? 'ok' : 'warn',
+      detail: `${insights.allTimeRecord.totalTrackedDays} days · ${insights.allTimeRecord.totalSamples} samples${analyticsHydrate.ok ? '' : ' (local cache)'}`,
+    });
+
+    const aiReady = Boolean(getGeminiClient());
+    checks.push({
+      key: 'ai',
+      labelAr: 'خدمات الذكاء الاصطناعي وتفريغ الصوت',
+      labelEn: 'AI & Voice Transcription',
+      status: aiReady ? 'ok' : 'warn',
+      detail: aiReady ? 'Configured' : 'GEMINI_API_KEY not set',
+    });
+
+    const pushStats = getPushStats();
+    checks.push({
+      key: 'push',
+      labelAr: 'إشعارات الويب (Web Push)',
+      labelEn: 'Web Push Service',
+      status: pushStats.vapidPublicKey ? 'ok' : 'warn',
+      detail: `${pushStats.totalSubscriptions} active subscriptions`,
+    });
+
+    const alertsCount = getSecurityAlerts().reduce((acc, a) => acc + a.count, 0);
+    checks.push({
+      key: 'security',
+      labelAr: 'تنبيهات الوصول غير المصرح',
+      labelEn: 'Unauthorized Access Alerts',
+      status: alertsCount > 10 ? 'warn' : 'ok',
+      detail: `${alertsCount} blocked attempts`,
+    });
+
+    res.json({ ok: true, checkedAt: new Date().toISOString(), checks });
   });
 
   app.post('/api/push/subscribe', pushRateLimiter, (req, res) => {
@@ -219,12 +364,19 @@ async function startServer() {
     res.json(getNotificationFeedSnapshot());
   });
 
-  app.get('/api/stats/history', (req, res) => {
+  app.get('/api/stats/history', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    await hydrateAnalyticsFromFirestore(false);
     const range = typeof req.query.range === 'string' ? req.query.range : '7d';
     const from = typeof req.query.from === 'string' ? req.query.from : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to : undefined;
     res.json(getStatsHistory({ range, from, to }));
+  });
+
+  app.get('/api/stats/records', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    await hydrateAnalyticsFromFirestore(false);
+    res.json(buildAnalyticsInsights());
   });
 
   app.get('/api/stats/streamer', (req, res) => {
@@ -585,7 +737,40 @@ async function startServer() {
     res.json({ ok: true, clearedEntries, timestamp: new Date().toISOString() });
   });
 
+  app.get('/api/admin/analytics-backup', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    await hydrateAnalyticsFromFirestore(true);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="respect-analytics-backup-${new Date().toISOString().slice(0, 10)}.json"`
+    );
+    res.json({ ok: true, backup: exportAnalyticsBackup() });
+  });
+
+  app.post('/api/admin/analytics-restore', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const payload = body.backup && typeof body.backup === 'object' ? body.backup : body;
+    const result = importAnalyticsBackupMergeOnly(payload);
+    res.status(result.ok ? 200 : 400).json(result);
+  });
+
   app.get('/api/kick/channel/:username/probe', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      recordSecurityAlert(req.ip || req.socket.remoteAddress || 'unknown', req.originalUrl, authResult.status, authResult.error || 'Unauthorized probe access');
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
     const slug = sanitizeSlug(req.params.username || '');
     if (!slug) {
       res.status(400).json({ ok: false, error: 'اسم المستخدم غير صالح' });
@@ -607,6 +792,21 @@ async function startServer() {
       viewersCount: result.channel?.viewersCount ?? 0,
       error: result.error ?? null,
     });
+  });
+
+  app.get('/api/kick/channel/:username/live-dvr', async (req, res) => {
+    const slug = sanitizeSlug(req.params.username || '');
+    if (!slug) {
+      res.status(400).json({ ok: false, available: false, dvr: null, error: 'اسم المستخدم غير صالح' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const result = await fetchKickLiveDvrReal(slug);
+      res.json(result);
+    } catch {
+      res.status(502).json({ ok: false, available: false, dvr: null, reason: 'fetch_error' });
+    }
   });
 
   app.get('/api/kick/channel/:username/replays', async (req, res) => {
@@ -819,6 +1019,103 @@ async function startServer() {
     await handleHlsProxyRequest(req, res, rawUrl, proxyAll);
   });
 
+  const RESERVED_SHORT_PATHS = new Set([
+    'api',
+    'assets',
+    'src',
+    'memes',
+    'home',
+    'player',
+    'community',
+    'favorites',
+    'stats',
+    'notifications',
+    'profile',
+    'settings',
+    'admin',
+    'about',
+    'node_modules',
+    'public',
+    'manifest',
+    'sw',
+    'robots',
+    'sitemap',
+  ]);
+
+  const escapeHtmlAttr = (val: string): string =>
+    val
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const injectShortUrlMeta = async (html: string, rawSlug: string, req: express.Request): Promise<string> => {
+    const slug = sanitizeSlug(rawSlug);
+    if (!slug) return html;
+    const roster = RESPECT_ROSTER_MAP.get(slug);
+    let title = roster
+      ? `${roster.displayName}${roster.characterName ? ` (${roster.characterName})` : ''} — RESPECT LIVE`
+      : `${slug} — RESPECT LIVE`;
+    let description = roster
+      ? `شاهد بث ${roster.displayName} المباشر عبر منصة RESPECT LIVE بجودة عالية وترجيع كامل.`
+      : `شاهد قناة ${slug} عبر منصة RESPECT LIVE للبث المباشر.`;
+    let imageUrl = roster?.avatarUrl || '';
+    try {
+      const chRes = await fetchKickChannelReal(slug);
+      if (chRes.ok && chRes.channel) {
+        const ch = chRes.channel;
+        title = `${ch.isLive ? '🔴 مباشر · ' : ''}${ch.displayName} — RESPECT LIVE`;
+        description = ch.isLive
+          ? `${ch.title || ch.displayName} · ${ch.viewersCount.toLocaleString()} مشاهد الآن على RESPECT LIVE`
+          : `قناة ${ch.displayName} على RESPECT LIVE — تابع البثوث والإعادات لحظة بلحظة.`;
+        imageUrl = ch.thumbnailUrl || ch.avatarUrl || imageUrl;
+      }
+    } catch {
+      // Keep roster metadata fallback cleanly
+    }
+
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const canonicalUrl = host ? `${proto}://${host}/${encodeURIComponent(slug)}` : `/${encodeURIComponent(slug)}`;
+
+    const safeTitle = escapeHtmlAttr(title);
+    const safeDesc = escapeHtmlAttr(description);
+    const safeImg = imageUrl && /^https:\/\//i.test(imageUrl) ? escapeHtmlAttr(imageUrl) : '';
+    const safeUrl = escapeHtmlAttr(canonicalUrl);
+
+    let out = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
+    out = out.replace(
+      /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="description" content="${safeDesc}" />`
+    );
+    out = out.replace(
+      /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:title" content="${safeTitle}" />`
+    );
+    out = out.replace(
+      /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:description" content="${safeDesc}" />`
+    );
+    const extraMeta = [
+      `<meta property="og:url" content="${safeUrl}" />`,
+      safeImg ? `<meta property="og:image" content="${safeImg}" />` : '',
+      safeImg ? `<meta name="twitter:image" content="${safeImg}" />` : '',
+      `<meta name="twitter:title" content="${safeTitle}" />`,
+      `<meta name="twitter:description" content="${safeDesc}" />`,
+    ]
+      .filter(Boolean)
+      .join('\n    ');
+    out = out.replace('</head>', `    ${extraMeta}\n  </head>`);
+    return out;
+  };
+
+  const matchShortSlug = (reqPath: string): string | null => {
+    const clean = reqPath.replace(/^\/+|\/+$/g, '');
+    if (!clean || clean.includes('/') || clean.includes('.') || clean.startsWith('@')) return null;
+    if (RESERVED_SHORT_PATHS.has(clean.toLowerCase())) return null;
+    return sanitizeSlug(clean);
+  };
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -828,22 +1125,56 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    app.get('*', async (req, res, next) => {
+      const slug = matchShortSlug(req.path);
+      if (!slug) {
+        next();
+        return;
+      }
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const rawHtml = fs.readFileSync(indexPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const withMeta = await injectShortUrlMeta(transformed, slug, req);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(withMeta);
+      } catch {
+        next();
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.get('*', async (req, res) => {
       const indexFile = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
-      } else {
+      if (!fs.existsSync(indexFile)) {
         res.status(404).send('Build not found');
+        return;
       }
+      const slug = matchShortSlug(req.path);
+      if (slug) {
+        try {
+          const html = fs.readFileSync(indexFile, 'utf-8');
+          const withMeta = await injectShortUrlMeta(html, slug, req);
+          res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(withMeta);
+          return;
+        } catch {
+          // Fall through to standard index.html
+        }
+      }
+      res.sendFile(indexFile);
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`RESPECT FANS server listening on port ${PORT}`);
+    void hydrateAnalyticsFromFirestore(true).then((r) => {
+      if (r.ok && (r.daysMerged > 0 || r.snapshotsMerged > 0)) {
+        console.log(
+          `[Analytics] Hydrated permanent history from Firestore (+${r.daysMerged} days, +${r.snapshotsMerged} hourly snapshots)`
+        );
+      }
+    });
   });
 }
 

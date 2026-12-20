@@ -99,6 +99,57 @@ function checkCommunityRateLimit(key: string, maxRequests: number, windowMs: num
   return true;
 }
 
+export interface SecurityAlertEntry {
+  id: string;
+  ip: string;
+  path: string;
+  status: number;
+  reason: string;
+  count: number;
+  firstAt: string;
+  lastAt: string;
+}
+
+const securityAlertsMap = new Map<string, SecurityAlertEntry>();
+
+export function recordSecurityAlert(ipRaw: string, reqPath: string, status: number, reason: string): void {
+  const ip = (ipRaw || 'unknown').slice(0, 64);
+  const pathClean = (reqPath || '/').slice(0, 120);
+  const key = `${ip}|${pathClean}|${status}`;
+  const nowIso = new Date().toISOString();
+  const existing = securityAlertsMap.get(key);
+  if (existing) {
+    existing.count += 1;
+    existing.lastAt = nowIso;
+    existing.reason = reason.slice(0, 120);
+    return;
+  }
+  if (securityAlertsMap.size >= 150) {
+    const oldestKey = securityAlertsMap.keys().next().value;
+    if (oldestKey !== undefined) securityAlertsMap.delete(oldestKey);
+  }
+  securityAlertsMap.set(key, {
+    id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    ip,
+    path: pathClean,
+    status,
+    reason: reason.slice(0, 120),
+    count: 1,
+    firstAt: nowIso,
+    lastAt: nowIso,
+  });
+}
+
+export function getSecurityAlerts(): SecurityAlertEntry[] {
+  return Array.from(securityAlertsMap.values()).sort((a, b) =>
+    b.lastAt.localeCompare(a.lastAt)
+  );
+}
+
+export function clearSecurityAlerts(): void {
+  securityAlertsMap.clear();
+}
+
 export function registerCommunityRoutes(
   app: Express,
   getGeminiClient: () => GoogleGenAI | null
@@ -156,6 +207,130 @@ export function registerCommunityRoutes(
     }
   };
 
+  const FOUNDER_ADMIN_EMAIL = 'respect.mhnd@gmail.com';
+
+  const verifyModeratorOrAdmin = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    await verifyFirebaseAuth(req, res, async () => {
+      const user = req.firebaseUser;
+      if (!user?.uid) {
+        recordSecurityAlert(req.ip || req.socket.remoteAddress || 'unknown', req.originalUrl || req.path, 401, 'Missing verified user session');
+        res.status(401).json({ error: 'يرجى تسجيل الدخول للمتابعة.' });
+        return;
+      }
+      if (user.emailVerified && user.email?.toLowerCase() === FOUNDER_ADMIN_EMAIL) {
+        next();
+        return;
+      }
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const { projectId, firestoreDatabaseId } = firebaseConfig;
+      if (!projectId || !firestoreDatabaseId || !token) {
+        res.status(403).json({ error: 'هذا الإجراء متاح للمشرفين والمسؤولين فقط.' });
+        return;
+      }
+      const headers = { Authorization: `Bearer ${token}` };
+      const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        projectId
+      )}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents`;
+      try {
+        const [adminRes, memberRes] = await Promise.all([
+          fetch(`${base}/admins/${encodeURIComponent(user.uid)}`, {
+            headers,
+            signal: AbortSignal.timeout(4000),
+          }),
+          fetch(`${base}/members/${encodeURIComponent(user.uid)}`, {
+            headers,
+            signal: AbortSignal.timeout(4000),
+          }),
+        ]);
+        if (adminRes.ok) {
+          next();
+          return;
+        }
+        if (memberRes.ok) {
+          const docJson = (await memberRes.json()) as {
+            fields?: { role?: { stringValue?: string } };
+          };
+          const role = docJson.fields?.role?.stringValue || '';
+          if (role === 'admin' || role === 'moderator') {
+            next();
+            return;
+          }
+        }
+        recordSecurityAlert(req.ip || req.socket.remoteAddress || 'unknown', req.originalUrl || req.path, 403, `Non-staff UID ${user.uid.slice(0, 12)}`);
+        res.status(403).json({ error: 'هذا الإجراء متاح للمشرفين والمسؤولين فقط.' });
+      } catch {
+        res.status(502).json({ error: 'تعذر التحقق من صلاحيات المشرف حالياً.' });
+      }
+    });
+  };
+
+  function normalizeServedContentType(raw: string): string {
+    const base = raw.split(';')[0].trim().toLowerCase();
+    if (base === 'audio/x-m4a' || base === 'audio/m4a' || base === 'audio/aac') return 'audio/mp4';
+    if (base === 'audio/mp3') return 'audio/mpeg';
+    if (base === 'audio/opus') return 'audio/ogg';
+    return base;
+  }
+
+  function sendMediaWithRange(
+    req: Request,
+    res: Response,
+    contentType: string,
+    buffer: Buffer
+  ): void {
+    const total = buffer.byteLength;
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader && /^bytes=/i.test(rangeHeader)) {
+      const spec = rangeHeader.replace(/^bytes=/i, '').split(',')[0].trim();
+      const [startStr, endStr] = spec.split('-');
+      let start = startStr ? Number.parseInt(startStr, 10) : NaN;
+      let end = endStr ? Number.parseInt(endStr, 10) : NaN;
+
+      if (Number.isNaN(start) && !Number.isNaN(end)) {
+        start = Math.max(0, total - end);
+        end = total - 1;
+      } else {
+        if (Number.isNaN(start)) start = 0;
+        if (Number.isNaN(end) || end >= total) end = total - 1;
+      }
+
+      if (start < 0 || start >= total || end < start) {
+        res.setHeader('Content-Range', `bytes */${total}`);
+        res.status(416).end();
+        return;
+      }
+
+      const chunk = buffer.subarray(start, end + 1);
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(chunk.byteLength));
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(chunk);
+      return;
+    }
+
+    res.setHeader('Content-Length', String(total));
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(buffer);
+  }
+
   // Serve community media assets stored in Firestore fallback (/media/{mediaId})
   app.get('/api/media/:mediaId', async (req: Request, res: Response) => {
     const mediaId = String(req.params.mediaId || '').trim();
@@ -165,10 +340,7 @@ export function registerCommunityRoutes(
     }
     const cached = mediaAssetCache.get(mediaId);
     if (cached) {
-      res.setHeader('Content-Type', cached.contentType);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-      res.send(cached.buffer);
+      sendMediaWithRange(req, res, cached.contentType, cached.buffer);
       return;
     }
     const { projectId, firestoreDatabaseId, apiKey } = firebaseConfig;
@@ -182,7 +354,7 @@ export function registerCommunityRoutes(
       )}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents/media/${encodeURIComponent(
         mediaId
       )}?key=${encodeURIComponent(apiKey)}`;
-      const docRes = await fetch(endpoint, { signal: AbortSignal.timeout(6000) });
+      const docRes = await fetch(endpoint, { signal: AbortSignal.timeout(8000) });
       if (!docRes.ok) {
         res.status(docRes.status === 404 ? 404 : 502).end();
         return;
@@ -193,26 +365,23 @@ export function registerCommunityRoutes(
           dataBase64?: { stringValue?: string };
         };
       };
-      const contentType = docJson.fields?.contentType?.stringValue || '';
+      const contentType = normalizeServedContentType(docJson.fields?.contentType?.stringValue || '');
       const dataBase64 = docJson.fields?.dataBase64?.stringValue || '';
       if (!ALLOWED_SERVED_MEDIA_TYPES.has(contentType) || !dataBase64) {
         res.status(404).end();
         return;
       }
       const buffer = Buffer.from(dataBase64, 'base64');
-      if (buffer.byteLength > 2 * 1024 * 1024) {
-        res.status(413).end();
+      if (buffer.byteLength === 0 || buffer.byteLength > 2 * 1024 * 1024) {
+        res.status(buffer.byteLength === 0 ? 404 : 413).end();
         return;
       }
-      if (mediaAssetCache.size >= 50) {
+      if (mediaAssetCache.size >= 80) {
         const oldestKey = mediaAssetCache.keys().next().value;
         if (oldestKey) mediaAssetCache.delete(oldestKey);
       }
       mediaAssetCache.set(mediaId, { contentType, buffer });
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-      res.send(buffer);
+      sendMediaWithRange(req, res, contentType, buffer);
     } catch {
       res.status(502).end();
     }
@@ -425,7 +594,7 @@ export function registerCommunityRoutes(
   });
 
   // AI Draft Post for Community Admins/Moderators
-  app.post('/api/ai/draft-post', verifyFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/ai/draft-post', verifyModeratorOrAdmin, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const uid = req.firebaseUser?.uid || 'anon';
       if (!checkCommunityRateLimit(`ai:${uid}`, 15, 60_000)) {
@@ -553,7 +722,7 @@ export function registerCommunityRoutes(
   });
 
   // AI Moderation Report Triage
-  app.post('/api/ai/triage-report', verifyFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/ai/triage-report', verifyModeratorOrAdmin, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const uid = req.firebaseUser?.uid || 'anon';
       if (!checkCommunityRateLimit(`triage:${uid}`, 20, 60_000)) {
@@ -660,6 +829,110 @@ export function registerCommunityRoutes(
       });
     } catch {
       res.status(500).json({ error: 'تعذر توليد النشرة الأسبوعية حالياً.' });
+    }
+  });
+
+  // Voice Note Speech-to-Text Transcription (#25)
+  app.post('/api/ai/transcribe-voice', verifyFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const uid = req.firebaseUser?.uid || 'anon';
+      if (!checkCommunityRateLimit(`transcribe:${uid}`, 15, 60_000)) {
+        res.status(429).json({ ok: false, error: 'تم تجاوز الحد المسموح لتحويل الصوت، انتظر قليلاً.' });
+        return;
+      }
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({ ok: false, error: 'خدمة تحويل الصوت غير مفعّلة على الخادم حالياً.' });
+        return;
+      }
+
+      const rawMediaUrl = typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl.trim() : '';
+      let audioBuffer: Buffer | null = null;
+      let mimeType = 'audio/webm';
+
+      // Strictly allow only internal /api/media/{id} assets to eliminate SSRF risks
+      const localMatch = rawMediaUrl.match(/^(?:https?:\/\/[^/]+)?\/api\/media\/([a-zA-Z0-9_-]{4,100})$/);
+      if (localMatch) {
+        const mediaId = localMatch[1];
+        const cached = mediaAssetCache.get(mediaId);
+        if (cached && cached.contentType.startsWith('audio/')) {
+          audioBuffer = cached.buffer;
+          mimeType = cached.contentType;
+        } else {
+          const { projectId, firestoreDatabaseId, apiKey } = firebaseConfig;
+          if (!projectId || !firestoreDatabaseId || !apiKey) {
+            res.status(503).json({ ok: false, error: 'خدمة الوسائط غير متوفرة حالياً.' });
+            return;
+          }
+          const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+            projectId
+          )}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents/media/${encodeURIComponent(
+            mediaId
+          )}?key=${encodeURIComponent(apiKey)}`;
+          const docRes = await fetch(endpoint, { signal: AbortSignal.timeout(8000) });
+          if (!docRes.ok) {
+            res.status(404).json({ ok: false, error: 'لم يتم العثور على الملف الصوتي.' });
+            return;
+          }
+          const docJson = (await docRes.json()) as {
+            fields?: {
+              dataBase64?: { stringValue?: string };
+              contentType?: { stringValue?: string };
+            };
+          };
+          const ct = normalizeServedContentType(docJson.fields?.contentType?.stringValue || '');
+          const b64 = docJson.fields?.dataBase64?.stringValue || '';
+          if (!b64 || !ALLOWED_SERVED_MEDIA_TYPES.has(ct) || !ct.startsWith('audio/')) {
+            res.status(400).json({ ok: false, error: 'الملف المحدد ليس بصمة صوتية مدعومة.' });
+            return;
+          }
+          const buf = Buffer.from(b64, 'base64');
+          if (buf.byteLength > 650 * 1024) {
+            res.status(413).json({ ok: false, error: 'حجم البصمة الصوتية أكبر من الحد المسموح للتحويل.' });
+            return;
+          }
+          audioBuffer = buf;
+          mimeType = ct;
+          mediaAssetCache.set(mediaId, { contentType: ct, buffer: buf });
+        }
+      } else {
+        res.status(400).json({ ok: false, error: 'رابط البصمة الصوتية غير مدعوم للتحويل التلقائي.' });
+        return;
+      }
+
+      if (!audioBuffer || audioBuffer.byteLength === 0) {
+        res.status(400).json({ ok: false, error: 'البصمة الصوتية فارغة.' });
+        return;
+      }
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: 'فرّغ الكلام الموجود في هذه البصمة الصوتية حرفياً وبوضوح باللغة الأصلية للمتحدث (غالباً العربية أو الإنجليزية) بدون مقدمات أو تعليقات إضافية. إذا كان الصوت غير واضح أو صامتاً اكتب: [صوت غير واضح].',
+              },
+              {
+                inlineData: {
+                  mimeType,
+                  data: audioBuffer.toString('base64'),
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      const transcript = (response.text || '').trim().slice(0, 1200);
+      if (!transcript) {
+        res.json({ ok: true, transcript: '[صوت غير واضح]' });
+        return;
+      }
+      res.json({ ok: true, transcript });
+    } catch {
+      res.status(502).json({ ok: false, error: 'تعذر تحويل البصمة الصوتية إلى نص حالياً.' });
     }
   });
 }
