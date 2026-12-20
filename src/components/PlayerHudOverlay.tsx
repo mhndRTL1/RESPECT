@@ -121,6 +121,8 @@ interface PlayerHudOverlayProps {
   onSelectNetworkProfile?: (profile: HudNetworkProfile) => void;
   onToggleSmartContinuity: () => void;
   onToggleProxy: () => void;
+  hasCustomOverrides?: boolean;
+  onResetAllToAuto?: () => void;
   onToggleTelemetry: () => void;
   onRefreshChannel: () => void;
   onExitReplay?: () => void;
@@ -229,6 +231,8 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
   onSelectNetworkProfile,
   onToggleSmartContinuity,
   onToggleProxy,
+  hasCustomOverrides = false,
+  onResetAllToAuto,
   onToggleTelemetry,
   onRefreshChannel,
   onExitReplay,
@@ -987,6 +991,19 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
                     <CloseIcon className="w-4 h-4" />
                   </button>
                 </div>
+
+                {hasCustomOverrides && onResetAllToAuto && (
+                  <button
+                    type="button"
+                    onClick={onResetAllToAuto}
+                    className="w-full min-h-[34px] px-3 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-[11px] font-bold text-[#C9A8FF] flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+                  >
+                    <RefreshIcon className="w-3.5 h-3.5" />
+                    <span>
+                      {isAr ? 'إعادة جميع الإعدادات للتلقائي' : 'Reset all settings to Auto'}
+                    </span>
+                  </button>
+                )}
 
                 {/* تبويب الجودة — شبكة مضغوطة وواضحة بدون أي فراغات أو قص */}
                 {settingsTab === 'quality' && (

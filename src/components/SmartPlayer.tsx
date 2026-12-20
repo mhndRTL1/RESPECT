@@ -93,6 +93,87 @@ const VOD_POS_KEY = 'rf_vod_pos_v1';
 const NET_QUALITY_KEY = 'rf_net_quality_v1';
 const LAST_CHANNEL_KEY = 'rf_last_channel_v1';
 const PLAYER_USAGE_KEY = 'rf_player_usage_v1';
+const PLAYER_USER_PREFS_KEY = 'rf_player_user_prefs_v1';
+
+interface PlayerUserPrefs {
+  networkProfile?: NetworkProfile;
+  smartContinuity?: boolean;
+  playbackRate?: number;
+  aspectMode?: 'contain' | 'cover';
+  visualPreset?: VideoVisualPreset;
+  audioPreset?: AudioEqPreset;
+}
+
+function readPlayerUserPrefs(): PlayerUserPrefs {
+  try {
+    const raw = localStorage.getItem(PLAYER_USER_PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<PlayerUserPrefs>;
+    const out: PlayerUserPrefs = {};
+    if (
+      parsed.networkProfile === 'auto' ||
+      parsed.networkProfile === 'survivor' ||
+      parsed.networkProfile === 'weak-saver' ||
+      parsed.networkProfile === 'low-latency'
+    ) {
+      out.networkProfile = parsed.networkProfile;
+    }
+    if (typeof parsed.smartContinuity === 'boolean') {
+      out.smartContinuity = parsed.smartContinuity;
+    }
+    if (typeof parsed.playbackRate === 'number' && parsed.playbackRate >= 0.5 && parsed.playbackRate <= 2) {
+      out.playbackRate = parsed.playbackRate;
+    }
+    if (parsed.aspectMode === 'contain' || parsed.aspectMode === 'cover') {
+      out.aspectMode = parsed.aspectMode;
+    }
+    if (
+      parsed.visualPreset === 'standard' ||
+      parsed.visualPreset === 'bright' ||
+      parsed.visualPreset === 'vivid' ||
+      parsed.visualPreset === 'night'
+    ) {
+      out.visualPreset = parsed.visualPreset;
+    }
+    if (
+      parsed.audioPreset === 'normal' ||
+      parsed.audioPreset === 'voice' ||
+      parsed.audioPreset === 'bass' ||
+      parsed.audioPreset === 'boost150' ||
+      parsed.audioPreset === 'boost200'
+    ) {
+      out.audioPreset = parsed.audioPreset;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writePlayerUserPrefsPatch(patch: Partial<PlayerUserPrefs>) {
+  try {
+    const next: PlayerUserPrefs = { ...readPlayerUserPrefs(), ...patch };
+    (Object.keys(next) as Array<keyof PlayerUserPrefs>).forEach((k) => {
+      if (next[k] === undefined) delete next[k];
+    });
+    if (Object.keys(next).length === 0) {
+      localStorage.removeItem(PLAYER_USER_PREFS_KEY);
+    } else {
+      localStorage.setItem(PLAYER_USER_PREFS_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function clearPlayerUserPrefs() {
+  try {
+    localStorage.removeItem(PLAYER_USER_PREFS_KEY);
+    localStorage.removeItem(NET_QUALITY_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 function detectNetworkBucket(): 'wifi' | 'cellular' {
   const conn = getNavigatorConnection() as (NavigatorConnectionLike & { type?: string }) | null;
@@ -120,8 +201,16 @@ function writeNetPreferredQuality(quality: string) {
   try {
     const raw = localStorage.getItem(NET_QUALITY_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    map[detectNetworkBucket()] = quality;
-    localStorage.setItem(NET_QUALITY_KEY, JSON.stringify(map));
+    if (quality === 'Auto') {
+      delete map[detectNetworkBucket()];
+    } else {
+      map[detectNetworkBucket()] = quality;
+    }
+    if (Object.keys(map).length === 0) {
+      localStorage.removeItem(NET_QUALITY_KEY);
+    } else {
+      localStorage.setItem(NET_QUALITY_KEY, JSON.stringify(map));
+    }
   } catch {
     // ignore
   }
@@ -202,13 +291,37 @@ function incrementPlayerUsage(mode: 'live' | 'dvr' | 'vod') {
   }
 }
 
-function toLevelInfoList(levels: Array<{ bitrate?: number; height?: number; frameRate?: number }>) {
-  return levels.map((lvl, index) => ({
-    index,
-    bitrate: lvl.bitrate || 0,
-    height: lvl.height || 0,
-    frameRate: lvl.frameRate,
-  }));
+type HlsLevelLike = {
+  bitrate?: number;
+  height?: number;
+  frameRate?: number;
+  videoCodec?: string;
+  audioCodec?: string;
+};
+
+function isVideoCapableLevel(lvl: HlsLevelLike): boolean {
+  if (typeof lvl.height === 'number' && lvl.height > 0) return true;
+  if (typeof lvl.videoCodec === 'string' && lvl.videoCodec.trim().length > 0) return true;
+  return false;
+}
+
+function toLevelInfoList(levels: HlsLevelLike[]) {
+  const hasAnyVideo = levels.some(isVideoCapableLevel);
+  return levels
+    .map((lvl, index) => ({
+      index,
+      bitrate: lvl.bitrate || 0,
+      height: lvl.height || 0,
+      frameRate: lvl.frameRate,
+      hasVideo: isVideoCapableLevel(lvl),
+    }))
+    .filter((lvl) => (hasAnyVideo ? lvl.hasVideo : true))
+    .map(({ index, bitrate, height, frameRate }) => ({
+      index,
+      bitrate,
+      height,
+      frameRate,
+    }));
 }
 
 function formatUptime(startedAt: string): string {
@@ -296,7 +409,12 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const [isPlaying, setIsPlaying] = useState(true);
   const userIntentPlayingRef = useRef(true);
   const isInPipRef = useRef(false);
+  const manualPipRef = useRef(false);
+  const hlsStoppedOnHideRef = useRef(false);
   const resumeRetryTimersRef = useRef<number[]>([]);
+  const zeroVideoSecondsRef = useRef<number>(0);
+  const zeroVideoRecoveryCountRef = useRef<number>(0);
+  const [disableWorkerFallback, setDisableWorkerFallback] = useState(false);
   const [isInPip, setIsInPip] = useState(false);
   const [isBrowserOffline, setIsBrowserOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
@@ -309,19 +427,35 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
 
-  const [playbackRate, setPlaybackRate] = useState<number>(1);
-  const [aspectMode, setAspectMode] = useState<'contain' | 'cover'>(
-    siteConfig?.playerDefaultAspect || 'contain'
+  const savedUserPrefsRef = useRef<PlayerUserPrefs | null>(null);
+  if (savedUserPrefsRef.current === null) {
+    savedUserPrefsRef.current = readPlayerUserPrefs();
+  }
+  const initialUserPrefs = savedUserPrefsRef.current;
+
+  const [playbackRate, setPlaybackRate] = useState<number>(
+    () => initialUserPrefs.playbackRate ?? 1
   );
-  const [visualPreset, setVisualPreset] = useState<VideoVisualPreset>('standard');
-  const [audioPreset, setAudioPreset] = useState<AudioEqPreset>('normal');
-  const [networkProfile, setNetworkProfile] = useState<NetworkProfile>('auto');
+  const [aspectMode, setAspectMode] = useState<'contain' | 'cover'>(
+    () => initialUserPrefs.aspectMode || siteConfig?.playerDefaultAspect || 'contain'
+  );
+  const [visualPreset, setVisualPreset] = useState<VideoVisualPreset>(
+    () => initialUserPrefs.visualPreset || 'standard'
+  );
+  const [audioPreset, setAudioPreset] = useState<AudioEqPreset>(
+    () => initialUserPrefs.audioPreset || 'normal'
+  );
+  const [networkProfile, setNetworkProfile] = useState<NetworkProfile>(
+    () => initialUserPrefs.networkProfile || 'auto'
+  );
   const [selectedQuality, setSelectedQuality] = useState(
     () => readNetPreferredQuality() || defaultQuality || siteConfig?.playerDefaultQuality || 'Auto'
   );
   const [activeQuality, setActiveQuality] = useState('Auto');
   const [isLocked, setIsLocked] = useState(false);
-  const [smartContinuity, setSmartContinuity] = useState(smartContinuityDefault);
+  const [smartContinuity, setSmartContinuity] = useState(
+    () => initialUserPrefs.smartContinuity ?? smartContinuityDefault
+  );
   const [levelOptions, setLevelOptions] = useState<QualityLevelOption[]>([]);
   const [bufferSeconds, setBufferSeconds] = useState(0);
   const [loadingStream, setLoadingStream] = useState(false);
@@ -454,6 +588,41 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       resumeRetryTimersRef.current = [];
     }
   }, []);
+
+  const pauseForSystemInterrupt = useCallback(
+    (stopStreamLoad = false) => {
+      clearResumeRetryTimers();
+      userIntentPlayingRef.current = false;
+      setIsPlaying(false);
+      const video = videoRef.current;
+      if (video && !video.paused) {
+        try {
+          video.pause();
+        } catch {
+          // ignore
+        }
+      }
+      if (audioCtxRef.current && audioCtxRef.current.state === 'running') {
+        audioCtxRef.current.suspend().catch(() => {});
+      }
+      if (stopStreamLoad && hlsRef.current) {
+        try {
+          hlsRef.current.stopLoad();
+          hlsStoppedOnHideRef.current = true;
+        } catch {
+          // ignore
+        }
+      }
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.playbackState = 'paused';
+        } catch {
+          // ignore
+        }
+      }
+    },
+    [clearResumeRetryTimers]
+  );
 
   const setUserPlaying = useCallback(
     (nextOrUpdater: boolean | ((prev: boolean) => boolean)) => {
@@ -624,7 +793,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   );
 
   useEffect(() => {
-    if (siteConfig?.playerDefaultAspect) {
+    if (siteConfig?.playerDefaultAspect && !readPlayerUserPrefs().aspectMode) {
       setAspectMode(siteConfig.playerDefaultAspect);
     }
   }, [siteConfig?.playerDefaultAspect]);
@@ -886,15 +1055,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         if (!Ctx) return;
         if (!audioCtxRef.current) {
           const newCtx = new Ctx();
+          // عند انقطاع الصوت بسبب مكالمة هاتفية أو قفل الشاشة أو نظام التشغيل نوقف البث فوراً ولا نقاوم الإيقاف
           newCtx.addEventListener('statechange', () => {
-            if (newCtx.state === 'suspended' && userIntentPlayingRef.current) {
-              newCtx.resume().catch(() => {});
+            const st = newCtx.state as string;
+            if (st === 'interrupted' || (st === 'suspended' && document.visibilityState === 'hidden')) {
+              pauseForSystemInterrupt(document.visibilityState === 'hidden');
             }
           });
           audioCtxRef.current = newCtx;
         }
         const ctx = audioCtxRef.current;
-        if (ctx.state === 'suspended') {
+        if (ctx.state === 'suspended' && document.visibilityState === 'visible') {
           ctx.resume().catch(() => {});
         }
         if (!audioSourceRef.current) {
@@ -931,7 +1102,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         // المتصفح لم يسمح بمعالجة الصوت
       }
     },
-    [useHlsProxyFallback, effectivePlaybackUrl, scheduleUiTimeout]
+    [useHlsProxyFallback, effectivePlaybackUrl, scheduleUiTimeout, pauseForSystemInterrupt]
   );
 
   // تحديث حالة القناة بدون إعادة تحميل البث النشط
@@ -1191,7 +1362,23 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
     const onCanPlayOrFrame = () => {
       clearWaitingDebounce();
-      if (video.readyState >= 2 || video.videoWidth > 0) {
+      const hasVideoDims = video.videoWidth > 0 && video.videoHeight > 0;
+      const hls = hlsRef.current;
+      const audioOnlySource =
+        Boolean(hls && hls.levels.length > 0 && !hls.levels.some(isVideoCapableLevel));
+      if (hasVideoDims || (audioOnlySource && video.readyState >= 2)) {
+        zeroVideoSecondsRef.current = 0;
+        setHasRenderedFrame(true);
+        setLoadingStream(false);
+      } else if (video.readyState >= 3) {
+        setLoadingStream(false);
+      }
+    };
+
+    const onVideoResize = () => {
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        zeroVideoSecondsRef.current = 0;
+        clearWaitingDebounce();
         setHasRenderedFrame(true);
         setLoadingStream(false);
       }
@@ -1216,6 +1403,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     video.addEventListener('loadeddata', onCanPlayOrFrame);
     video.addEventListener('canplay', onCanPlayOrFrame);
     video.addEventListener('playing', onCanPlayOrFrame);
+    video.addEventListener('resize', onVideoResize);
     video.addEventListener('waiting', onWaiting);
     video.addEventListener('seeked', syncTimeline);
 
@@ -1228,6 +1416,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       video.removeEventListener('loadeddata', onCanPlayOrFrame);
       video.removeEventListener('canplay', onCanPlayOrFrame);
       video.removeEventListener('playing', onCanPlayOrFrame);
+      video.removeEventListener('resize', onVideoResize);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('seeked', syncTimeline);
     };
@@ -1246,11 +1435,16 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
   // دالة التشغيل الذكي بالصوت الكامل أولاً مع أمان السقوط للصامت فقط عند رفض متصفح خالٍ من أي تفاعل
   const attemptUnmutedPlay = useCallback((video: HTMLVideoElement) => {
+    if (document.visibilityState === 'hidden' && !(manualPipRef.current && isInPipRef.current)) {
+      return Promise.resolve();
+    }
     const shouldMute = mutedExternalRef.current;
     video.muted = shouldMute;
     video.volume = volumeRef.current;
     mediaUnlocker.primeAudioContextSync();
-    audioCtxRef.current?.resume().catch(() => {});
+    if (document.visibilityState === 'visible') {
+      audioCtxRef.current?.resume().catch(() => {});
+    }
 
     return video.play().then(
       () => {
@@ -1326,18 +1520,25 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       setStreamError(null);
       const hls = hlsRef.current;
       const video = videoRef.current;
-      if (hls && userIntentPlayingRef.current) {
+      if (hls && userIntentPlayingRef.current && document.visibilityState === 'visible') {
         try {
           const resumePos =
             video && video.currentTime > 0 && !isSeekableVodRef.current
               ? Math.max(0, video.currentTime)
               : -1;
+          hlsStoppedOnHideRef.current = false;
           hls.startLoad(resumePos);
         } catch {
           // تجاهل
         }
       }
-      if (video && userIntentPlayingRef.current && video.paused && !video.ended) {
+      if (
+        video &&
+        userIntentPlayingRef.current &&
+        document.visibilityState === 'visible' &&
+        video.paused &&
+        !video.ended
+      ) {
         void video.play().catch(() => {});
       }
     };
@@ -1368,6 +1569,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       lastUrlForProxyResetRef.current = effectivePlaybackUrl;
       proxyFallbackTriedRef.current = false;
       authRefreshTriedRef.current = false;
+      zeroVideoRecoveryCountRef.current = 0;
       circuitBreakerRef.current.reset();
     }
 
@@ -1395,6 +1597,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     fragLoadingStartedAtRef.current = 0;
     lastMediaRecoverRef.current = { ts: 0, swapped: false };
     lastStepDownAtRef.current = 0;
+    zeroVideoSecondsRef.current = 0;
+    hlsStoppedOnHideRef.current = false;
     lastPlaybackClockRef.current = { videoTime: 0, wallMs: Date.now() };
 
     if (!effectivePlaybackUrl) {
@@ -1502,7 +1706,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
       const hls = new Hls({
         loader: resilientLoaderClass,
-        enableWorker: deviceProfile.preferWorker,
+        enableWorker: !disableWorkerFallback && deviceProfile.preferWorker,
         lowLatencyMode: lowLatency,
         startLevel: -1,
         abrEwmaDefaultEstimate: isSurvivor ? 280_000 : weakNetMode ? 480_000 : 1_500_000,
@@ -1578,8 +1782,11 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         setProxyError(null);
         setStreamError(null);
 
+        const hasVideoLevels = data.levels.some(isVideoCapableLevel);
         const mapped: QualityLevelOption[] = data.levels
-          .map((lvl, index) => ({
+          .map((lvl, index) => ({ lvl, index }))
+          .filter(({ lvl }) => (hasVideoLevels ? isVideoCapableLevel(lvl) : true))
+          .map(({ lvl, index }) => ({
             index,
             label: lvl.height
               ? `${lvl.height}p${lvl.frameRate && lvl.frameRate >= 50 ? '60' : ''}`
@@ -1747,7 +1954,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         fragNetworkErrorCountRef.current = 0;
         setReconnectingAttempt(0);
         setLoadingStream(false);
-        setHasRenderedFrame(true);
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          zeroVideoSecondsRef.current = 0;
+          setHasRenderedFrame(true);
+        }
         const stats = data.frag?.stats;
         if (stats) {
           if (typeof stats.total === 'number' && stats.total > 0) {
@@ -2064,7 +2274,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       setLoadingStream(false);
       setStreamError(langRef.current === 'ar' ? 'المتصفح لا يدعم تشغيل HLS.' : 'HLS playback is not supported in this browser.');
     }
-  }, [effectivePlaybackUrl, useHlsProxyFallback, reloadNonce]);
+  }, [effectivePlaybackUrl, useHlsProxyFallback, reloadNonce, disableWorkerFallback]);
 
   // ضبط إعدادات الشبكة والمخزن المؤقت لحظياً دون إتلاف أو إعادة تحميل البث النشط
   useEffect(() => {
@@ -2221,6 +2431,43 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         !streamErrorRef.current &&
         !isBrowserOfflineRef.current
       ) {
+        // مراقب فك تشفير الصورة: إذا كان الصوت والتوقيت يتقدمان بينما عرض الفيديو 0px (شاشة سوداء/صوت فقط) نعيد الربط تلقائياً
+        if (
+          document.visibilityState === 'visible' &&
+          !isInPipRef.current &&
+          video.currentTime > 1 &&
+          (video.videoWidth === 0 || video.videoHeight === 0)
+        ) {
+          const hasVideoTrack = !hls || hls.levels.length === 0 || hls.levels.some(isVideoCapableLevel);
+          if (hasVideoTrack) {
+            zeroVideoSecondsRef.current += 1;
+            if (zeroVideoSecondsRef.current >= 4 && zeroVideoRecoveryCountRef.current < 2) {
+              zeroVideoSecondsRef.current = 0;
+              zeroVideoRecoveryCountRef.current += 1;
+              if (hls) {
+                const videoAsc = PredictiveAbrController.sortLevelsAsc(toLevelInfoList(hls.levels));
+                if (videoAsc.length > 0 && zeroVideoRecoveryCountRef.current === 1) {
+                  hls.currentLevel = videoAsc[0].index;
+                  hls.autoLevelCapping = -1;
+                  try {
+                    hls.recoverMediaError();
+                  } catch {
+                    // ignore
+                  }
+                } else {
+                  setDisableWorkerFallback(true);
+                  setReloadNonce((n) => n + 1);
+                }
+              } else {
+                setReloadNonce((n) => n + 1);
+              }
+            }
+          }
+        } else if (video.videoWidth > 0 && video.videoHeight > 0) {
+          zeroVideoSecondsRef.current = 0;
+          if (!hasRenderedFrameRef.current) setHasRenderedFrame(true);
+        }
+
         const decCheck = decoderMonitorRef.current.check({
           totalFrames,
           isPlaying: !video.paused && !video.ended,
@@ -2526,11 +2773,28 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     const video = videoRef.current;
     if (!video || !effectivePlaybackUrl) return;
     if (isPlaying) {
+      if (document.visibilityState === 'hidden' && !(manualPipRef.current && isInPipRef.current)) {
+        return;
+      }
       // دع MANIFEST_PARSED يبدأ التشغيل الأول لتفادي وميض التشغيل المزدوج
       if (!hasRenderedFrameRef.current && loadingStreamRef.current && hlsRef.current) {
         return;
       }
-      audioCtxRef.current?.resume().catch(() => {});
+      if (hlsStoppedOnHideRef.current && hlsRef.current) {
+        hlsStoppedOnHideRef.current = false;
+        try {
+          const resumePos =
+            video.currentTime > 0 && (isSeekableVodRef.current || isBehindLiveRef.current)
+              ? Math.max(0, video.currentTime)
+              : -1;
+          hlsRef.current.startLoad(resumePos);
+        } catch {
+          // ignore
+        }
+      }
+      if (document.visibilityState === 'visible') {
+        audioCtxRef.current?.resume().catch(() => {});
+      }
       video.play().catch(() => {
         if (!video.muted && !isInPipRef.current && document.visibilityState === 'visible') {
           video.muted = true;
@@ -2752,11 +3016,13 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       }
 
       if (document.pictureInPictureElement) {
+        manualPipRef.current = false;
         await document.exitPictureInPicture();
         return;
       }
 
       if (document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function') {
+        manualPipRef.current = true;
         await video.requestPictureInPicture();
         return;
       }
@@ -2770,6 +3036,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           !video.webkitSupportsPresentationMode ||
           video.webkitSupportsPresentationMode(nextMode)
         ) {
+          manualPipRef.current = nextMode === 'picture-in-picture';
           video.webkitSetPresentationMode(nextMode);
           return;
         }
@@ -2836,14 +3103,20 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     };
 
     safeHandler('play', () => {
+      if (document.visibilityState === 'hidden' && !(manualPipRef.current && isInPipRef.current)) {
+        return;
+      }
       setUserPlaying(true);
       audioCtxRef.current?.resume().catch(() => {});
       videoRef.current?.play().catch(() => {});
     });
 
     safeHandler('pause', () => {
-      setUserPlaying(false);
-      videoRef.current?.pause();
+      pauseForSystemInterrupt(document.visibilityState === 'hidden');
+    });
+
+    safeHandler('stop', () => {
+      pauseForSystemInterrupt(true);
     });
 
     safeHandler('seekbackward', allowDvr ? () => handleSkip(-10) : null);
@@ -2852,6 +3125,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     return () => {
       safeHandler('play', null);
       safeHandler('pause', null);
+      safeHandler('stop', null);
       safeHandler('seekbackward', null);
       safeHandler('seekforward', null);
     };
@@ -2871,48 +3145,54 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     allowDvr,
     handleSkip,
     setUserPlaying,
+    pauseForSystemInterrupt,
   ]);
 
-  // حارس استمرارية الصوت والتشغيل داخل PiP وعند مغادرة التطبيق والعودة
+  // إيقاف الصوت والبث فوراً عند قفل الشاشة أو مغادرة الصفحة أو المكالمات + الخروج من PiP العالق عند العودة للتبويب
   useEffect(() => {
     const video = videoRef.current as (HTMLVideoElement & {
       webkitPresentationMode?: string;
+      webkitSetPresentationMode?: (mode: string) => void;
     }) | null;
     if (!video || !effectivePlaybackUrl) return;
 
-    const scheduleRecoveryPlay = () => {
-      clearResumeRetryTimers();
-      const delays = [90, 380, 1100];
-      resumeRetryTimersRef.current = delays.map((delayMs) =>
-        window.setTimeout(() => {
-          if (!userIntentPlayingRef.current) return;
-          audioCtxRef.current?.resume().catch(() => {});
-          if (video.paused && !video.ended) {
-            video.play().catch(() => {});
-          }
-        }, delayMs)
-      );
+    const exitStuckPipIfVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (document.pictureInPictureElement === video && typeof document.exitPictureInPicture === 'function') {
+        manualPipRef.current = false;
+        isInPipRef.current = false;
+        setIsInPip(false);
+        document.exitPictureInPicture().catch(() => {});
+      } else if (video.webkitPresentationMode === 'picture-in-picture' && typeof video.webkitSetPresentationMode === 'function') {
+        manualPipRef.current = false;
+        isInPipRef.current = false;
+        setIsInPip(false);
+        try {
+          video.webkitSetPresentationMode('inline');
+        } catch {
+          // ignore
+        }
+      }
     };
 
     const onEnterPip = () => {
       isInPipRef.current = true;
       setIsInPip(true);
-      audioCtxRef.current?.resume().catch(() => {});
-      if (userIntentPlayingRef.current) {
-        video.play().catch(() => {});
-        scheduleRecoveryPlay();
+      // إذا لم يطلب المستخدم نافذة عائمة يدوياً وكان التطبيق في الخلفية (تلقائي من المتصفح) نخرج ونوقف البث
+      if (!manualPipRef.current && document.visibilityState === 'hidden') {
+        if (document.pictureInPictureElement === video && typeof document.exitPictureInPicture === 'function') {
+          document.exitPictureInPicture().catch(() => {});
+        }
+        pauseForSystemInterrupt(true);
       }
     };
 
     const onLeavePip = () => {
       isInPipRef.current = false;
+      manualPipRef.current = false;
       setIsInPip(false);
-      if (userIntentPlayingRef.current) {
-        audioCtxRef.current?.resume().catch(() => {});
-        if (video.paused && !video.ended) {
-          video.play().catch(() => {});
-          scheduleRecoveryPlay();
-        }
+      if (document.visibilityState === 'hidden') {
+        pauseForSystemInterrupt(true);
       }
     };
 
@@ -2920,85 +3200,78 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       const pipActive = video.webkitPresentationMode === 'picture-in-picture';
       isInPipRef.current = pipActive;
       setIsInPip(pipActive);
-      if (userIntentPlayingRef.current) {
-        audioCtxRef.current?.resume().catch(() => {});
-        if (video.paused && !video.ended) {
-          video.play().catch(() => {});
-          scheduleRecoveryPlay();
+      if (!pipActive) {
+        manualPipRef.current = false;
+        if (document.visibilityState === 'hidden') {
+          pauseForSystemInterrupt(true);
         }
+      } else if (!manualPipRef.current && document.visibilityState === 'hidden') {
+        pauseForSystemInterrupt(true);
       }
     };
 
     const onNativePlay = () => {
+      if (document.visibilityState === 'hidden' && !(manualPipRef.current && isInPipRef.current)) {
+        pauseForSystemInterrupt(true);
+        return;
+      }
       clearResumeRetryTimers();
       userIntentPlayingRef.current = true;
       setIsPlaying(true);
-      audioCtxRef.current?.resume().catch(() => {});
-    };
-
-    const onNativePause = () => {
-      if (!userIntentPlayingRef.current || video.ended) {
-        setIsPlaying(false);
-        return;
-      }
-
-      if (isInPipRef.current || document.visibilityState === 'hidden') {
+      if (document.visibilityState === 'visible') {
         audioCtxRef.current?.resume().catch(() => {});
-        video.play().catch(() => {});
-        scheduleRecoveryPlay();
-      } else {
-        setIsPlaying(false);
-        userIntentPlayingRef.current = false;
       }
     };
 
-    const onVisibilityOrFocus = () => {
-      if (!userIntentPlayingRef.current) return;
-      audioCtxRef.current?.resume().catch(() => {});
-
-      if (document.visibilityState === 'hidden') {
-        if (isInPipRef.current && video.paused && !video.ended) {
-          video.play().catch(() => {});
-          scheduleRecoveryPlay();
+    // أي إيقاف من النظام (قفل الشاشة، مكالمة هاتفية، فقدان تركيز الصوت، زر الإيقاف) يُحترم فوراً بدون إعادة تشغيل قسرية
+    const onNativePause = () => {
+      clearResumeRetryTimers();
+      userIntentPlayingRef.current = false;
+      setIsPlaying(false);
+      if (audioCtxRef.current && audioCtxRef.current.state === 'running') {
+        audioCtxRef.current.suspend().catch(() => {});
+      }
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.playbackState = 'paused';
+        } catch {
+          // ignore
         }
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (manualPipRef.current && isInPipRef.current) {
+          return;
+        }
+        pauseForSystemInterrupt(true);
         return;
       }
-
-      if (hlsRef.current && video.paused) {
-        let bufferedAhead = 0;
-        if (video.buffered.length > 0) {
-          for (let i = 0; i < video.buffered.length; i += 1) {
-            const s = video.buffered.start(i);
-            const e = video.buffered.end(i);
-            if (video.currentTime >= s - 0.5 && video.currentTime <= e) {
-              bufferedAhead = Math.max(0, e - video.currentTime);
-              break;
-            }
-          }
-        }
-        if (bufferedAhead < 1) {
-          try {
-            lastStartLoadAtRef.current = Date.now();
-            hlsRef.current.startLoad();
-          } catch {
-            // تجاهل في حال عدم الحاجة
-          }
-        }
-      }
-      if (video.paused && !video.ended) {
-        video.play().catch(() => {});
-        scheduleRecoveryPlay();
-      }
+      exitStuckPipIfVisible();
     };
+
+    const onPageHideOrFreeze = () => {
+      pauseForSystemInterrupt(true);
+    };
+
+    const onWindowFocusOrShow = () => {
+      exitStuckPipIfVisible();
+    };
+
+    // فحص فوري إذا كان العنصر عالقاً في وضع PiP عند فتح التبويب
+    exitStuckPipIfVisible();
 
     video.addEventListener('enterpictureinpicture', onEnterPip);
     video.addEventListener('leavepictureinpicture', onLeavePip);
     video.addEventListener('webkitpresentationmodechanged', onWebkitPresentation);
     video.addEventListener('play', onNativePlay);
     video.addEventListener('pause', onNativePause);
-    document.addEventListener('visibilitychange', onVisibilityOrFocus);
-    window.addEventListener('focus', onVisibilityOrFocus);
-    window.addEventListener('pageshow', onVisibilityOrFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHideOrFreeze);
+    document.addEventListener('freeze', onPageHideOrFreeze);
+    window.addEventListener('focus', onWindowFocusOrShow);
+    window.addEventListener('pageshow', onWindowFocusOrShow);
 
     return () => {
       clearResumeRetryTimers();
@@ -3007,11 +3280,13 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       video.removeEventListener('webkitpresentationmodechanged', onWebkitPresentation);
       video.removeEventListener('play', onNativePlay);
       video.removeEventListener('pause', onNativePause);
-      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
-      window.removeEventListener('focus', onVisibilityOrFocus);
-      window.removeEventListener('pageshow', onVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHideOrFreeze);
+      document.removeEventListener('freeze', onPageHideOrFreeze);
+      window.removeEventListener('focus', onWindowFocusOrShow);
+      window.removeEventListener('pageshow', onWindowFocusOrShow);
     };
-  }, [effectivePlaybackUrl, clearResumeRetryTimers]);
+  }, [effectivePlaybackUrl, clearResumeRetryTimers, pauseForSystemInterrupt]);
 
   // التقاط لقطة شاشة لإطار البث الحالي كصورة PNG
   const handleSnapshotFrame = useCallback(() => {
@@ -3560,7 +3835,6 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                   authRefreshTriedRef.current = false;
                   setStreamError(null);
                   setProxyError(null);
-                  setNetworkProfile('survivor');
                   if (isReplayMode && activeReplay) {
                     setUseHlsProxyFallback((p) => !p);
                     setReloadNonce((n) => n + 1);
@@ -3722,10 +3996,27 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             onSelectQuality={handleSelectQuality}
             onBestQuality={handleBestQuality}
             onToggleLock={toggleLock}
-            onSetPlaybackRate={setPlaybackRate}
-            onToggleAspect={() => setAspectMode((m) => (m === 'contain' ? 'cover' : 'contain'))}
-            onSetVisualPreset={setVisualPreset}
-            onSetAudioPreset={applyAudioBoostPreset}
+            onSetPlaybackRate={(rate) => {
+              setPlaybackRate(rate);
+              writePlayerUserPrefsPatch({ playbackRate: rate === 1 ? undefined : rate });
+            }}
+            onToggleAspect={() =>
+              setAspectMode((m) => {
+                const next = m === 'contain' ? 'cover' : 'contain';
+                writePlayerUserPrefsPatch({
+                  aspectMode: next === (siteConfig?.playerDefaultAspect || 'contain') ? undefined : next,
+                });
+                return next;
+              })
+            }
+            onSetVisualPreset={(preset) => {
+              setVisualPreset(preset);
+              writePlayerUserPrefsPatch({ visualPreset: preset === 'standard' ? undefined : preset });
+            }}
+            onSetAudioPreset={(preset) => {
+              applyAudioBoostPreset(preset);
+              writePlayerUserPrefsPatch({ audioPreset: preset === 'normal' ? undefined : preset });
+            }}
             onSetSleepMinutes={setSleepMinutes}
             onSnapshotFrame={handleSnapshotFrame}
             onToggleCaptions={handleToggleCaptions}
@@ -3739,11 +4030,60 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
                 : undefined
             }
             onToggleNetworkProfile={() =>
-              setNetworkProfile((p) => (p === 'survivor' ? 'auto' : p === 'auto' ? 'survivor' : 'auto'))
+              setNetworkProfile((p) => {
+                const next = p === 'survivor' ? 'auto' : 'survivor';
+                writePlayerUserPrefsPatch({ networkProfile: next === 'auto' ? undefined : next });
+                return next;
+              })
             }
-            onSelectNetworkProfile={(profile) => setNetworkProfile(profile)}
-            onToggleSmartContinuity={() => setSmartContinuity((v) => !v)}
+            onSelectNetworkProfile={(profile) => {
+              setNetworkProfile(profile);
+              writePlayerUserPrefsPatch({ networkProfile: profile === 'auto' ? undefined : profile });
+            }}
+            onToggleSmartContinuity={() =>
+              setSmartContinuity((v) => {
+                const next = !v;
+                writePlayerUserPrefsPatch({
+                  smartContinuity: next === smartContinuityDefault ? undefined : next,
+                });
+                return next;
+              })
+            }
             onToggleProxy={() => setUseHlsProxyFallback((v) => !v)}
+            hasCustomOverrides={
+              selectedQuality !== 'Auto' ||
+              isLocked ||
+              networkProfile !== 'auto' ||
+              smartContinuity !== smartContinuityDefault ||
+              playbackRate !== 1 ||
+              aspectMode !== (siteConfig?.playerDefaultAspect || 'contain') ||
+              visualPreset !== 'standard' ||
+              audioPreset !== 'normal' ||
+              sleepMinutes > 0 ||
+              useHlsProxyFallback
+            }
+            onResetAllToAuto={() => {
+              clearPlayerUserPrefs();
+              setSelectedQuality('Auto');
+              setIsLocked(false);
+              setNetworkProfile('auto');
+              setSmartContinuity(smartContinuityDefault);
+              setPlaybackRate(1);
+              setAspectMode(siteConfig?.playerDefaultAspect || 'contain');
+              setVisualPreset('standard');
+              applyAudioBoostPreset('normal');
+              setSleepMinutes(0);
+              setUseHlsProxyFallback(false);
+              if (hlsRef.current) {
+                hlsRef.current.autoLevelCapping = -1;
+                hlsRef.current.currentLevel = -1;
+              }
+              setAdaptationState('stable');
+              setSnapshotNotice(
+                lang === 'ar' ? 'تمت إعادة جميع الإعدادات إلى الوضع التلقائي' : 'All settings reset to Auto'
+              );
+              scheduleUiTimeout(() => setSnapshotNotice(null), 2000);
+            }}
             onToggleTelemetry={() => {
               if (!isAdmin) return;
               setTelemetryOpen((o) => {
