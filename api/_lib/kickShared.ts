@@ -341,8 +341,13 @@ export async function verifyAdminBearerToken(
     };
     const user = data.users?.[0];
     const email = typeof user?.email === 'string' ? user.email.toLowerCase() : '';
-    if (email !== ADMIN_EMAIL || user?.emailVerified !== true) {
-      return { ok: false, status: 403, error: 'Forbidden: verified founder admin required' };
+    const extraAdmins = (process.env.EXTRA_ADMIN_EMAILS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const allowedAdmins = new Set([ADMIN_EMAIL, ...extraAdmins]);
+    if (!allowedAdmins.has(email) || user?.emailVerified !== true) {
+      return { ok: false, status: 403, error: 'Forbidden: verified admin required' };
     }
     return { ok: true, status: 200 };
   } catch {

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Download, Flame, HelpCircle, Trophy, Users } from 'lucide-react';
 import { collection, getCountFromServer } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { KickStreamItem, Language } from '../types';
 
 interface WeeklyComparisonReport {
@@ -136,9 +136,42 @@ export const AnalyticsInsightsPanel: React.FC<AnalyticsInsightsPanelProps> = ({
     };
   }, []);
 
-  // Refresh local usage stats on mount
+  // Refresh local + server-synced usage stats on mount
   useEffect(() => {
-    setUsage(readPlayerUsage());
+    const local = readPlayerUsage();
+    setUsage(local);
+    const user = auth.currentUser;
+    if (!user) return;
+    let active = true;
+    user
+      .getIdToken()
+      .then((token) =>
+        fetch('/api/user/progress', { headers: { Authorization: `Bearer ${token}` } })
+      )
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (json: {
+          progress?: { usage?: { liveSec?: number; vodSec?: number; clipSec?: number } } | null;
+        } | null) => {
+          const u = json?.progress?.usage;
+          if (!active || !u) return;
+          const merged = {
+            liveMin: Math.max(local.liveMin, Math.floor((u.liveSec || 0) / 60)),
+            dvrMin: Math.max(local.dvrMin, Math.floor((u.clipSec || 0) / 60)),
+            vodMin: Math.max(local.vodMin, Math.floor((u.vodSec || 0) / 60)),
+          };
+          setUsage(merged);
+          try {
+            localStorage.setItem('rf_player_usage_v1', JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+        }
+      )
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Real Firestore community member count (#50)

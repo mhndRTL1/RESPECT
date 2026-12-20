@@ -95,23 +95,17 @@ export const AdminSecuritySuite: React.FC<AdminSecuritySuiteProps> = ({
   const [feedbackItems, setFeedbackItems] = useState<FeedbackDoc[]>([]);
   const [reportGroups, setReportGroups] = useState<ReportGroup[]>([]);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
-  const [bannerText, setBannerText] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('rf_scheduled_banner_v1') || '{}') as { text?: string };
-      return saved.text || '';
-    } catch {
-      return '';
-    }
-  });
-  const [bannerUntil, setBannerUntil] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('rf_scheduled_banner_v1') || '{}') as { until?: string };
-      return saved.until || '';
-    } catch {
-      return '';
-    }
-  });
+  const [bannerText, setBannerText] = useState('');
+  const [bannerUntil, setBannerUntil] = useState('');
   const [bannerSaved, setBannerSaved] = useState(false);
+  const [bannerBusy, setBannerBusy] = useState(false);
+  const [pollStats, setPollStats] = useState<{
+    questionAr: string;
+    optionsAr: string[];
+    counts: number[];
+    totalVotes: number;
+  } | null>(null);
+  const [pollResetBusy, setPollResetBusy] = useState(false);
 
   const liveViewers = streams.reduce((acc, s) => acc + (s.isLive ? s.viewersCount : 0), 0);
 
@@ -218,9 +212,34 @@ export const AdminSecuritySuite: React.FC<AdminSecuritySuiteProps> = ({
     }
   };
 
+  const loadBannerAndPoll = async () => {
+    try {
+      const [bRes, pRes] = await Promise.all([
+        fetch('/api/site/scheduled-banner'),
+        fetch('/api/community/quick-poll'),
+      ]);
+      if (bRes.ok) {
+        const bJson = (await bRes.json()) as { banner?: { text?: string; until?: string } };
+        if (bJson.banner) {
+          setBannerText(bJson.banner.text || '');
+          setBannerUntil(bJson.banner.until || '');
+        }
+      }
+      if (pRes.ok) {
+        const pJson = (await pRes.json()) as {
+          poll?: { questionAr: string; optionsAr: string[]; counts: number[]; totalVotes: number };
+        };
+        if (pJson.poll) setPollStats(pJson.poll);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     void fetchAlerts();
     void loadInboxAndReports();
+    void loadBannerAndPoll();
   }, []);
 
   const updateFeedbackStatus = async (id: string, status: string) => {
@@ -232,17 +251,56 @@ export const AdminSecuritySuite: React.FC<AdminSecuritySuiteProps> = ({
     }
   };
 
-  const saveScheduledBanner = () => {
+  const saveScheduledBanner = async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setBannerBusy(true);
     try {
-      localStorage.setItem(
-        'rf_scheduled_banner_v1',
-        JSON.stringify({ text: bannerText.trim(), until: bannerUntil })
-      );
-      setBannerSaved(true);
-      window.setTimeout(() => setBannerSaved(false), 1800);
-      window.dispatchEvent(new Event('rf-banner-updated'));
+      const token = await user.getIdToken();
+      const res = await fetch('/api/admin/scheduled-banner', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ text: bannerText.trim(), until: bannerUntil }),
+      });
+      if (res.ok) {
+        setBannerSaved(true);
+        window.setTimeout(() => setBannerSaved(false), 2000);
+        window.dispatchEvent(new Event('rf-banner-updated'));
+      }
     } catch {
       // ignore
+    } finally {
+      setBannerBusy(false);
+    }
+  };
+
+  const resetQuickPoll = async () => {
+    const user = auth.currentUser;
+    if (!user || pollResetBusy) return;
+    setPollResetBusy(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/admin/quick-poll/reset', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          poll?: { questionAr: string; optionsAr: string[]; counts: number[]; totalVotes: number };
+        };
+        if (json.poll) setPollStats(json.poll);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setPollResetBusy(false);
     }
   };
 
@@ -468,12 +526,51 @@ export const AdminSecuritySuite: React.FC<AdminSecuritySuiteProps> = ({
             />
             <button
               type="button"
+              disabled={bannerBusy}
               onClick={saveScheduledBanner}
-              className="min-h-[36px] px-4 rounded-xl rf-btn-primary text-xs font-bold cursor-pointer"
+              className="min-h-[36px] px-4 rounded-xl rf-btn-primary text-xs font-bold cursor-pointer disabled:opacity-50"
             >
-              {bannerSaved ? (isAr ? 'تم الحفظ ✓' : 'Saved ✓') : isAr ? 'تفعيل الشريط' : 'Apply Banner'}
+              {bannerSaved
+                ? isAr ? 'تم النشر للجميع ✓' : 'Live for all ✓'
+                : bannerBusy
+                  ? isAr ? 'جاري النشر...' : 'Saving...'
+                  : isAr ? 'نشر للجميع' : 'Publish Banner'}
             </button>
           </div>
+          {pollStats && (
+            <div className="pt-3 border-t border-white/10 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                <span className="text-[#C9A8FF] truncate">
+                  {isAr ? 'نتائج الاستطلاع العام' : 'Global Quick Poll'} ({pollStats.totalVotes})
+                </span>
+                <button
+                  type="button"
+                  disabled={pollResetBusy}
+                  onClick={resetQuickPoll}
+                  className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] cursor-pointer disabled:opacity-50"
+                >
+                  {isAr ? 'تصفير' : 'Reset'}
+                </button>
+              </div>
+              <div className="space-y-1">
+                {pollStats.optionsAr.map((opt, idx) => {
+                  const c = pollStats.counts[idx] || 0;
+                  const pct = pollStats.totalVotes > 0 ? Math.round((c / pollStats.totalVotes) * 100) : 0;
+                  return (
+                    <div key={opt} className="space-y-0.5 text-[10px]">
+                      <div className="flex items-center justify-between">
+                        <span className="truncate opacity-85">{opt}</span>
+                        <span className="font-tabular opacity-90">{c} ({pct}%)</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                        <div className="h-full bg-[#2EE6A6]" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="rounded-3xl rf-surface p-4 space-y-2.5">

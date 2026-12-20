@@ -628,3 +628,21 @@ html[dir="rtl"] .rf-ticker-track {
 .respect-wave-2 { animation: respectWaveBar 0.9s ease-in-out 0.25s infinite; }
 .respect-wave-3 { animation: respectWaveBar 0.9s ease-in-out 0.5s infinite; }
 
+/* وضع توفير البيانات الأقصى — يوقف الحركات الثقيلة والتغبيش لتقليل الاستهلاك */
+html[data-data-saver="on"] .rf-glass,
+html[data-data-saver="on"] [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-data-saver="on"] .rf-enter,
+html[data-data-saver="on"] .rf-ken-burns,
+html[data-data-saver="on"] .rf-ticker-track,
+html[data-data-saver="on"] .rs-ambient-float-a,
+html[data-data-saver="on"] .rs-ambient-float-b,
+html[data-data-saver="on"] .rs-pulse-glow,
+html[data-data-saver="on"] .rs-eq-bar,
+html[data-data-saver="on"] .rs-card-sweep::before,
+html[data-data-saver="on"] .rf-shimmer::after,
+html[data-data-saver="on"] .respect-live-ring {
+  animation: none !important;
+}

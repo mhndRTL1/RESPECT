@@ -161,6 +161,7 @@ function writeVodSavedPos(key: string, timeSec: number) {
   }
 }
 
+let lastUsageSyncMs = 0;
 function incrementPlayerUsage(mode: 'live' | 'dvr' | 'vod') {
   try {
     const raw = localStorage.getItem(PLAYER_USAGE_KEY);
@@ -173,6 +174,29 @@ function incrementPlayerUsage(mode: 'live' | 'dvr' | 'vod') {
       vodMin: Number(data.vodMin || 0) + (mode === 'vod' ? 1 : 0),
     };
     localStorage.setItem(PLAYER_USAGE_KEY, JSON.stringify(next));
+    // Sync to server for signed-in users (throttled every 5 minutes)
+    if (Date.now() - lastUsageSyncMs >= 5 * 60 * 1000) {
+      lastUsageSyncMs = Date.now();
+      import('../lib/firebase')
+        .then(async ({ auth }) => {
+          const user = auth.currentUser;
+          if (!user) return;
+          const token = await user.getIdToken();
+          await fetch('/api/user/progress', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({
+              usage: {
+                liveSec: next.liveMin * 60,
+                vodSec: next.vodMin * 60,
+                clipSec: next.dvrMin * 60,
+                sessions: next.liveMin + next.vodMin + next.dvrMin,
+              },
+            }),
+          });
+        })
+        .catch(() => {});
+    }
   } catch {
     // ignore
   }

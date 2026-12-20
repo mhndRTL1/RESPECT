@@ -12,6 +12,7 @@ import {
   registerCommunityRoutes,
 } from './api/_lib/communityRoutes.ts';
 import { buildAnalyticsInsights } from './api/_lib/analyticsInsights.ts';
+import { registerSiteStateRoutes } from './api/_lib/siteStateRoutes.ts';
 import {
   PROXY_URL,
   RESPECT_ROSTER,
@@ -120,6 +121,7 @@ async function startServer() {
   const hlsRateLimiter = createRateLimiter(2400, 60_000);
 
   registerCommunityRoutes(app, getGeminiClient);
+  registerSiteStateRoutes(app);
 
   app.get('/api/health', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

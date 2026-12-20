@@ -180,23 +180,11 @@ const RESERVED_SHORT_PATHS = new Set([
   'sitemap',
 ]);
 
-function readActiveTickerBanner(): string {
+function readExtremeSaverFlag(): boolean {
   try {
-    const raw = localStorage.getItem('rf_scheduled_banner_v1');
-    if (!raw) return '';
-    const parsed = JSON.parse(raw) as { text?: string; until?: string; expiresAt?: number };
-    const text = (parsed.text || '').trim();
-    if (!text) return '';
-    if (parsed.until) {
-      const ts = Date.parse(parsed.until);
-      if (Number.isFinite(ts) && ts < Date.now()) return '';
-    }
-    if (typeof parsed.expiresAt === 'number' && parsed.expiresAt > 0 && parsed.expiresAt < Date.now()) {
-      return '';
-    }
-    return text;
+    return localStorage.getItem('rf_extreme_saver_v1') === '1';
   } catch {
-    return '';
+    return false;
   }
 }
 
@@ -532,7 +520,7 @@ function RespectFansApp() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [legalOpen, setLegalOpen] = useState(false);
   const [viewerCardOpen, setViewerCardOpen] = useState(false);
-  const [scheduledBannerText, setScheduledBannerText] = useState<string>(() => readActiveTickerBanner());
+  const [scheduledBannerText, setScheduledBannerText] = useState<string>('');
   const [tickerDismissed, setTickerDismissed] = useState(false);
   const [pwaUpdateReady, setPwaUpdateReady] = useState(false);
   const showcaseUrlHandledRef = useRef(false);
@@ -550,14 +538,38 @@ function RespectFansApp() {
     streamsRef.current = streams;
   }, [streams]);
 
-  // #94 مزامنة شريط الأخبار المجدول
+  // #94 مزامنة شريط الأخبار المجدول من الخادم لجميع الزوار
   useEffect(() => {
-    const syncBanner = () => {
-      setScheduledBannerText(readActiveTickerBanner());
-      setTickerDismissed(false);
+    let active = true;
+    const syncBanner = async () => {
+      try {
+        const res = await fetch('/api/site/scheduled-banner');
+        if (!res.ok) return;
+        const json = (await res.json()) as { banner?: { text?: string; active?: boolean } };
+        if (active) {
+          setScheduledBannerText(json.banner?.active ? (json.banner.text || '') : '');
+          setTickerDismissed(false);
+        }
+      } catch {
+        // ignore
+      }
     };
+    void syncBanner();
     window.addEventListener('rf-banner-updated', syncBanner);
-    return () => window.removeEventListener('rf-banner-updated', syncBanner);
+    return () => {
+      active = false;
+      window.removeEventListener('rf-banner-updated', syncBanner);
+    };
+  }, []);
+
+  // #73 تطبيق وضع توفير البيانات الأقصى فورياً على كامل الموقع
+  useEffect(() => {
+    const applySaver = () => {
+      document.documentElement.dataset.dataSaver = readExtremeSaverFlag() ? 'on' : 'off';
+    };
+    applySaver();
+    window.addEventListener('rf-extreme-saver-updated', applySaver);
+    return () => window.removeEventListener('rf-extreme-saver-updated', applySaver);
   }, []);
 
   // #77 حفظ نسخة المفضلة للوصول السريع عند انقطاع الإنترنت

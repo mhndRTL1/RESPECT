@@ -156,6 +156,7 @@ interface LiveChannelCardProps {
   liveLabel: string;
   viewersLabel: string;
   thumbFailed: boolean;
+  dataSaver?: boolean;
   onThumbError: (slug: string) => void;
   onWatch: (channel: KickStreamItem) => void;
   onOpenProfile: (channel: KickStreamItem) => void;
@@ -175,6 +176,7 @@ const LiveChannelCard = React.memo<LiveChannelCardProps>(
     liveLabel,
     viewersLabel,
     thumbFailed,
+    dataSaver,
     onThumbError,
     onWatch,
     onOpenProfile,
@@ -182,10 +184,11 @@ const LiveChannelCard = React.memo<LiveChannelCardProps>(
     onToggleFavorite,
   }) => {
     const isAr = lang === 'ar';
-    const previewImg =
-      (stream.thumbnailUrl && !thumbFailed && stream.thumbnailUrl) ||
-      stream.avatarUrl ||
-      '';
+    const previewImg = dataSaver
+      ? ''
+      : (stream.thumbnailUrl && !thumbFailed && stream.thumbnailUrl) ||
+        stream.avatarUrl ||
+        '';
     const aspectClass =
       siteConfig?.cardThumbAspect === '4/3'
         ? 'aspect-[4/3]'
@@ -728,6 +731,55 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
     setFailedThumbs((prev) => (prev[slug] ? prev : { ...prev, [slug]: true }));
   }, []);
 
+  const [dataSaver, setDataSaver] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('rf_extreme_saver_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [homeOrder, setHomeOrder] = useState<string[]>(() => {
+    const fallback = ['featured', 'favorites', 'live', 'community'];
+    try {
+      const raw = JSON.parse(localStorage.getItem('rf_home_order_v1') || '[]') as string[];
+      if (Array.isArray(raw) && raw.length === 4) {
+        const valid = raw.filter((k) => fallback.includes(k));
+        if (valid.length === 4) return valid;
+      }
+    } catch {
+      // ignore
+    }
+    return fallback;
+  });
+
+  useEffect(() => {
+    const syncSaver = () => {
+      try {
+        setDataSaver(localStorage.getItem('rf_extreme_saver_v1') === '1');
+      } catch {
+        setDataSaver(false);
+      }
+    };
+    const syncOrder = () => {
+      const fallback = ['featured', 'favorites', 'live', 'community'];
+      try {
+        const raw = JSON.parse(localStorage.getItem('rf_home_order_v1') || '[]') as string[];
+        if (Array.isArray(raw) && raw.length === 4) {
+          const valid = raw.filter((k) => fallback.includes(k));
+          if (valid.length === 4) setHomeOrder(valid);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('rf-extreme-saver-updated', syncSaver);
+    window.addEventListener('rf-home-order-updated', syncOrder);
+    return () => {
+      window.removeEventListener('rf-extreme-saver-updated', syncSaver);
+      window.removeEventListener('rf-home-order-updated', syncOrder);
+    };
+  }, []);
+
   const cardSpacingClass =
     siteConfig?.cardDensity === 'compact' ? 'gap-2.5 sm:gap-3' : 'gap-3 sm:gap-4';
 
@@ -1001,8 +1053,11 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
         </section>
       )}
 
+      {/* ترتيب الأقسام ديناميكياً حسب اختيار المستخدم في الإعدادات (#97) */}
+      <div className="flex flex-col gap-5 sm:gap-6">
+
       {/* الأقسام الرئيسية السريعة (مطابقة لصفحتي 15 و 24 في الهوية البصرية) */}
-      <section className="space-y-2.5">
+      <section className="space-y-2.5" style={{ order: homeOrder.indexOf('featured') }}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display-rf text-sm sm:text-base font-extrabold text-[#170A2E] dark:text-white flex items-center gap-2">
             <span className="w-2 h-2 rounded-sm bg-[#8C00FF]" aria-hidden="true" />
@@ -1068,7 +1123,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
 
       {/* تابع المشاهدة السريعة */}
       {recentHistoryUnique.length > 0 && onWatchSlug && !searchQuery.trim() && (
-        <section className="space-y-2">
+        <section className="space-y-2" style={{ order: homeOrder.indexOf('favorites') }}>
           <div className="flex items-center gap-2 text-xs font-bold text-purple-900/75 dark:text-[#C9A8FF]">
             <ClockIcon className="w-4 h-4 text-[#7A00FF] dark:text-[#C9A8FF]" />
             <span>{t.continueWatching}</span>
@@ -1092,7 +1147,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
       <CustomPlacedImageSlot placement="above_grid" siteConfig={siteConfig} />
 
       {/* منصة الفلترة والبحث السلسة باللمس */}
-      <section ref={directorySectionRef} className="space-y-3">
+      <section ref={directorySectionRef} className="space-y-3" style={{ order: homeOrder.indexOf('live') }}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-baseline gap-2.5">
             <h2 className="font-display-rf text-lg sm:text-xl font-extrabold text-[#170A2E] dark:text-white leading-snug">
@@ -1256,7 +1311,10 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
 
       {/* نتائج البحث الحية من Kick.com */}
       {searchQuery.trim().length >= 2 && (externalKickHits.length > 0 || searchingKick) && (
-        <section className="rounded-3xl rf-surface rf-glass p-4 sm:p-5 space-y-3 border border-purple-400/30">
+        <section
+          className="rounded-3xl rf-surface rf-glass p-4 sm:p-5 space-y-3 border border-purple-400/30"
+          style={{ order: homeOrder.indexOf('live') }}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="font-bold text-purple-800 dark:text-purple-200 flex items-center gap-2">
               <SearchIcon className="w-4 h-4 text-purple-500" />
@@ -1351,7 +1409,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
 
       {/* القسم الأول: المباشرون الآن */}
       {directoryTab !== 'offline' && (
-        <section className="space-y-3.5">
+        <section className="space-y-3.5" style={{ order: homeOrder.indexOf('live') }}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="rs-eq-bars" aria-hidden="true">
@@ -1414,6 +1472,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                   liveLabel={t.liveBadge}
                   viewersLabel={t.viewers}
                   thumbFailed={Boolean(failedThumbs[stream.slug])}
+                  dataSaver={dataSaver}
                   onThumbError={handleThumbError}
                   onWatch={onWatch}
                   onOpenProfile={onOpenProfile}
@@ -1428,7 +1487,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
 
       {/* القسم الثاني: غير متصل / آخر بث */}
       {directoryTab !== 'live' && !siteConfig?.hideOfflineChannels && (
-        <section className="space-y-3.5">
+        <section className="space-y-3.5" style={{ order: homeOrder.indexOf('community') }}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ClockIcon className="w-4 h-4 text-[#7A00FF] dark:text-[#C9A8FF]" />
@@ -1470,6 +1529,8 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
           )}
         </section>
       )}
+
+      </div>
 
       <CustomPlacedImageSlot placement="below_grid" siteConfig={siteConfig} />
     </div>

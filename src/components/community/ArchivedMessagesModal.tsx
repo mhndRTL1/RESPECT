@@ -5,6 +5,45 @@ import { db } from '../../lib/firebase';
 import { GroupMessage } from '../../types/community';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const AUTO_PURGE_KEY = 'rf_archive_last_purge_v1';
+const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+
+export async function purgeExpiredArchivedMessages(force = false): Promise<number> {
+  try {
+    if (!force) {
+      const last = Number(localStorage.getItem(AUTO_PURGE_KEY) || '0');
+      if (Number.isFinite(last) && Date.now() - last < SIX_HOURS_MS) return 0;
+    }
+    const q = query(
+      collection(db, 'groupMessages'),
+      where('isHidden', '==', true),
+      orderBy('createdAt', 'asc'),
+      limit(40)
+    );
+    const snap = await getDocs(q);
+    const now = Date.now();
+    let deleted = 0;
+    for (const d of snap.docs) {
+      const data = d.data() as GroupMessage & { updatedAt?: { toMillis?: () => number } };
+      const archivedAtMs =
+        data.updatedAt?.toMillis?.() ||
+        data.createdAt?.toMillis?.() ||
+        now;
+      if (now - archivedAtMs >= SEVEN_DAYS_MS) {
+        try {
+          await deleteDoc(doc(db, 'groupMessages', d.id));
+          deleted += 1;
+        } catch {
+          // ignore individual failure
+        }
+      }
+    }
+    localStorage.setItem(AUTO_PURGE_KEY, String(Date.now()));
+    return deleted;
+  } catch {
+    return 0;
+  }
+}
 
 interface ArchivedMessagesModalProps {
   open: boolean;

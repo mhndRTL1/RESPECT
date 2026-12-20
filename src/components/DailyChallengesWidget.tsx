@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Award, CheckCircle2 } from 'lucide-react';
+import { auth } from '../lib/firebase';
 import { Language } from '../types';
 
 const CHALLENGES_KEY = 'rf_daily_challenges_v1';
@@ -16,13 +17,48 @@ function getTodayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function readLocalDaily(): DailyState {
+  const day = getTodayKey();
+  try {
+    const raw = localStorage.getItem(CHALLENGES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DailyState;
+      if (parsed.day === day) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return { day, watch10: false, visitedCommunity: false, hasFavorite: false, usedShortLink: false };
+}
+
+async function syncDailyToServer(next: DailyState): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  try {
+    const token = await user.getIdToken();
+    await fetch('/api/user/progress', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ daily: next }),
+    });
+  } catch {
+    // silent fallback to localStorage
+  }
+}
+
 export function markDailyChallenge(field: keyof Omit<DailyState, 'day'>) {
   try {
     const day = getTodayKey();
-    const raw = localStorage.getItem(CHALLENGES_KEY);
-    const cur: DailyState = raw ? JSON.parse(raw) : { day, watch10: false, visitedCommunity: false, hasFavorite: false, usedShortLink: false };
-    const next: DailyState = cur.day === day ? { ...cur, [field]: true } : { day, watch10: false, visitedCommunity: false, hasFavorite: false, usedShortLink: false, [field]: true };
+    const cur = readLocalDaily();
+    const next: DailyState =
+      cur.day === day
+        ? { ...cur, [field]: true }
+        : { day, watch10: false, visitedCommunity: false, hasFavorite: false, usedShortLink: false, [field]: true };
     localStorage.setItem(CHALLENGES_KEY, JSON.stringify(next));
+    void syncDailyToServer(next);
   } catch {
     // ignore
   }
@@ -40,19 +76,47 @@ export const DailyChallengesWidget: React.FC<DailyChallengesWidgetProps> = ({
   favoritesCount,
 }) => {
   const isAr = lang === 'ar';
+  const [state, setState] = useState<DailyState>(() => readLocalDaily());
 
-  const state = useMemo<DailyState>(() => {
-    const day = getTodayKey();
-    try {
-      const raw = localStorage.getItem(CHALLENGES_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as DailyState;
-        if (parsed.day === day) return parsed;
+  // Sync with server when signed in so progress persists across devices
+  useEffect(() => {
+    let active = true;
+    const user = auth.currentUser;
+    if (!user) return;
+    const load = async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch('/api/user/progress', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as { ok?: boolean; progress?: { daily?: DailyState } | null };
+        const serverDaily = json.progress?.daily;
+        const day = getTodayKey();
+        if (active && serverDaily && serverDaily.day === day) {
+          const local = readLocalDaily();
+          const merged: DailyState = {
+            day,
+            watch10: local.watch10 || serverDaily.watch10,
+            visitedCommunity: local.visitedCommunity || serverDaily.visitedCommunity,
+            hasFavorite: local.hasFavorite || serverDaily.hasFavorite,
+            usedShortLink: local.usedShortLink || serverDaily.usedShortLink,
+          };
+          setState(merged);
+          try {
+            localStorage.setItem(CHALLENGES_KEY, JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
-    }
-    return { day, watch10: false, visitedCommunity: false, hasFavorite: false, usedShortLink: false };
+    };
+    void load();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const items = [

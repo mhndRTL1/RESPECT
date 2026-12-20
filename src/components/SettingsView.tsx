@@ -806,16 +806,16 @@ const ExtraSettingsTools: React.FC<ExtraSettingsToolsProps> = ({
 
   const sectionLabels: Record<string, string> = isAr
     ? {
-        live: 'البثوث المباشرة',
-        featured: 'القنوات المميزة',
-        favorites: 'مفضلتك السريعة',
-        community: 'نشاط المجتمع',
+        live: 'المباشرون الآن',
+        featured: 'الأقسام السريعة',
+        favorites: 'تابع المشاهدة',
+        community: 'غير متصل · آخر بث',
       }
     : {
-        live: 'Live Streams',
-        featured: 'Featured Channels',
-        favorites: 'Quick Favorites',
-        community: 'Community Activity',
+        live: 'Live Now',
+        featured: 'Quick Sections',
+        favorites: 'Continue Watching',
+        community: 'Offline Directory',
       };
 
   const toggleExtremeSaver = () => {
@@ -823,6 +823,7 @@ const ExtraSettingsTools: React.FC<ExtraSettingsToolsProps> = ({
     setExtremeSaver(next);
     try {
       localStorage.setItem(EXTREME_SAVER_KEY, next ? '1' : '0');
+      window.dispatchEvent(new Event('rf-extreme-saver-updated'));
     } catch {
       // ignore
     }

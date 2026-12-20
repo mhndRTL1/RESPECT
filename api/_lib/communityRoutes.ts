@@ -110,7 +110,46 @@ export interface SecurityAlertEntry {
   lastAt: string;
 }
 
-const securityAlertsMap = new Map<string, SecurityAlertEntry>();
+const SECURITY_ALERTS_FILE = path.resolve(process.cwd(), '.data', 'security-alerts.json');
+
+function loadPersistedAlerts(): Map<string, SecurityAlertEntry> {
+  const map = new Map<string, SecurityAlertEntry>();
+  try {
+    if (fs.existsSync(SECURITY_ALERTS_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(SECURITY_ALERTS_FILE, 'utf8')) as SecurityAlertEntry[];
+      if (Array.isArray(raw)) {
+        raw.slice(0, 150).forEach((entry) => {
+          if (entry && entry.ip && entry.path && typeof entry.status === 'number') {
+            map.set(`${entry.ip}|${entry.path}|${entry.status}`, entry);
+          }
+        });
+      }
+    }
+  } catch {
+    // ignore corrupt alert file
+  }
+  return map;
+}
+
+let alertsWriteTimer: ReturnType<typeof setTimeout> | null = null;
+function schedulePersistAlerts(): void {
+  if (alertsWriteTimer) return;
+  alertsWriteTimer = setTimeout(() => {
+    alertsWriteTimer = null;
+    try {
+      const dir = path.dirname(SECURITY_ALERTS_FILE);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${SECURITY_ALERTS_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(Array.from(securityAlertsMap.values()).slice(0, 150)), 'utf8');
+      fs.renameSync(tmp, SECURITY_ALERTS_FILE);
+    } catch {
+      // ignore disk errors
+    }
+  }, 400);
+  if (typeof alertsWriteTimer.unref === 'function') alertsWriteTimer.unref();
+}
+
+const securityAlertsMap = loadPersistedAlerts();
 
 export function recordSecurityAlert(ipRaw: string, reqPath: string, status: number, reason: string): void {
   const ip = (ipRaw || 'unknown').slice(0, 64);
@@ -122,6 +161,7 @@ export function recordSecurityAlert(ipRaw: string, reqPath: string, status: numb
     existing.count += 1;
     existing.lastAt = nowIso;
     existing.reason = reason.slice(0, 120);
+    schedulePersistAlerts();
     return;
   }
   if (securityAlertsMap.size >= 150) {
@@ -138,6 +178,7 @@ export function recordSecurityAlert(ipRaw: string, reqPath: string, status: numb
     firstAt: nowIso,
     lastAt: nowIso,
   });
+  schedulePersistAlerts();
 }
 
 export function getSecurityAlerts(): SecurityAlertEntry[] {
@@ -148,6 +189,7 @@ export function getSecurityAlerts(): SecurityAlertEntry[] {
 
 export function clearSecurityAlerts(): void {
   securityAlertsMap.clear();
+  schedulePersistAlerts();
 }
 
 export function registerCommunityRoutes(
@@ -221,7 +263,12 @@ export function registerCommunityRoutes(
         res.status(401).json({ error: 'يرجى تسجيل الدخول للمتابعة.' });
         return;
       }
-      if (user.emailVerified && user.email?.toLowerCase() === FOUNDER_ADMIN_EMAIL) {
+      const extraAdmins = (process.env.EXTRA_ADMIN_EMAILS || '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const allowedAdmins = new Set([FOUNDER_ADMIN_EMAIL, ...extraAdmins]);
+      if (user.emailVerified && user.email && allowedAdmins.has(user.email.toLowerCase())) {
         next();
         return;
       }

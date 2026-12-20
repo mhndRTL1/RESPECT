@@ -62,7 +62,7 @@ import { PollsSection } from './PollsSection';
 import { QASection } from './QASection';
 import { AdminCrownSvg, ModShieldSvg, RespectLogo } from './RespectLogo';
 import { TopFansSection } from './TopFansSection';
-import { ArchivedMessagesModal } from './ArchivedMessagesModal';
+import { ArchivedMessagesModal, purgeExpiredArchivedMessages } from './ArchivedMessagesModal';
 
 const VoiceNotePlayer = lazy(() =>
   import('./VoiceNotePlayer').then((m) => ({ default: m.VoiceNotePlayer }))
@@ -438,6 +438,11 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
   const canBroadcast = hasPermission('sendGlobalNotifications');
   const canCheckKick = hasPermission('manageNewsAndStreams');
   const isStaff = isAdmin || isModerator;
+
+  useEffect(() => {
+    if (!canModerate) return;
+    void purgeExpiredArchivedMessages(false);
+  }, [canModerate]);
 
   const formatTime = (msg: GroupMessage) => {
     if (!msg.createdAt?.toDate) return 'الآن';
