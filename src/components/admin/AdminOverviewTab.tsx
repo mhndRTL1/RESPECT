@@ -2,8 +2,24 @@ import React from 'react';
 import { RESPECT_ROSTER } from '../../data/respectRoster';
 import { KickProbeResult } from '../../lib/kickApi';
 import { StatsSnapshot } from '../../types';
-import { DatabaseIcon, RefreshIcon, TrashIcon, ZapIcon } from '../icons/CustomIcons';
+import { DatabaseIcon, DownloadIcon, RefreshIcon, ShieldIcon, TrashIcon, ZapIcon } from '../icons/CustomIcons';
 import { ConfirmActionButton, HealthReport } from './adminShared';
+
+export interface AutoBackupItem {
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+  fileCount: number;
+}
+
+export interface AutoBackupSummary {
+  enabled: boolean;
+  intervalHours: number;
+  maxRetained: number;
+  lastBackupAt: string | null;
+  totalBackups: number;
+  backups: AutoBackupItem[];
+}
 
 interface AdminOverviewTabProps {
   isAr: boolean;
@@ -29,6 +45,15 @@ interface AdminOverviewTabProps {
   probing: boolean;
   onRunProbe: (e?: React.FormEvent) => void;
   onDeleteSnapshot: (snapId: string) => void;
+  backupSummary?: AutoBackupSummary | null;
+  backupLoading?: boolean;
+  backupRunning?: boolean;
+  backupRestoring?: string | null;
+  backupError?: string | null;
+  onRefreshBackups?: () => void;
+  onRunBackupNow?: () => void;
+  onDownloadBackup?: (filename: string) => void;
+  onRestoreBackup?: (filename: string) => void;
 }
 
 export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
@@ -55,6 +80,15 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   probing,
   onRunProbe,
   onDeleteSnapshot,
+  backupSummary,
+  backupLoading,
+  backupRunning,
+  backupRestoring,
+  backupError,
+  onRefreshBackups,
+  onRunBackupNow,
+  onDownloadBackup,
+  onRestoreBackup,
 }) => (
   <div className="space-y-5">
     <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -255,6 +289,142 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               >
                 <TrashIcon className="w-4 h-4" />
               </ConfirmActionButton>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+
+    {/* النسخ الاحتياطي التلقائي */}
+    <section className="rf-surface rf-glass rounded-3xl p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
+            <ShieldIcon className="w-4.5 h-4.5 text-emerald-500" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="font-display-rf text-base font-bold truncate">
+              {isAr ? 'النسخ الاحتياطي التلقائي' : 'Automatic Rotating Backups'}
+            </h2>
+            <p className="text-[11px] opacity-75">
+              {isAr
+                ? `يحفظ بيانات الإحصائيات والبنرات والتصويتات تلقائياً كل ${backupSummary?.intervalHours ?? 6} ساعات ويحتفظ بآخر ${backupSummary?.maxRetained ?? 14} نسخة (بدون مفاتيح سرية).`
+                : `Automatically backs up analytics, banners, and polls every ${backupSummary?.intervalHours ?? 6}h, keeping the latest ${backupSummary?.maxRetained ?? 14} snapshots (no secret keys).`}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {onRefreshBackups && (
+            <button
+              type="button"
+              disabled={backupLoading}
+              onClick={onRefreshBackups}
+              className="min-h-[36px] px-3 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:bg-purple-500/15 disabled:opacity-60"
+            >
+              <RefreshIcon className={`w-3.5 h-3.5 ${backupLoading ? 'animate-spin' : ''}`} />
+              <span>{isAr ? 'تحديث' : 'Refresh'}</span>
+            </button>
+          )}
+          {onRunBackupNow && (
+            <button
+              type="button"
+              disabled={backupRunning}
+              onClick={onRunBackupNow}
+              className="min-h-[36px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <DatabaseIcon className="w-3.5 h-3.5" />
+              <span>
+                {backupRunning
+                  ? isAr
+                    ? 'جاري النسخ...'
+                    : 'Backing up...'
+                  : isAr
+                    ? 'إنشاء نسخة الآن'
+                    : 'Backup Now'}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {backupError && (
+        <div className="rounded-xl bg-rose-500/15 border border-rose-400/40 px-3 py-2 text-xs text-rose-400">
+          {backupError}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+        <div className="p-3 rounded-2xl rf-surface-soft">
+          <div className="opacity-70">{isAr ? 'الحالة' : 'Status'}</div>
+          <div className="font-bold text-emerald-500 mt-0.5">
+            {backupSummary?.enabled !== false ? (isAr ? 'مفعّل تلقائياً' : 'Active') : isAr ? 'متوقف' : 'Paused'}
+          </div>
+        </div>
+        <div className="p-3 rounded-2xl rf-surface-soft">
+          <div className="opacity-70">{isAr ? 'النسخ المحفوظة' : 'Saved Snapshots'}</div>
+          <div className="font-bold font-tabular mt-0.5">
+            {(backupSummary?.totalBackups ?? 0).toLocaleString()} / {backupSummary?.maxRetained ?? 14}
+          </div>
+        </div>
+        <div className="p-3 rounded-2xl rf-surface-soft col-span-2 sm:col-span-1">
+          <div className="opacity-70">{isAr ? 'آخر نسخة' : 'Last Backup'}</div>
+          <div className="font-bold truncate mt-0.5" dir="ltr">
+            {backupSummary?.lastBackupAt
+              ? new Date(backupSummary.lastBackupAt).toLocaleString(isAr ? 'ar-SA' : 'en-US')
+              : isAr
+                ? 'لا توجد بعد'
+                : 'None yet'}
+          </div>
+        </div>
+      </div>
+
+      {backupSummary && backupSummary.backups.length > 0 && (
+        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+          {backupSummary.backups.slice(0, 6).map((bk) => (
+            <div
+              key={bk.filename}
+              className="p-3 rounded-2xl rf-surface-soft flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <div className="min-w-0">
+                <div className="font-bold font-tabular truncate" dir="ltr">
+                  {bk.filename}
+                </div>
+                <div className="opacity-70 text-[11px] flex flex-wrap items-center gap-2">
+                  <span>{new Date(bk.createdAt).toLocaleString(isAr ? 'ar-SA' : 'en-US')}</span>
+                  <span>·</span>
+                  <span>{(bk.sizeBytes / 1024).toFixed(1)} KB</span>
+                  <span>·</span>
+                  <span>
+                    {bk.fileCount} {isAr ? 'ملفات' : 'files'}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onDownloadBackup && (
+                  <button
+                    type="button"
+                    onClick={() => onDownloadBackup(bk.filename)}
+                    className="min-h-[32px] px-2.5 rounded-xl bg-white/10 hover:bg-purple-500/20 text-[11px] font-semibold flex items-center gap-1"
+                  >
+                    <DownloadIcon className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'تحميل' : 'Download'}</span>
+                  </button>
+                )}
+                {onRestoreBackup && (
+                  <ConfirmActionButton
+                    onConfirm={() => onRestoreBackup(bk.filename)}
+                    confirmLabel={isAr ? 'تأكيد الاستعادة' : 'Confirm Restore'}
+                    ariaLabel={isAr ? 'استعادة هذه النسخة' : 'Restore this backup'}
+                    className="min-h-[32px] px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 text-[11px] font-bold disabled:opacity-60"
+                  >
+                    {backupRestoring === bk.filename
+                      ? '...'
+                      : isAr
+                        ? 'استعادة'
+                        : 'Restore'}
+                  </ConfirmActionButton>
+                )}
+              </div>
             </div>
           ))}
         </div>

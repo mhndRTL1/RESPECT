@@ -87,8 +87,8 @@ export const AboutView: React.FC<{ lang: Language; onOpenShowcase?: () => void }
           </li>
           <li>
             {isAr
-              ? 'تتم معالجة طلبات البث والبحث عبر خادم بروكسي آمن دون كشف أي مفاتيح API في متصفح المستخدم.'
-              : 'All Kick API proxy requests run securely through the backend server without exposing any API tokens in client code.'}
+              ? 'تتم معالجة طلبات البث والبحث عبر خادم المنصة الآمن دون كشف أي مفاتيح API في متصفح المستخدم.'
+              : 'All live stream and search requests run securely through the platform server without exposing any API tokens in client code.'}
           </li>
           <li>
             {isAr

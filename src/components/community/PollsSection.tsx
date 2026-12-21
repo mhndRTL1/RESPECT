@@ -383,7 +383,7 @@ export const PollsSection: React.FC<PollsSectionProps> = ({ onOpenAuth, onSelect
             const myChoices = votedPollOptions[poll.id] || [];
             const hasVoted = myChoices.length > 0;
             const isOwner = firebaseUser?.uid === poll.authorId;
-            const canToggleStatus = isOwner || canDeleteOrHide || isModerator || isAdmin;
+            const canToggleStatus = isOwner || canDeleteOrHide || isAdmin;
             const expired = Boolean(poll.closesAt?.toMillis && poll.closesAt.toMillis() < Date.now());
             const isClosed = poll.status === 'closed' || expired;
             const showResults = poll.hideResultsUntilVoted ? hasVoted || isClosed : true;

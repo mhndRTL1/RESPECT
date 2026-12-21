@@ -834,7 +834,7 @@ export const FeedSection: React.FC<FeedSectionProps> = ({
         <div className="rounded-2xl bg-[#19181F] border border-white/10 p-8 text-center space-y-2.5">
           <p className="text-base font-semibold text-[#F5F4F9]">لا توجد منشورات مطابقة حالياً</p>
           <p className="text-xs sm:text-sm text-zinc-400 max-w-md mx-auto">
-            {isAdmin || isModerator
+            {isAdmin
               ? 'يمكنك نشر أول خبر أو إعلان أو رابط بث مباشر من لوحة الإدارة.'
               : 'ترقب نشر أحدث أخبار Respect وروابط البثوث المباشرة من إدارة مجتمع ريسبكت.'}
           </p>

@@ -394,7 +394,7 @@ export const QASection: React.FC<QASectionProps> = ({
             const replies = repliesMap[q.id] || [];
             const displayedCount = Math.max(q.repliesCount || 0, replies.length);
             const isOwner = firebaseUser?.uid === q.authorId;
-            const canToggleClosed = isOwner || canModerate || isModerator || isAdmin;
+            const canToggleClosed = isOwner || canModerate || isAdmin;
 
             return (
               <article

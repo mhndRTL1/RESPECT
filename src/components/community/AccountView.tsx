@@ -587,7 +587,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               <span>{checkedInToday ? `حضور اليوم ✓ (${userPublic?.streakDays ?? 1})` : 'حضور يومي +XP'}</span>
             </button>
 
-            {(isAdmin || isModerator) && (
+            {isAdmin && onOpenAdmin && (
               <button
                 type="button"
                 onClick={onOpenAdmin}

@@ -992,7 +992,11 @@ function RespectFansApp() {
       });
     }
 
-    return verifiedAdminEmail || existingData.role === 'admin';
+    if (verifiedAdminEmail) {
+      return true;
+    }
+    const adminDocSnap = await getDoc(doc(db, 'admins', currentUser.uid)).catch(() => null);
+    return Boolean(currentUser.emailVerified && adminDocSnap?.exists());
   }, []);
 
   // الاستماع لحالة المصادقة (الحفاظ الكامل على منطق تسجيل الدخول وعزل PII)

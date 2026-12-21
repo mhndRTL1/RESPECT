@@ -14,6 +14,13 @@ import {
 import { buildAnalyticsInsights } from './api/_lib/analyticsInsights.ts';
 import { registerSiteStateRoutes } from './api/_lib/siteStateRoutes.ts';
 import {
+  getAutoBackupStatus,
+  readBackupFileForDownload,
+  restoreFromAutoBackup,
+  runAutoBackup,
+  startAutoBackupScheduler,
+} from './api/_lib/autoBackup.ts';
+import {
   PROXY_URL,
   RESPECT_ROSTER,
   RESPECT_ROSTER_MAP,
@@ -669,6 +676,67 @@ async function startServer() {
     res.json({ ok: true, ...result });
   });
 
+  app.get('/api/admin/backups', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, ...getAutoBackupStatus() });
+  });
+
+  app.post('/api/admin/backups/run', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    try {
+      const backup = runAutoBackup('manual');
+      res.json({ ok: true, backup, ...getAutoBackupStatus() });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Backup failed',
+      });
+    }
+  });
+
+  app.get('/api/admin/backups/download/:filename', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    const filename = String(req.params.filename || '');
+    const content = readBackupFileForDownload(filename);
+    if (!content) {
+      res.status(404).json({ ok: false, error: 'Backup not found' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(content);
+  });
+
+  app.post('/api/admin/backups/restore', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const filename = typeof body.filename === 'string' ? body.filename : '';
+    const result = restoreFromAutoBackup(filename);
+    if (!result.ok) {
+      res.status(400).json({ ok: false, error: result.error || 'Restore failed' });
+      return;
+    }
+    res.json({ ok: true, restoredFiles: result.restoredFiles, ...getAutoBackupStatus() });
+  });
+
   app.get('/api/kick/streams', async (req, res) => {
     const lang = typeof req.query.lang === 'string' ? req.query.lang : 'all';
     const category = typeof req.query.category === 'string' ? req.query.category : 'all';
@@ -1170,6 +1238,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`RESPECT FANS server listening on port ${PORT}`);
+    startAutoBackupScheduler();
     void hydrateAnalyticsFromFirestore(true).then((r) => {
       if (r.ok && (r.daysMerged > 0 || r.snapshotsMerged > 0)) {
         console.log(

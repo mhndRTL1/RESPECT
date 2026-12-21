@@ -35,7 +35,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body: payload.body,
     icon: '/pwa-192x192.png',
-    badge: '/favicon-32x32.png',
+    badge: '/notification-badge.png',
     tag: payload.tag || 'respect-live-alert',
     renotify: true,
     dir: 'auto',

@@ -372,8 +372,8 @@ export const CommunityProvider: React.FC<{
 
       const options: NotificationOptions = {
         body,
-        icon: '/respect-hex-logo.png',
-        badge: '/notification-icon.png',
+        icon: '/pwa-192x192.png',
+        badge: '/notification-badge.png',
         tag,
         dir: 'rtl',
         lang: 'ar',

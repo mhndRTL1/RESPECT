@@ -60,7 +60,7 @@ import {
   SiteConfigSectionId,
   splitSiteConfigSections,
 } from './admin/adminShared';
-import { AdminOverviewTab } from './admin/AdminOverviewTab';
+import { AdminOverviewTab, AutoBackupSummary } from './admin/AdminOverviewTab';
 import { AdminBrandTab, AdminThemeTab } from './admin/AdminBrandThemeTabs';
 import { AdminModulesTab, AdminPlayerTab } from './admin/AdminModulesPlayerTabs';
 import { AdminCatalogTab } from './admin/AdminCatalogTab';
@@ -136,6 +136,13 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [probeError, setProbeError] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
   const [capturingSnap, setCapturingSnap] = useState(false);
+
+  // Automatic rotating backups
+  const [backupSummary, setBackupSummary] = useState<AutoBackupSummary | null>(null);
+  const [backupLoading, setBackupLoading] = useState(false);
+  const [backupRunning, setBackupRunning] = useState(false);
+  const [backupRestoring, setBackupRestoring] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
 
   // Users
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
@@ -260,6 +267,20 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     [user.uid, actorName]
   );
 
+  const parseJsonSafe = useCallback(async <T,>(res: Response): Promise<T | null> => {
+    const contentType = res.headers.get('content-type') || '';
+    const text = await res.text();
+    if (!text.trim()) return null;
+    if (!contentType.includes('application/json') && !text.trim().startsWith('{') && !text.trim().startsWith('[')) {
+      return null;
+    }
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const checkHealth = useCallback(async () => {
     setCheckingHealth(true);
     setHealthError(null);
@@ -268,7 +289,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
-      const data = (await res.json()) as HealthReport;
+      const data = await parseJsonSafe<HealthReport>(res);
+      if (!data) {
+        throw new Error(isAr ? 'استجابة غير متوقعة من الخادم' : 'Unexpected server response');
+      }
       setHealth(data);
     } catch (err) {
       setHealthError(
@@ -279,7 +303,147 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     } finally {
       setCheckingHealth(false);
     }
-  }, [isAr]);
+  }, [isAr, parseJsonSafe]);
+
+  const loadBackups = useCallback(async () => {
+    setBackupLoading(true);
+    setBackupError(null);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) return;
+      const res = await fetch('/api/admin/backups', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      const data = await parseJsonSafe<AutoBackupSummary & { ok?: boolean; error?: string }>(res);
+      if (!res.ok || !data?.ok) {
+        if (res.status === 404) {
+          setBackupError(
+            isAr
+              ? 'النسخ الاحتياطي التلقائي متاح على خادم المنصة المستمر.'
+              : 'Automatic backups require the persistent server.'
+          );
+          return;
+        }
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      setBackupSummary({
+        enabled: data.enabled,
+        intervalHours: data.intervalHours,
+        maxRetained: data.maxRetained,
+        lastBackupAt: data.lastBackupAt,
+        totalBackups: data.totalBackups,
+        backups: Array.isArray(data.backups) ? data.backups : [],
+      });
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBackupLoading(false);
+    }
+  }, [isAr, parseJsonSafe]);
+
+  const handleRunBackupNow = useCallback(async () => {
+    setBackupRunning(true);
+    setBackupError(null);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error(isAr ? 'انتهت جلسة الدخول' : 'Missing session');
+      const res = await fetch('/api/admin/backups/run', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await parseJsonSafe<AutoBackupSummary & { ok?: boolean; error?: string }>(res);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      setBackupSummary({
+        enabled: data.enabled,
+        intervalHours: data.intervalHours,
+        maxRetained: data.maxRetained,
+        lastBackupAt: data.lastBackupAt,
+        totalBackups: data.totalBackups,
+        backups: Array.isArray(data.backups) ? data.backups : [],
+      });
+      onToast(
+        isAr ? 'تم إنشاء نسخة احتياطية' : 'Backup Created',
+        isAr ? 'تم حفظ لقطة جديدة من بيانات المنصة بأمان.' : 'A new platform data snapshot was saved safely.'
+      );
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBackupRunning(false);
+    }
+  }, [isAr, onToast, parseJsonSafe]);
+
+  const handleDownloadBackup = useCallback(
+    async (filename: string) => {
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        if (!token) throw new Error(isAr ? 'انتهت جلسة الدخول' : 'Missing session');
+        const res = await fetch(`/api/admin/backups/download/${encodeURIComponent(filename)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        onToast(
+          isAr ? 'تعذر تحميل النسخة' : 'Download Failed',
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+    },
+    [isAr, onToast]
+  );
+
+  const handleRestoreBackup = useCallback(
+    async (filename: string) => {
+      setBackupRestoring(filename);
+      setBackupError(null);
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        if (!token) throw new Error(isAr ? 'انتهت جلسة الدخول' : 'Missing session');
+        const res = await fetch('/api/admin/backups/restore', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ filename }),
+        });
+        const data = await parseJsonSafe<
+          AutoBackupSummary & { ok?: boolean; error?: string; restoredFiles?: string[] }
+        >(res);
+        if (!res.ok || !data?.ok) {
+          throw new Error(data?.error || `HTTP ${res.status}`);
+        }
+        setBackupSummary({
+          enabled: data.enabled,
+          intervalHours: data.intervalHours,
+          maxRetained: data.maxRetained,
+          lastBackupAt: data.lastBackupAt,
+          totalBackups: data.totalBackups,
+          backups: Array.isArray(data.backups) ? data.backups : [],
+        });
+        onToast(
+          isAr ? 'تمت استعادة النسخة بنجاح' : 'Backup Restored',
+          isAr
+            ? `تمت استعادة ${data.restoredFiles?.length ?? 0} ملفات (مع حفظ نسخة أمان تلقائية قبل الاستعادة).`
+            : `Restored ${data.restoredFiles?.length ?? 0} files (a safety snapshot was created first).`
+        );
+      } catch (err) {
+        setBackupError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBackupRestoring(null);
+      }
+    },
+    [isAr, onToast, parseJsonSafe]
+  );
 
   const loadUsers = useCallback(async () => {
     setLoadingUsers(true);
@@ -345,14 +509,14 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     try {
       const res = await fetch('/api/stats/daily-report', { cache: 'no-store' });
       if (!res.ok) return;
-      const data = (await res.json()) as { ok?: boolean; report?: DailyReportData };
+      const data = await parseJsonSafe<{ ok?: boolean; report?: DailyReportData }>(res);
       if (data?.ok && data.report) {
         setDailyReportPreview(data.report);
       }
     } catch {
       // ignore preview error
     }
-  }, []);
+  }, [parseJsonSafe]);
 
   const loadPolls = useCallback(async () => {
     try {
@@ -510,8 +674,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       loadedTabsRef.current.add('overview');
       checkHealth();
       loadUsers();
+      loadBackups();
     }
-  }, [checkHealth, loadUsers]);
+  }, [checkHealth, loadUsers, loadBackups]);
 
   useEffect(() => {
     if (tab === 'catalog' && !loadedTabsRef.current.has('catalog')) {
@@ -923,14 +1088,21 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         },
         body: JSON.stringify({ sendPush }),
       });
-      const data = (await res.json()) as {
+      const data = await parseJsonSafe<{
         ok?: boolean;
         error?: string;
         report?: DailyReportData;
         pushResult?: { sent: number; failed: number; removed: number };
-      };
-      if (!res.ok || !data.ok || !data.report) {
-        throw new Error(data.error || `HTTP ${res.status}`);
+      }>(res);
+      if (!res.ok || !data?.ok || !data?.report) {
+        if (res.status === 404) {
+          throw new Error(
+            isAr
+              ? 'مسار التقرير التجريبي غير متوفر بعد على هذا النشر — أعد نشر أحدث نسخة لتفعيله.'
+              : 'Test report endpoint is not deployed yet on this host — redeploy the latest version.'
+          );
+        }
+        throw new Error(data?.error || (isAr ? `استجابة غير صالحة من الخادم (${res.status})` : `Invalid server response (${res.status})`));
       }
       setDailyReportPreview(data.report);
       onTestDailyReportTriggered?.(data.report);
@@ -1375,23 +1547,25 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   }, [adminQuickSearch, isAr]);
 
   return (
-    <div className="space-y-6 rf-enter">
+    <div className="space-y-5 sm:space-y-6 pt-2 sm:pt-0 rf-enter">
       {/* رأس استوديو التحكم الكامل */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 rounded-3xl rf-surface rf-glass p-4 sm:p-5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
             <ShieldIcon className="w-6 h-6 text-amber-500" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display-rf text-xl sm:text-2xl font-bold">{t.adminTitle}</h1>
+              <h1 className="font-display-rf text-lg sm:text-2xl font-bold leading-tight">{t.adminTitle}</h1>
               {isFounder && (
-                <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-600 dark:text-amber-300 text-[11px] font-bold">
+                <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-600 dark:text-amber-300 text-[11px] font-bold whitespace-nowrap">
                   {t.founderBadge}
                 </span>
               )}
             </div>
-            <p className="text-xs text-purple-700/75 dark:text-purple-200/75">{user.email}</p>
+            <p className="text-xs text-purple-700/75 dark:text-purple-200/75 truncate" dir="ltr">
+              {user.email}
+            </p>
           </div>
         </div>
 
@@ -1508,7 +1682,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       </div>
 
       {/* شريط التبويبات المنظمة */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl rf-surface-soft">
+      <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar items-center gap-1.5 p-1.5 rounded-2xl rf-surface-soft">
         {tabItems.map((item) => (
           <button
             key={item.id}
@@ -1546,7 +1720,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       )}
 
       {hasUnsavedChanges && (
-        <div className="sticky top-20 z-20 rounded-2xl border border-amber-400/55 bg-[#1B0D34]/95 rf-glass px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl text-xs text-white">
+        <div className="sticky top-[72px] sm:top-20 z-20 rounded-2xl border border-amber-400/55 bg-[#1B0D34]/95 rf-glass px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl text-xs text-white">
           <div className="font-bold text-amber-300">
             {isAr
               ? 'لديك تعديلات غير محفوظة — اضغط حفظ لتطبيقها على الموقع بالكامل'
@@ -1608,6 +1782,15 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             probing={probing}
             onRunProbe={handleRunProbe}
             onDeleteSnapshot={handleDeleteSnapshot}
+            backupSummary={backupSummary}
+            backupLoading={backupLoading}
+            backupRunning={backupRunning}
+            backupRestoring={backupRestoring}
+            backupError={backupError}
+            onRefreshBackups={loadBackups}
+            onRunBackupNow={handleRunBackupNow}
+            onDownloadBackup={handleDownloadBackup}
+            onRestoreBackup={handleRestoreBackup}
           />
         </div>
       )}

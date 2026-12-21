@@ -30,93 +30,293 @@ export const ViewerCardModal: React.FC<ViewerCardModalProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const w = 960;
-    const h = 540;
-    canvas.width = w;
-    canvas.height = h;
+    let cancelled = false;
+    const drawCard = (logoImg: HTMLImageElement | null) => {
+      if (cancelled) return;
+      const w = 960;
+      const h = 540;
+      canvas.width = w;
+      canvas.height = h;
 
-    // Background gradient
-    const bg = ctx.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, '#0D0919');
-    bg.addColorStop(0.55, '#1D0F38');
-    bg.addColorStop(1, '#092420');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
+      // Keep canvas coordinate system strictly deterministic regardless of document dir
+      ctx.save();
+      ctx.direction = 'ltr';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
 
-    // Glow orbs
-    const g1 = ctx.createRadialGradient(180, 120, 20, 180, 120, 320);
-    g1.addColorStop(0, 'rgba(122,0,255,0.45)');
-    g1.addColorStop(1, 'rgba(122,0,255,0)');
-    ctx.fillStyle = g1;
-    ctx.fillRect(0, 0, w, h);
+      // Background gradient
+      const bg = ctx.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, '#0C0818');
+      bg.addColorStop(0.52, '#1C0E38');
+      bg.addColorStop(1, '#08241F');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
 
-    const g2 = ctx.createRadialGradient(820, 420, 20, 820, 420, 280);
-    g2.addColorStop(0, 'rgba(46,230,166,0.32)');
-    g2.addColorStop(1, 'rgba(46,230,166,0)');
-    ctx.fillStyle = g2;
-    ctx.fillRect(0, 0, w, h);
+      // Ambient glow orbs
+      const g1 = ctx.createRadialGradient(isAr ? 790 : 170, 120, 20, isAr ? 790 : 170, 120, 340);
+      g1.addColorStop(0, 'rgba(138, 43, 255, 0.44)');
+      g1.addColorStop(1, 'rgba(138, 43, 255, 0)');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, w, h);
 
-    // Frame border
-    ctx.strokeStyle = 'rgba(201,168,255,0.35)';
-    ctx.lineWidth = 3;
-    ctx.roundRect(24, 24, w - 48, h - 48, 28);
-    ctx.stroke();
+      const g2 = ctx.createRadialGradient(isAr ? 160 : 810, 420, 20, isAr ? 160 : 810, 420, 310);
+      g2.addColorStop(0, 'rgba(46, 230, 166, 0.28)');
+      g2.addColorStop(1, 'rgba(46, 230, 166, 0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, w, h);
 
-    // Brand header
-    ctx.fillStyle = '#C9A8FF';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('RESPECT LIVE · VIEWER CARD', 64, 86);
+      // Subtle inner border
+      ctx.strokeStyle = 'rgba(201, 168, 255, 0.32)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(24, 24, w - 48, h - 48, 28);
+      ctx.stroke();
 
-    // Initials circle
-    ctx.fillStyle = '#7A00FF';
-    ctx.beginPath();
-    ctx.arc(124, 215, 58, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 42px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText((displayName || 'R').slice(0, 2).toUpperCase(), 124, 230);
+      // Inner accent top line
+      const lineGrad = ctx.createLinearGradient(64, 0, w - 64, 0);
+      lineGrad.addColorStop(0, 'rgba(168, 85, 247, 0.0)');
+      lineGrad.addColorStop(0.5, 'rgba(201, 168, 255, 0.65)');
+      lineGrad.addColorStop(1, 'rgba(46, 230, 166, 0.0)');
+      ctx.fillStyle = lineGrad;
+      ctx.fillRect(64, 24, w - 128, 3);
 
-    // Name & Stats
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 46px sans-serif';
-    ctx.fillText((displayName || 'Respect Viewer').slice(0, 22), 210, 210);
+      const safeDisplayName = (displayName || (isAr ? 'مشاهد ريسبكت' : 'Respect Viewer')).trim().slice(0, 24);
+      const hours = (Math.max(0, watchMinutes) / 60).toFixed(1);
+      const favCount = favorites.length;
+      const topFavs = favorites.slice(0, 4);
 
-    const hours = (Math.max(0, watchMinutes) / 60).toFixed(1);
-    ctx.fillStyle = '#2EE6A6';
-    ctx.font = 'bold 28px sans-serif';
-    ctx.fillText(`${hours} hrs watched  ·  ${favorites.length} favorites`, 210, 256);
+      const fontStack = '"Cairo", "IBM Plex Sans Arabic", "Tajawal", system-ui, -apple-system, sans-serif';
 
-    // Favorite channels row
-    ctx.fillStyle = 'rgba(255,255,255,0.72)';
-    ctx.font = 'bold 22px sans-serif';
-    ctx.fillText('Top Channels:', 64, 358);
+      // Brand header row (never clips regardless of RTL/LTR)
+      const logoSize = 44;
+      if (isAr) {
+        if (logoImg) {
+          ctx.drawImage(logoImg, w - 64 - logoSize, 52, logoSize, logoSize);
+        }
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#E5D4FF';
+        ctx.font = `800 22px ${fontStack}`;
+        ctx.fillText('RESPECT LIVE', w - 64 - (logoImg ? logoSize + 14 : 0), 75);
+        ctx.direction = 'rtl';
+        ctx.fillStyle = '#A9A3C2';
+        ctx.font = `600 16px ${fontStack}`;
+        ctx.fillText('بطاقة المشاهد الرسمية', w - 64 - (logoImg ? logoSize + 14 : 0), 96);
 
-    const topFavs = favorites.slice(0, 4);
-    if (topFavs.length === 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.font = '22px sans-serif';
-      ctx.fillText('Respect Community Member', 64, 405);
-    } else {
-      topFavs.forEach((f, idx) => {
-        const bx = 64 + idx * 212;
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = 'rgba(201, 168, 255, 0.65)';
+        ctx.font = `700 16px ${fontStack}`;
+        ctx.fillText('VIEWER CARD', 64, 80);
+      } else {
+        if (logoImg) {
+          ctx.drawImage(logoImg, 64, 52, logoSize, logoSize);
+        }
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#E5D4FF';
+        ctx.font = `800 22px ${fontStack}`;
+        ctx.fillText('RESPECT LIVE', 64 + (logoImg ? logoSize + 14 : 0), 75);
+        ctx.fillStyle = '#A9A3C2';
+        ctx.font = `600 16px ${fontStack}`;
+        ctx.fillText('Official Viewer Card', 64 + (logoImg ? logoSize + 14 : 0), 96);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = 'rgba(201, 168, 255, 0.65)';
+        ctx.font = `700 16px ${fontStack}`;
+        ctx.fillText('RESPECT COMMUNITY', w - 64, 80);
+      }
+
+      // Soft horizontal divider under header
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+      ctx.fillRect(64, 118, w - 128, 1.5);
+
+      // Avatar circle
+      const avatarR = 54;
+      const avatarCx = isAr ? w - 64 - avatarR : 64 + avatarR;
+      const avatarCy = 210;
+      const avGrad = ctx.createLinearGradient(
+        avatarCx - avatarR,
+        avatarCy - avatarR,
+        avatarCx + avatarR,
+        avatarCy + avatarR
+      );
+      avGrad.addColorStop(0, '#9333EA');
+      avGrad.addColorStop(1, '#581C87');
+      ctx.fillStyle = avGrad;
+      ctx.beginPath();
+      ctx.arc(avatarCx, avatarCy, avatarR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(201, 168, 255, 0.5)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.direction = isAr ? 'rtl' : 'ltr';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `800 36px ${fontStack}`;
+      const initials = safeDisplayName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 1)
+        .map((p) => p.slice(0, 2))
+        .join('')
+        .toUpperCase() || 'R';
+      ctx.fillText(initials, avatarCx, avatarCy + 12);
+
+      // Display name
+      const textAnchorX = isAr ? avatarCx - avatarR - 30 : avatarCx + avatarR + 30;
+      ctx.direction = isAr ? 'rtl' : 'ltr';
+      ctx.textAlign = isAr ? 'right' : 'left';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `800 42px ${fontStack}`;
+      ctx.fillText(safeDisplayName, textAnchorX, 198);
+
+      // KPI stat pills (completely immune to RTL/LTR text jumbling!)
+      const stats = isAr
+        ? [
+            { value: `${hours}`, label: 'ساعة مشاهدة', color: '#2EE6A6', bgColor: 'rgba(46, 230, 166, 0.14)', border: 'rgba(46, 230, 166, 0.36)' },
+            { value: `${favCount}`, label: 'قناة مفضلة', color: '#D8B4FE', bgColor: 'rgba(168, 85, 247, 0.16)', border: 'rgba(192, 132, 252, 0.38)' },
+          ]
+        : [
+            { value: `${hours} hrs`, label: 'Watched', color: '#2EE6A6', bgColor: 'rgba(46, 230, 166, 0.14)', border: 'rgba(46, 230, 166, 0.36)' },
+            { value: `${favCount}`, label: 'Favorites', color: '#D8B4FE', bgColor: 'rgba(168, 85, 247, 0.16)', border: 'rgba(192, 132, 252, 0.38)' },
+          ];
+
+      const pillH = 44;
+      const pillY = 222;
+      let cursorX = textAnchorX;
+      stats.forEach((st) => {
+        ctx.font = `700 20px ${fontStack}`;
+        const labelW = ctx.measureText(st.label).width;
+        ctx.font = `800 22px ${fontStack}`;
+        const valW = ctx.measureText(st.value).width;
+        const pillW = Math.ceil(labelW + valW + 46);
+        const px = isAr ? cursorX - pillW : cursorX;
+
+        ctx.fillStyle = st.bgColor;
         ctx.beginPath();
-        ctx.roundRect(bx, 378, 196, 62, 16);
+        ctx.roundRect(px, pillY, pillW, pillH, 12);
         ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 22px sans-serif';
-        ctx.fillText((f.displayName || f.username).slice(0, 14), bx + 18, 417);
+        ctx.strokeStyle = st.border;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        if (isAr) {
+          ctx.direction = 'ltr';
+          ctx.textAlign = 'right';
+          ctx.fillStyle = st.color;
+          ctx.font = `800 22px ${fontStack}`;
+          ctx.fillText(st.value, px + pillW - 16, pillY + 30);
+
+          ctx.direction = 'rtl';
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#E9E4F5';
+          ctx.font = `600 18px ${fontStack}`;
+          ctx.fillText(st.label, px + 16, pillY + 29);
+          cursorX = px - 14;
+        } else {
+          ctx.direction = 'ltr';
+          ctx.textAlign = 'left';
+          ctx.fillStyle = st.color;
+          ctx.font = `800 22px ${fontStack}`;
+          ctx.fillText(st.value, px + 16, pillY + 30);
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#E9E4F5';
+          ctx.font = `600 18px ${fontStack}`;
+          ctx.fillText(st.label, px + pillW - 16, pillY + 29);
+          cursorX = px + pillW + 14;
+        }
       });
-    }
 
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.font = '18px sans-serif';
-    ctx.fillText(window.location.host || 'respect-live', 64, 488);
+      // Top channels section
+      ctx.direction = isAr ? 'rtl' : 'ltr';
+      ctx.textAlign = isAr ? 'right' : 'left';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.font = `700 21px ${fontStack}`;
+      ctx.fillText(isAr ? 'أبرز القنوات المفضلة' : 'Top Favorite Channels', isAr ? w - 64 : 64, 336);
 
-    setDataUrl(canvas.toDataURL('image/png'));
-  }, [open, displayName, watchMinutes, favorites]);
+      if (topFavs.length === 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.beginPath();
+        ctx.roundRect(64, 358, w - 128, 66, 16);
+        ctx.fill();
+        ctx.direction = isAr ? 'rtl' : 'ltr';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+        ctx.font = `600 21px ${fontStack}`;
+        ctx.fillText(isAr ? 'عضو مميز في مجتمع ريسبكت لايف' : 'Active Respect Live Community Member', w / 2, 399);
+      } else {
+        const gap = 16;
+        const totalAvail = w - 128;
+        const chipW = Math.floor((totalAvail - gap * 3) / 4);
+        const chipH = 66;
+        const chipY = 358;
+
+        topFavs.forEach((f, idx) => {
+          const cx = isAr ? w - 64 - chipW - idx * (chipW + gap) : 64 + idx * (chipW + gap);
+          const chipGrad = ctx.createLinearGradient(cx, chipY, cx + chipW, chipY + chipH);
+          chipGrad.addColorStop(0, 'rgba(255, 255, 255, 0.09)');
+          chipGrad.addColorStop(1, 'rgba(46, 230, 166, 0.07)');
+          ctx.fillStyle = chipGrad;
+          ctx.beginPath();
+          ctx.roundRect(cx, chipY, chipW, chipH, 16);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          // Small live-style emerald dot accent
+          const dotX = isAr ? cx + chipW - 18 : cx + 18;
+          ctx.fillStyle = '#9333EA';
+          ctx.beginPath();
+          ctx.arc(dotX, chipY + chipH / 2, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          const rawLabel = (f.displayName || f.username || '').trim().slice(0, 14);
+          const hasArabic = /[\u0600-\u06FF]/.test(rawLabel);
+          ctx.direction = hasArabic ? 'rtl' : 'ltr';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 21px ${fontStack}`;
+          ctx.fillText(rawLabel, cx + chipW / 2, chipY + 41, chipW - 44);
+        });
+      }
+
+      // Footer bar
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fillRect(64, 456, w - 128, 1);
+
+      const hostLabel = (typeof window !== 'undefined' && window.location.host) ? window.location.host : 'respect-live';
+      ctx.direction = 'ltr';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.font = `600 17px ${fontStack}`;
+      ctx.fillText(hostLabel, 64, 490);
+
+      ctx.direction = isAr ? 'rtl' : 'ltr';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(46, 230, 166, 0.85)';
+      ctx.font = `700 16px ${fontStack}`;
+      ctx.fillText(isAr ? 'مجتمع البث المباشر الرسمي' : 'OFFICIAL LIVE HUB', w - 64, 490);
+
+      ctx.restore();
+      setDataUrl(canvas.toDataURL('image/png'));
+    };
+
+    // Draw immediately with fallback, then upgrade seamlessly when emblem finishes loading
+    drawCard(null);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => drawCard(img);
+    img.onerror = () => {};
+    img.src = '/respect-hex-logo.png';
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, displayName, watchMinutes, favorites, isAr]);
 
   if (!open) return null;
 

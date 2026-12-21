@@ -3303,8 +3303,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         if (!blob) {
           setSnapshotNotice(
             lang === 'ar'
-              ? 'تعذر حفظ اللقطة بسبب حماية المصدر — جرّب تفعيل البروكسي من إعدادات الشبكة'
-              : 'Snapshot blocked by source CORS — try Safe HLS Proxy in Network settings'
+              ? 'تعذر حفظ اللقطة لهذا البث حالياً.'
+              : 'Unable to capture a frame from this stream right now.'
           );
           scheduleUiTimeout(() => setSnapshotNotice(null), 2800);
           return;
@@ -3321,8 +3321,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     } catch {
       setSnapshotNotice(
         lang === 'ar'
-          ? 'تعذر حفظ اللقطة بسبب حماية المصدر — جرّب تفعيل البروكسي من إعدادات الشبكة'
-          : 'Snapshot blocked by source CORS — try Safe HLS Proxy in Network settings'
+          ? 'تعذر حفظ اللقطة لهذا البث حالياً.'
+          : 'Unable to capture a frame from this stream right now.'
       );
       scheduleUiTimeout(() => setSnapshotNotice(null), 2800);
     }
