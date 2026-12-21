@@ -105,6 +105,7 @@ import {
   SITE_CONFIG_SECTIONS,
   SiteConfigSectionId,
 } from './components/admin/adminShared';
+import { Analytics } from '@vercel/analytics/react';
 
 const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
 const AddStreamerModal = lazy(() =>
@@ -3927,6 +3928,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <RespectFansApp />
+      <Analytics />
     </ErrorBoundary>
   );
 }
