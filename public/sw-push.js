@@ -1,4 +1,4 @@
-// RESPECT LIVE — Background Web Push & Deep-Link Notification Handler
+// RESPECT LIVE — Modern Background Web Push & Deep-Link Notification Handler
 
 self.addEventListener('push', (event) => {
   let payload = {
@@ -7,6 +7,8 @@ self.addEventListener('push', (event) => {
     url: '/?view=notifications',
     tag: 'respect-live-alert',
     channelSlug: '',
+    type: 'system',
+    image: '',
   };
 
   try {
@@ -25,12 +27,24 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const slug = typeof payload.channelSlug === 'string' ? payload.channelSlug.trim().toLowerCase() : '';
   const targetUrl =
     typeof payload.url === 'string' && payload.url.startsWith('/')
       ? payload.url
-      : payload.channelSlug
-        ? `/?channel=${encodeURIComponent(payload.channelSlug)}`
+      : slug
+        ? `/${encodeURIComponent(slug)}`
         : '/?view=notifications';
+
+  const isLive = payload.type === 'live' || Boolean(slug);
+  const actions = isLive
+    ? [
+        { action: 'open', title: 'شاهد الآن' },
+        { action: 'dismiss', title: 'إغلاق' },
+      ]
+    : [
+        { action: 'open', title: 'فتح' },
+        { action: 'dismiss', title: 'إغلاق' },
+      ];
 
   const options = {
     body: payload.body,
@@ -38,18 +52,28 @@ self.addEventListener('push', (event) => {
     badge: '/notification-badge.png',
     tag: payload.tag || 'respect-live-alert',
     renotify: true,
+    vibrate: [120, 60, 120],
     dir: 'auto',
+    actions,
     data: {
       url: targetUrl,
-      channelSlug: payload.channelSlug || '',
+      channelSlug: slug,
     },
   };
+
+  if (typeof payload.image === 'string' && payload.image.startsWith('/')) {
+    options.image = payload.image;
+  }
 
   event.waitUntil(self.registration.showNotification(payload.title || 'RESPECT LIVE', options));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  if (event.action === 'dismiss') {
+    return;
+  }
+
   const rawUrl =
     (event.notification.data && event.notification.data.url) || '/?view=notifications';
   const targetUrl = typeof rawUrl === 'string' && rawUrl.startsWith('/') ? rawUrl : '/';

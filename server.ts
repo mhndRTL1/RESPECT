@@ -13,6 +13,7 @@ import {
 } from './api/_lib/communityRoutes.ts';
 import { buildAnalyticsInsights } from './api/_lib/analyticsInsights.ts';
 import { registerSiteStateRoutes } from './api/_lib/siteStateRoutes.ts';
+import { handleCronTickRequest } from './api/_lib/cronTick.ts';
 import {
   getAutoBackupStatus,
   readBackupFileForDownload,
@@ -676,6 +677,14 @@ async function startServer() {
     res.json({ ok: true, ...result });
   });
 
+  app.get('/api/cron/tick', async (req, res) => {
+    await handleCronTickRequest(req, res);
+  });
+
+  app.post('/api/cron/tick', async (req, res) => {
+    await handleCronTickRequest(req, res);
+  });
+
   app.get('/api/admin/backups', async (req, res) => {
     const authResult = await verifyAdminBearerToken(req.headers.authorization);
     if (!authResult.ok) {
@@ -1186,6 +1195,11 @@ async function startServer() {
     return sanitizeSlug(clean);
   };
 
+  app.all('/api/*', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).json({ ok: false, error: 'API endpoint not found' });
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -1239,13 +1253,15 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`RESPECT FANS server listening on port ${PORT}`);
     startAutoBackupScheduler();
-    void hydrateAnalyticsFromFirestore(true).then((r) => {
-      if (r.ok && (r.daysMerged > 0 || r.snapshotsMerged > 0)) {
-        console.log(
-          `[Analytics] Hydrated permanent history from Firestore (+${r.daysMerged} days, +${r.snapshotsMerged} hourly snapshots)`
-        );
-      }
-    });
+    void hydrateAnalyticsFromFirestore(true)
+      .then((r) => {
+        if (r.ok && (r.daysMerged > 0 || r.snapshotsMerged > 0)) {
+          console.log(
+            `[Analytics] Hydrated permanent history from Firestore (+${r.daysMerged} days, +${r.snapshotsMerged} hourly snapshots)`
+          );
+        }
+      })
+      .catch(() => {});
   });
 }
 

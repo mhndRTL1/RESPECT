@@ -368,13 +368,51 @@ function drawCircularAvatar(
   ctx.restore();
 }
 
+let cachedModernLogoImg: HTMLImageElement | null = null;
+let modernLogoLoadPromise: Promise<HTMLImageElement | null> | null = null;
+
+function ensureModernLogoLoaded(): Promise<HTMLImageElement | null> {
+  if (cachedModernLogoImg) return Promise.resolve(cachedModernLogoImg);
+  if (typeof Image === 'undefined') return Promise.resolve(null);
+  if (modernLogoLoadPromise) return modernLogoLoadPromise;
+
+  modernLogoLoadPromise = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      cachedModernLogoImg = img;
+      resolve(img);
+    };
+    img.onerror = () => {
+      modernLogoLoadPromise = null;
+      resolve(null);
+    };
+    img.src = '/respect-hex-logo.png';
+  });
+  return modernLogoLoadPromise;
+}
+
 function drawRespectHexEmblem(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   size: number
 ): void {
+  const drawW = size * 2.15;
+  const drawH = size * 2.15;
+
   ctx.save();
+  if (cachedModernLogoImg && cachedModernLogoImg.naturalWidth > 0) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.shadowColor = 'rgba(138, 43, 255, 0.35)';
+    ctx.shadowBlur = Math.max(8, size * 0.25);
+    ctx.drawImage(cachedModernLogoImg, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+    ctx.restore();
+    return;
+  }
+
+  // Fallback geometric hexagon shield without any old text letter
   const pts: Array<[number, number]> = [];
   for (let i = 0; i < 6; i++) {
     const angle = (Math.PI / 180) * (60 * i - 30);
@@ -393,16 +431,9 @@ function drawRespectHexEmblem(
   hexGrad.addColorStop(1, '#4C1D95');
   ctx.fillStyle = hexGrad;
   ctx.fill();
-
   ctx.lineWidth = Math.max(3, size * 0.08);
   ctx.strokeStyle = 'rgba(233, 213, 255, 0.72)';
   ctx.stroke();
-
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `900 ${Math.round(size * 0.96)}px Orbitron, Kanit, Cairo, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('R', cx, cy + size * 0.05);
   ctx.restore();
 }
 
@@ -755,6 +786,7 @@ export async function renderStreamBroadcastCard(input: StreamBroadcastCardInput)
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
+  await ensureModernLogoLoaded();
   const { channel, totalPlatformViewers, lang, theme } = input;
   const pal = getPalette(theme);
   const isAr = lang === 'ar';
@@ -1043,6 +1075,7 @@ export async function renderViewershipPeakCard(input: ViewershipPeakCardInput): 
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
+  await ensureModernLogoLoaded();
   const pal = getPalette(input.theme);
   const isAr = input.lang === 'ar';
 
@@ -1222,6 +1255,7 @@ export async function renderStreamerHistoryCard(input: StreamerHistoryCardInput)
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
+  await ensureModernLogoLoaded();
   const { channel, streamerStats, lang, theme } = input;
   const pal = getPalette(theme);
   const isAr = lang === 'ar';
@@ -1404,6 +1438,7 @@ export async function renderPlatformArchiveCard(input: PlatformArchiveCardInput)
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
+  await ensureModernLogoLoaded();
   const pal = getPalette(input.theme);
   const isAr = input.lang === 'ar';
 

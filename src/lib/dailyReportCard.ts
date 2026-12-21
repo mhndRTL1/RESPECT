@@ -82,6 +82,30 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+let cachedReportLogoImg: HTMLImageElement | null = null;
+let reportLogoPromise: Promise<HTMLImageElement | null> | null = null;
+
+export function ensureDailyReportLogoLoaded(): Promise<HTMLImageElement | null> {
+  if (cachedReportLogoImg) return Promise.resolve(cachedReportLogoImg);
+  if (typeof Image === 'undefined') return Promise.resolve(null);
+  if (reportLogoPromise) return reportLogoPromise;
+
+  reportLogoPromise = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      cachedReportLogoImg = img;
+      resolve(img);
+    };
+    img.onerror = () => {
+      reportLogoPromise = null;
+      resolve(null);
+    };
+    img.src = '/respect-hex-logo.png';
+  });
+  return reportLogoPromise;
+}
+
 export function renderDailyReportCanvas(report: DailyReportData, lang: Language): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = 1200;
@@ -120,17 +144,33 @@ export function renderDailyReportCanvas(report: DailyReportData, lang: Language)
   drawRoundedRect(ctx, 64, 60, 1072, 6, 3);
   ctx.fill();
 
-  // Header
+  // Header with modern Respect Live emblem
+  const logoSize = 68;
+  const logoX = isAr ? 1136 - logoSize : 64;
+  const logoY = 82;
+  if (cachedReportLogoImg && cachedReportLogoImg.naturalWidth > 0) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.shadowColor = 'rgba(138, 43, 255, 0.38)';
+    ctx.shadowBlur = 16;
+    ctx.drawImage(cachedReportLogoImg, logoX, logoY, logoSize, logoSize);
+    ctx.restore();
+  }
+
   ctx.direction = isAr ? 'rtl' : 'ltr';
   ctx.textAlign = isAr ? 'right' : 'left';
-  const anchorX = isAr ? 1136 : 64;
+  const hasLogo = Boolean(cachedReportLogoImg && cachedReportLogoImg.naturalWidth > 0);
+  const anchorX = isAr
+    ? 1136 - (hasLogo ? logoSize + 18 : 0)
+    : 64 + (hasLogo ? logoSize + 18 : 0);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 34px Cairo, Orbitron, system-ui, sans-serif';
+  ctx.font = '900 32px Cairo, Orbitron, system-ui, sans-serif';
   ctx.fillText(
     isAr ? 'تقرير RESPECT LIVE اليومي · آخر 24 ساعة' : 'RESPECT LIVE · 24H DAILY ANALYTICS',
     anchorX,
-    118
+    114
   );
 
   ctx.fillStyle = '#C9A8FF';
@@ -140,7 +180,7 @@ export function renderDailyReportCanvas(report: DailyReportData, lang: Language)
       ? `التاريخ: ${report.date}   |   أعلى عدد قنوات مباشرة: ${report.activeChannelsPeak}`
       : `Report Date: ${report.date}   |   Peak Active Channels: ${report.activeChannelsPeak}`,
     anchorX,
-    154
+    148
   );
 
   // 4 KPI Cards
@@ -278,6 +318,7 @@ export function renderDailyReportDataUrl(report: DailyReportData, lang: Language
 }
 
 export async function downloadDailyReportPng(report: DailyReportData, lang: Language): Promise<void> {
+  await ensureDailyReportLogoLoaded();
   const canvas = renderDailyReportCanvas(report, lang);
   await new Promise<void>((resolve) => {
     canvas.toBlob(async (blob) => {

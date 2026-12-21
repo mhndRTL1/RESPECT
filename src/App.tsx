@@ -415,7 +415,8 @@ async function showBrowserNotification(
         await reg.showNotification(title, {
           body,
           icon: '/pwa-192x192.png',
-          badge: '/favicon-32x32.png',
+          badge: '/notification-badge.png',
+          dir: 'auto',
           tag,
           data: { url: targetUrl },
         });
@@ -426,7 +427,13 @@ async function showBrowserNotification(
     // متابعة للمحاولة المباشرة إذا لم يدعم ServiceWorker
   }
   try {
-    const notif = new Notification(title, { body, icon: '/pwa-192x192.png', tag });
+    const notif = new Notification(title, {
+      body,
+      icon: '/pwa-192x192.png',
+      badge: '/notification-badge.png',
+      dir: 'auto',
+      tag,
+    });
     notif.onclick = () => {
       window.focus();
     };
@@ -1545,7 +1552,7 @@ function RespectFansApp() {
             {
               showInAppToast: true,
               browserPushTag: `rf-live-${slug}`,
-              browserPushUrl: `/?channel=${encodeURIComponent(s.slug)}`,
+              browserPushUrl: `/${encodeURIComponent(s.slug.toLowerCase())}`,
             }
           );
         }
@@ -1597,7 +1604,7 @@ function RespectFansApp() {
               {
                 showInAppToast: veryRecent || surfaceRecentLive,
                 browserPushTag: veryRecent ? `rf-live-${ev.slug}` : undefined,
-                browserPushUrl: `/?channel=${encodeURIComponent(ev.slug)}`,
+                browserPushUrl: `/${encodeURIComponent(ev.slug.toLowerCase())}`,
               }
             );
           }
@@ -3780,20 +3787,47 @@ function RespectFansApp() {
         )}
       </AnimatePresence>
 
-      {/* إشعارات Toast داخل التطبيق */}
-      <div className="fixed top-16 lg:top-20 end-4 z-50 space-y-2 max-w-xs w-full pointer-events-none">
+      {/* إشعارات Toast العصرية داخل التطبيق */}
+      <div className="fixed top-16 lg:top-20 end-3 sm:end-5 z-50 space-y-2.5 max-w-[340px] w-[calc(100vw-24px)] sm:w-full pointer-events-none">
         <AnimatePresence>
           {toasts.map((toast) => (
             <motion.div
               key={toast.id}
-              initial={{ opacity: 0, y: -10, scale: 0.96 }}
+              initial={{ opacity: 0, y: -12, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.96 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="pointer-events-auto rounded-2xl border border-purple-300/35 bg-[#1B0E35]/95 rf-glass text-white p-3.5 shadow-2xl"
+              exit={{ opacity: 0, y: -10, scale: 0.96 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="pointer-events-auto relative overflow-hidden rounded-2xl border border-purple-400/40 bg-[#170C2E]/96 rf-glass text-white p-3.5 shadow-2xl shadow-purple-950/50"
             >
-              <div className="text-xs font-bold text-[#E9D5FF]">{toast.title}</div>
-              {toast.body && <div className="text-xs text-purple-100/90 mt-0.5">{toast.body}</div>}
+              <span
+                className="absolute top-2.5 bottom-2.5 start-0 w-1 rounded-full bg-gradient-to-b from-[#A855F7] to-[#2EE6A6]"
+                aria-hidden="true"
+              />
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#221040] border border-purple-400/35 flex items-center justify-center shrink-0 overflow-hidden">
+                  <img
+                    src="/respect-hex-logo.png"
+                    alt="RESPECT LIVE"
+                    className="w-6.5 h-6.5 object-contain"
+                  />
+                </div>
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <div className="text-xs font-extrabold text-white leading-snug">{toast.title}</div>
+                  {toast.body && (
+                    <div className="text-[11px] text-[#D8CCF2] leading-relaxed mt-0.5 line-clamp-3">
+                      {toast.body}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setToasts((prev) => prev.filter((item) => item.id !== toast.id))}
+                  className="p-1 rounded-lg text-purple-200/70 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+                  aria-label={isAr ? 'إغلاق الإشعار' : 'Dismiss'}
+                >
+                  <CloseIcon className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </motion.div>
           ))}
         </AnimatePresence>

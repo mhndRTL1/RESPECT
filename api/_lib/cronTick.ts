@@ -1,0 +1,166 @@
+import crypto from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  hydrateAnalyticsFromFirestore,
+  triggerDailyReportCheck,
+} from './analyticsAndPush.ts';
+import { refreshFullRosterSnapshot, setSecurityHeaders } from './kickShared.ts';
+
+const MIN_TICK_INTERVAL_MS = 45_000;
+const ROSTER_TIMEOUT_MS = 7_000;
+
+let lastTickAt = 0;
+let lastSummary: {
+  liveCount: number;
+  totalChannels: number;
+  dailyReportTriggered: boolean;
+  lastRunAt: string;
+} | null = null;
+
+function sha256(value: string): Buffer {
+  return crypto.createHash('sha256').update(value, 'utf8').digest();
+}
+
+function constantTimeEquals(a: string, b: string): boolean {
+  return crypto.timingSafeEqual(sha256(a), sha256(b));
+}
+
+function extractProvidedSecret(req: IncomingMessage): string {
+  const authHeader =
+    typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+
+  const headerSecret = req.headers['x-cron-secret'];
+  if (typeof headerSecret === 'string' && headerSecret.trim()) {
+    return headerSecret.trim();
+  }
+
+  try {
+    const parsedUrl = new URL(req.url || '/api/cron/tick', 'http://localhost');
+    const querySecret = parsedUrl.searchParams.get('secret');
+    if (querySecret && querySecret.trim()) {
+      return querySecret.trim();
+    }
+  } catch {
+    // ignore malformed URL
+  }
+
+  return '';
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    timer.unref?.();
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        resolve(fallback);
+      });
+  });
+}
+
+export async function handleCronTickRequest(
+  req: IncomingMessage,
+  res: ServerResponse
+): Promise<void> {
+  setSecurityHeaders(res);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+
+  if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'HEAD') {
+    res.statusCode = 405;
+    res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
+    return;
+  }
+
+  const configuredSecret = (process.env.CRON_SECRET || '').trim();
+  const authProtected = configuredSecret.length > 0;
+  if (authProtected) {
+    const provided = extractProvidedSecret(req);
+    if (!provided || !constantTimeEquals(provided, configuredSecret)) {
+      res.statusCode = 401;
+      res.end(JSON.stringify({ ok: false, error: 'Unauthorized' }));
+      return;
+    }
+  }
+
+  if (req.method === 'HEAD') {
+    res.statusCode = 200;
+    res.end();
+    return;
+  }
+
+  const now = Date.now();
+  const elapsedMs = now - lastTickAt;
+  if (lastTickAt > 0 && elapsedMs < MIN_TICK_INTERVAL_MS) {
+    res.statusCode = 200;
+    res.end(
+      JSON.stringify({
+        ok: true,
+        throttled: true,
+        authProtected,
+        nextAllowedInSec: Math.ceil((MIN_TICK_INTERVAL_MS - elapsedMs) / 1000),
+        lastSummary,
+        timestamp: new Date(now).toISOString(),
+      })
+    );
+    return;
+  }
+
+  lastTickAt = now;
+
+  try {
+    await withTimeout(hydrateAnalyticsFromFirestore(false), 2_500, {
+      ok: false,
+      daysMerged: 0,
+      snapshotsMerged: 0,
+    });
+
+    const streams = await withTimeout(refreshFullRosterSnapshot(true), ROSTER_TIMEOUT_MS, []);
+    const liveCount = streams.filter((s) => s.isLive).length;
+    const totalChannels = streams.length;
+
+    const dailyResult = await withTimeout(triggerDailyReportCheck(false, true), 4_000, {
+      triggered: false,
+      report: null as unknown as Awaited<ReturnType<typeof triggerDailyReportCheck>>['report'],
+    });
+
+    const completedAt = new Date().toISOString();
+    lastSummary = {
+      liveCount,
+      totalChannels,
+      dailyReportTriggered: Boolean(dailyResult.triggered),
+      lastRunAt: completedAt,
+    };
+
+    res.statusCode = 200;
+    res.end(
+      JSON.stringify({
+        ok: true,
+        throttled: false,
+        authProtected,
+        liveCount,
+        totalChannels,
+        dailyReportTriggered: Boolean(dailyResult.triggered),
+        pushSent: dailyResult.pushResult?.sent ?? 0,
+        timestamp: completedAt,
+      })
+    );
+  } catch {
+    res.statusCode = 500;
+    res.end(
+      JSON.stringify({
+        ok: false,
+        error: 'Cron tick failed',
+        timestamp: new Date().toISOString(),
+      })
+    );
+  }
+}

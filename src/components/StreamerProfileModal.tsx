@@ -247,7 +247,7 @@ export const StreamerProfileModal: React.FC<StreamerProfileModalProps> = ({
   const heroBackdrop = liveChannel.bannerUrl || liveChannel.thumbnailUrl;
   const initials = (liveChannel.displayName || liveChannel.slug).slice(0, 2).toUpperCase();
   const kickChannelUrl = `https://kick.com/${encodeURIComponent(liveChannel.username)}`;
-  const platformChannelUrl = `${window.location.origin}/?channel=${encodeURIComponent(liveChannel.slug)}`;
+  const platformChannelUrl = `${window.location.origin}/${encodeURIComponent(liveChannel.slug.toLowerCase())}`;
 
   const copyUrlWithFeedback = async (url: string, target: 'platform' | 'kick') => {
     try {

@@ -761,7 +761,7 @@ async function dispatchLiveTransitionPush(events: LiveTransitionEvent[]) {
           ? `${ev.displayName} is LIVE on Kick!`
           : `${ev.displayName} بدأ البث المباشر الآن!`,
       body: ev.title || ev.category,
-      url: `/?channel=${encodeURIComponent(ev.slug)}`,
+      url: `/${encodeURIComponent(ev.slug.toLowerCase())}`,
       tag: `rf-live-${ev.slug}`,
       type: 'live',
       channelSlug: ev.slug,
@@ -1394,6 +1394,10 @@ export function renderDailyReportSvg(report: Daily24hReportPayload, lang: 'ar' |
     `;
   });
 
+  const titleAnchor = isAr ? 1052 : 148;
+  const titleAlign = isAr ? 'end' : 'start';
+  const logoX = isAr ? 1068 : 64;
+
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" direction="${dir}">
   <defs>
@@ -1406,26 +1410,33 @@ export function renderDailyReportSvg(report: Daily24hReportPayload, lang: 'ar' |
       <stop offset="0%" stop-color="#7A00FF" />
       <stop offset="100%" stop-color="#C9A8FF" />
     </linearGradient>
+    <radialGradient id="rfGlow" cx="50%" cy="18%" r="48%">
+      <stop offset="0%" stop-color="#7A00FF" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#7A00FF" stop-opacity="0" />
+    </radialGradient>
   </defs>
   <rect width="1200" height="675" fill="url(#rfBg)" />
+  <rect width="1200" height="675" fill="url(#rfGlow)" />
   <rect x="28" y="28" width="1144" height="619" rx="28" fill="none" stroke="#C9A8FF" stroke-opacity="0.28" stroke-width="2" />
-  <rect x="64" y="64" width="1072" height="5" rx="3" fill="url(#rfBar)" />
+  <rect x="64" y="60" width="1072" height="5" rx="3" fill="url(#rfBar)" />
 
-  <text x="64" y="122" fill="#FFFFFF" font-size="34" font-weight="900" font-family="Cairo, Orbitron, system-ui, sans-serif">${escapeXml(titleText)}</text>
-  <text x="64" y="158" fill="#C9A8FF" font-size="18" font-weight="600" font-family="Cairo, system-ui, sans-serif">${escapeXml(subText)}</text>
+  <image href="/respect-hex-logo.png" x="${logoX}" y="84" width="68" height="68" preserveAspectRatio="xMidYMid meet" />
+  <text x="${titleAnchor}" y="114" text-anchor="${titleAlign}" fill="#FFFFFF" font-size="32" font-weight="900" font-family="Cairo, Orbitron, system-ui, sans-serif">${escapeXml(titleText)}</text>
+  <text x="${titleAnchor}" y="148" text-anchor="${titleAlign}" fill="#C9A8FF" font-size="18" font-weight="600" font-family="Cairo, system-ui, sans-serif">${escapeXml(subText)}</text>
 
   ${kpis
     .map((k, i) => {
       const x = 64 + i * 273;
+      const kx = isAr ? x + 231 : x + 22;
       return `
     <rect x="${x}" y="192" width="253" height="122" rx="20" fill="#171422" stroke="#C9A8FF" stroke-opacity="0.22" />
-    <text x="${x + 22}" y="232" fill="#BCA7E8" font-size="16" font-weight="700" font-family="Cairo, system-ui, sans-serif">${escapeXml(k.label)}</text>
-    <text x="${x + 22}" y="284" fill="${k.accent}" font-size="34" font-weight="900" font-family="monospace">${escapeXml(k.value)}</text>
+    <text x="${kx}" y="232" text-anchor="${titleAlign}" fill="#BCA7E8" font-size="16" font-weight="700" font-family="Cairo, system-ui, sans-serif">${escapeXml(k.label)}</text>
+    <text x="${kx}" y="284" text-anchor="${titleAlign}" direction="ltr" fill="${k.accent}" font-size="34" font-weight="900" font-family="monospace">${escapeXml(k.value)}</text>
   `;
     })
     .join('')}
 
-  <text x="64" y="366" fill="#FFFFFF" font-size="22" font-weight="800" font-family="Cairo, system-ui, sans-serif">${escapeXml(isAr ? 'أفضل 3 ستريمرز خلال آخر 24 ساعة' : 'Top 3 Streamers · Last 24 Hours')}</text>
+  <text x="${isAr ? 1136 : 64}" y="366" text-anchor="${titleAlign}" fill="#FFFFFF" font-size="22" font-weight="800" font-family="Cairo, system-ui, sans-serif">${escapeXml(isAr ? 'أفضل 3 ستريمرز خلال آخر 24 ساعة' : 'Top 3 Streamers · Last 24 Hours')}</text>
   ${topRows.join('')}
 
   <text x="600" y="636" text-anchor="middle" fill="#8C7BAE" font-size="14" font-weight="700" font-family="monospace">RESPECT LIVE · RESPECT COMMUNITY ANALYTICS</text>
