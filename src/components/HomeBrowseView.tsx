@@ -874,7 +874,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
               {heroImageUrl && (
                 <img
                   src={heroImageUrl}
-                  alt={topLiveSpotlight?.displayName || 'RESPECT LIVE'}
+                  alt={topLiveSpotlight?.displayName || 'RESPECT ZONE'}
                   referrerPolicy="no-referrer"
                   style={{
                     objectPosition: `${heroPosX}% ${heroPosY}%`,
@@ -896,7 +896,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                 }}
               />
 
-              {/* شعار السداسي و RESPECT LIVE البارز داخل المسرح (ص 15 و 24) */}
+              {/* شعار السداسي و RESPECT ZONE البارز داخل المسرح (ص 15 و 24) */}
               <div className="hidden sm:flex absolute top-5 end-6 z-10 items-center gap-3 pointer-events-none opacity-95">
                 <RespectStackedWordmark size="md" forceLightText showPlayChevron={rosterCounts.live > 0} />
                 <RespectHexBadge sizePx={52} />
@@ -926,7 +926,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                       isLive={rosterCounts.live > 0}
                       subtitleAr={
                         (isAr ? siteConfig?.heroBadgeAr : siteConfig?.heroBadgeEn) ||
-                        (isAr ? 'بثوث ريسبكت · على مدار الساعة' : 'RESPECT LIVE · 24/7')
+                        (isAr ? 'بثوث ريسبكت · على مدار الساعة' : 'RESPECT ZONE · 24/7')
                       }
                     />
                   )}
@@ -938,7 +938,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                     {topLiveSpotlight
                       ? topLiveSpotlight.displayName
                       : (isAr ? siteConfig?.heroTitleAr : siteConfig?.heroTitleEn) ||
-                        (isAr ? 'بثوث ريسبكت على مدار الساعة' : 'RESPECT LIVE ARENA')}
+                        (isAr ? 'بثوث ريسبكت على مدار الساعة' : 'RESPECT ZONE ARENA')}
                   </h1>
 
                   <p className="text-xs sm:text-sm text-[#DED4F4]/90 line-clamp-1 sm:line-clamp-2 max-w-xl leading-relaxed">
@@ -947,7 +947,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                       : (isAr ? siteConfig?.taglineAr : siteConfig?.taglineEn) ||
                         (isAr
                           ? 'جميع نجوم وصناع محتوى ريسبكت في حلبة بث واحدة فائقة السلاسة.'
-                          : 'All Respect Community creators in one neon broadcast arena.')}
+                          : 'All RESPECT ZONE creators in one neon broadcast arena.')}
                   </p>
                 </div>
 

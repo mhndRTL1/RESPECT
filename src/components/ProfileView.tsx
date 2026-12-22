@@ -380,7 +380,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <section className="rf-surface rf-glass rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 border border-purple-400/25">
           <div className="min-w-0">
             <div className="text-sm font-bold text-purple-950 dark:text-white">
-              {lang === 'ar' ? 'ملفك في مجتمع ريسبكت' : 'Your Respect Community Hub'}
+              {lang === 'ar' ? 'ملفك في مجتمع ريسبكت' : 'Your RESPECT ZONE Hub'}
             </div>
             <p className="text-xs text-purple-700/80 dark:text-purple-200/75 mt-0.5 leading-relaxed">
               {lang === 'ar'

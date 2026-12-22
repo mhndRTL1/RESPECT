@@ -510,7 +510,7 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
               maxLength={100}
               value={cfgForm.seoTitle || ''}
               onChange={(e) => setCfgForm((p) => ({ ...p, seoTitle: e.target.value }))}
-              placeholder="RESPECT LIVE — بثوث ريسبكت"
+              placeholder="RESPECT ZONE — بثوث ريسبكت"
               className="w-full px-3 py-2 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20"
             />
           </label>

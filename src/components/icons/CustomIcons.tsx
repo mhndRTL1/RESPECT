@@ -58,7 +58,7 @@ export const RespectHexBadge: React.FC<{
     >
       <img
         src="/respect-hex-logo.png"
-        alt="RESPECT LIVE"
+        alt="RESPECT ZONE"
         draggable={false}
         className={`w-full h-full object-contain ${
           variant === 'dark'
@@ -121,7 +121,7 @@ export const RespectStackedWordmark: React.FC<{
             forceLightText ? '!text-[#A855F7]' : ''
           } ${bottomClass}`}
         >
-          LIVE
+          ZONE
         </span>
         {showPlayChevron && (
           <svg viewBox="0 0 12 12" className="w-2.5 h-2.5 text-[#8C00FF] shrink-0" aria-hidden="true">

@@ -268,7 +268,7 @@ export function registerSiteStateRoutes(app: Express): void {
     }
     const uid = await resolveVerifiedUid(req.headers.authorization);
     const deviceKey = typeof req.body?.deviceKey === 'string' ? req.body.deviceKey.trim().slice(0, 64) : '';
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'anon').split(',')[0].trim();
+    const ip = String(req.ip || req.socket.remoteAddress || 'anon').slice(0, 64);
     const rawKey = uid ? `uid:${uid}` : deviceKey ? `dev:${deviceKey}` : `ip:${ip}`;
     const vHash = hashVoterKey(rawKey);
 

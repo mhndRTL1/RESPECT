@@ -166,7 +166,7 @@ const CommunityHubInner: React.FC<{
             <RespectLogo size="sm" showText={false} />
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-black text-[#170A2E] dark:text-white tracking-tight truncate">
-                {isAr ? 'مجتمع ريسبكت' : 'Respect Community'}
+                {isAr ? 'مجتمع ريسبكت' : 'RESPECT ZONE'}
               </h1>
               <p className="hidden sm:block text-xs text-[#5A4B78] dark:text-[#C9A8FF]/75 truncate">
                 {isAr
@@ -430,14 +430,14 @@ const CommunityHubInner: React.FC<{
               {legalTab === 'rules'
                 ? isAr
                   ? 'الاحترام المتبادل أساس مجتمع ريسبكت. يُمنع السب أو الإزعاج أو الإعلانات غير المصرح بها أو نشر الروابط الضارة. مخالفة القوانين تعرض العضوية للتحذير أو الكتم أو الحظر.'
-                  : 'Mutual respect is the foundation of Respect Community. Harassment, spam, unauthorized ads, and malicious links are prohibited.'
+                  : 'Mutual respect is the foundation of RESPECT ZONE. Harassment, spam, unauthorized ads, and malicious links are prohibited.'
                 : legalTab === 'privacy'
                 ? isAr
                   ? 'يتم حفظ بيانات ملفك العام فقط للعرض داخل المجتمع، وتُحفظ إعدادات التنبيهات والبريد الإلكتروني بشكل خاص لا يطلع عليه الأعضاء الآخرون.'
                   : 'Only your public profile details are visible to members. Your email and notification settings remain private.'
                 : isAr
                   ? 'باستخدامك لمجتمع ريسبكت، فإنك توافق على الالتزام بسياسات المجتمع وإرشادات الاستخدام العادل لنقاط المكافآت والمسابقات.'
-                  : 'By using Respect Community, you agree to follow community policies and fair-use guidelines for rewards and giveaways.'}
+                  : 'By using RESPECT ZONE, you agree to follow community policies and fair-use guidelines for rewards and giveaways.'}
             </p>
           </div>
         </div>

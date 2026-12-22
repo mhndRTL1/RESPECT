@@ -144,7 +144,7 @@ export function renderDailyReportCanvas(report: DailyReportData, lang: Language)
   drawRoundedRect(ctx, 64, 60, 1072, 6, 3);
   ctx.fill();
 
-  // Header with modern Respect Live emblem
+  // Header with modern RESPECT ZONE emblem
   const logoSize = 68;
   const logoX = isAr ? 1136 - logoSize : 64;
   const logoY = 82;
@@ -168,7 +168,7 @@ export function renderDailyReportCanvas(report: DailyReportData, lang: Language)
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '900 32px Cairo, Orbitron, system-ui, sans-serif';
   ctx.fillText(
-    isAr ? 'تقرير RESPECT LIVE اليومي · آخر 24 ساعة' : 'RESPECT LIVE · 24H DAILY ANALYTICS',
+    isAr ? 'تقرير RESPECT ZONE اليومي · آخر 24 ساعة' : 'RESPECT ZONE · 24H DAILY ANALYTICS',
     anchorX,
     114
   );
@@ -304,7 +304,7 @@ export function renderDailyReportCanvas(report: DailyReportData, lang: Language)
   ctx.textAlign = 'center';
   ctx.fillStyle = '#8C7BAE';
   ctx.font = '700 14px ui-monospace, SFMono-Regular, monospace';
-  ctx.fillText('RESPECT LIVE · 24/7 COMMUNITY ANALYTICS', 600, 636);
+  ctx.fillText('RESPECT ZONE · 24/7 COMMUNITY ANALYTICS', 600, 636);
 
   return canvas;
 }
@@ -326,12 +326,12 @@ export async function downloadDailyReportPng(report: DailyReportData, lang: Lang
         resolve();
         return;
       }
-      const filename = `respect-live-24h-${report.date}.png`;
+      const filename = `respect-zone-24h-${report.date}.png`;
       const file = new File([blob], filename, { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
-            title: lang === 'ar' ? `تقرير RESPECT LIVE (${report.date})` : `RESPECT LIVE 24h Report (${report.date})`,
+            title: lang === 'ar' ? `تقرير RESPECT ZONE (${report.date})` : `RESPECT ZONE 24h Report (${report.date})`,
             files: [file],
           });
           resolve();

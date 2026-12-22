@@ -65,20 +65,20 @@ async function startServer() {
     if (!slug) return html;
     const roster = RESPECT_ROSTER_MAP.get(slug);
     let title = roster
-      ? `${roster.displayName}${roster.characterName ? ` (${roster.characterName})` : ''} — RESPECT LIVE`
-      : `${slug} — RESPECT LIVE`;
+      ? `${roster.displayName}${roster.characterName ? ` (${roster.characterName})` : ''} — RESPECT ZONE`
+      : `${slug} — RESPECT ZONE`;
     let description = roster
-      ? `شاهد بث ${roster.displayName} المباشر عبر منصة RESPECT LIVE بجودة عالية وترجيع كامل.`
-      : `شاهد قناة ${slug} عبر منصة RESPECT LIVE للبث المباشر.`;
+      ? `شاهد بث ${roster.displayName} المباشر عبر منصة RESPECT ZONE بجودة عالية وترجيع كامل.`
+      : `شاهد قناة ${slug} عبر منصة RESPECT ZONE للبث المباشر.`;
     let imageUrl = roster?.avatarUrl || '';
     try {
       const chRes = await fetchKickChannelReal(slug);
       if (chRes.ok && chRes.channel) {
         const ch = chRes.channel;
-        title = `${ch.isLive ? '🔴 مباشر · ' : ''}${ch.displayName} — RESPECT LIVE`;
+        title = `${ch.isLive ? '🔴 مباشر · ' : ''}${ch.displayName} — RESPECT ZONE`;
         description = ch.isLive
-          ? `${ch.title || ch.displayName} · ${ch.viewersCount.toLocaleString()} مشاهد الآن على RESPECT LIVE`
-          : `قناة ${ch.displayName} على RESPECT LIVE — تابع البثوث والإعادات لحظة بلحظة.`;
+          ? `${ch.title || ch.displayName} · ${ch.viewersCount.toLocaleString()} مشاهد الآن على RESPECT ZONE`
+          : `قناة ${ch.displayName} على RESPECT ZONE — تابع البثوث والإعادات لحظة بلحظة.`;
         imageUrl = ch.thumbnailUrl || ch.avatarUrl || imageUrl;
       }
     } catch {
@@ -178,7 +178,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`RESPECT FANS server listening on port ${PORT}`);
+    console.log(`RESPECT ZONE server listening on port ${PORT}`);
     startAutoBackupScheduler();
     void hydrateAnalyticsFromFirestore(true)
       .then((r) => {

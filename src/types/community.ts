@@ -672,9 +672,9 @@ export interface KickLiveChatMessage {
 }
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  communityName: 'RESPECT LIVE',
+  communityName: 'RESPECT ZONE',
   communityTagline: 'مجتمع ريسبكتاوي يجمع القروب الرئيسي والبثوث والأخبار والتحديثات',
-  heroTitle: 'مجتمع ريسبكت — RESPECT LIVE',
+  heroTitle: 'مجتمع ريسبكت — RESPECT ZONE',
   heroSubtitle:
     'قروب مجتمع ريسبكتاوي موحد يجمع المحادثات، بثوث KICK، أخبار Respect، الإعلانات، والتفاعلات في مكان واحد.',
   liveStreamActive: false,

@@ -64,7 +64,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : String(err);
       if (code === 'auth/unauthorized-domain') {
-        const host = typeof window !== 'undefined' ? window.location.hostname : 'respect-self.vercel.app';
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'respect-zone.vercel.app';
         setErrorMsg(
           lang === 'ar'
             ? `النطاق (${host}) غير مضاف بعد في قائمة Authorized Domains داخل Firebase Console → Authentication → Settings.`

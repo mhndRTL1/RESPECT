@@ -18,7 +18,7 @@ export const RespectLogo: React.FC<{
             مجتمع ريسبكت
           </span>
           <span className="font-display-en text-[10px] font-bold tracking-[0.16em] text-[#7A00FF] dark:text-[#C9A8FF]" dir="ltr">
-            RESPECT LIVE
+            RESPECT ZONE
           </span>
         </div>
       )}

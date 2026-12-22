@@ -1,11 +1,11 @@
-// RESPECT LIVE — Modern Background Web Push & Deep-Link Notification Handler
+// RESPECT ZONE — Modern Background Web Push & Deep-Link Notification Handler
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'RESPECT LIVE',
+    title: 'RESPECT ZONE',
     body: 'بث مباشر جديد متاح الآن!',
     url: '/?view=notifications',
-    tag: 'respect-live-alert',
+    tag: 'respect-zone-alert',
     channelSlug: '',
     type: 'system',
     image: '',
@@ -50,7 +50,7 @@ self.addEventListener('push', (event) => {
     body: payload.body,
     icon: '/pwa-192x192.png',
     badge: '/notification-badge.png',
-    tag: payload.tag || 'respect-live-alert',
+    tag: payload.tag || 'respect-zone-alert',
     renotify: true,
     vibrate: [120, 60, 120],
     dir: 'auto',
@@ -65,7 +65,7 @@ self.addEventListener('push', (event) => {
     options.image = payload.image;
   }
 
-  event.waitUntil(self.registration.showNotification(payload.title || 'RESPECT LIVE', options));
+  event.waitUntil(self.registration.showNotification(payload.title || 'RESPECT ZONE', options));
 });
 
 self.addEventListener('notificationclick', (event) => {

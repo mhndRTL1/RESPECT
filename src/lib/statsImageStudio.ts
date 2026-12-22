@@ -543,7 +543,7 @@ function drawStudioHeader(
   const wordX = isAr ? 226 : STUDIO_WIDTH - 226;
   ctx.fillStyle = pal.textPrimary;
   ctx.font = '900 34px Orbitron, Kanit, sans-serif';
-  ctx.fillText('RESPECT LIVE', wordX, 158);
+  ctx.fillText('RESPECT ZONE', wordX, 158);
   ctx.fillStyle = pal.textMuted;
   ctx.font = '700 18px ui-monospace, SFMono-Regular, monospace';
   ctx.fillText('OFFICIAL ANALYTICS STUDIO · HD', wordX, 194);
@@ -816,7 +816,7 @@ export async function renderStreamBroadcastCard(input: StreamBroadcastCardInput)
 
   drawStudioHeader(
     ctx,
-    isAr ? 'بطاقة البث المباشر · RESPECT LIVE' : 'LIVE STREAM SNAPSHOT · RESPECT LIVE',
+    isAr ? 'بطاقة البث المباشر · RESPECT ZONE' : 'LIVE STREAM SNAPSHOT · RESPECT ZONE',
     isAr
       ? `${channel.displayName} ${channel.characterName ? `(${channel.characterName})` : ''} · ${channel.categoryAr || channel.category}`
       : `${channel.displayName} ${channel.characterName ? `(${channel.characterName})` : ''} · ${channel.category}`,
@@ -1042,7 +1042,7 @@ export async function renderStreamBroadcastCard(input: StreamBroadcastCardInput)
 
   drawStudioFooter(
     ctx,
-    `RESPECT LIVE · ${formatExactTimestamp(new Date().toISOString(), lang)}`,
+    `RESPECT ZONE · ${formatExactTimestamp(new Date().toISOString(), lang)}`,
     '2400×1350 ULTRA-HD EXPORT',
     pal
   );
@@ -1088,7 +1088,7 @@ export async function renderViewershipPeakCard(input: ViewershipPeakCardInput): 
   drawCanvasBackdrop(ctx, pal, input.theme);
   drawStudioHeader(
     ctx,
-    isAr ? 'مؤشر المشاهدات والذروة · RESPECT LIVE' : 'VIEWERSHIP & PEAK ANALYTICS · RESPECT LIVE',
+    isAr ? 'مؤشر المشاهدات والذروة · RESPECT ZONE' : 'VIEWERSHIP & PEAK ANALYTICS · RESPECT ZONE',
     formatTimeframeBadge(input.range, input.from, input.to, input.lang),
     isAr
       ? `وقت الذروة المسجل: ${formatExactTimestamp(input.peakAt, input.lang)}`
@@ -1237,7 +1237,7 @@ export async function renderViewershipPeakCard(input: ViewershipPeakCardInput): 
 
   drawStudioFooter(
     ctx,
-    `RESPECT LIVE · ${isAr ? 'بيانات موثقة من الخادم' : 'VERIFIED SERVER TELEMETRY'}`,
+    `RESPECT ZONE · ${isAr ? 'بيانات موثقة من الخادم' : 'VERIFIED SERVER TELEMETRY'}`,
     '2400×1350 ULTRA-HD EXPORT',
     pal
   );
@@ -1327,7 +1327,7 @@ export async function renderStreamerHistoryCard(input: StreamerHistoryCardInput)
     headerCardY + 174
   );
 
-  // Opposite badge corner: RESPECT LIVE emblem + live tag
+  // Opposite badge corner: RESPECT ZONE emblem + live tag
   drawRespectHexEmblem(ctx, isAr ? 204 : STUDIO_WIDTH - 204, headerCardY + 103, 52);
 
   const s = streamerStats.summary;
@@ -1413,7 +1413,7 @@ export async function renderStreamerHistoryCard(input: StreamerHistoryCardInput)
   // Peak title ribbon bottom-left/right
   const peakNote = s.peakTitle
     ? `${isAr ? 'عنوان الذروة:' : 'Peak Stream:'} ${s.peakTitle.slice(0, 64)}`
-    : `RESPECT LIVE · @${streamerStats.slug}`;
+    : `RESPECT ZONE · @${streamerStats.slug}`;
 
   drawStudioFooter(ctx, peakNote, '2400×1350 ULTRA-HD EXPORT', pal);
   return canvas;
@@ -1451,7 +1451,7 @@ export async function renderPlatformArchiveCard(input: PlatformArchiveCardInput)
   drawCanvasBackdrop(ctx, pal, input.theme);
   drawStudioHeader(
     ctx,
-    isAr ? 'التقرير التاريخي لمنصة RESPECT LIVE' : 'RESPECT LIVE · HISTORICAL ARCHIVE REPORT',
+    isAr ? 'التقرير التاريخي لمنصة RESPECT ZONE' : 'RESPECT ZONE · HISTORICAL ARCHIVE REPORT',
     formatTimeframeBadge(input.range, input.from, input.to, input.lang),
     isAr
       ? `ذروة الفترة: ${input.peakViewers.toLocaleString()} (${formatExactTimestamp(input.peakAt, input.lang)})`
@@ -1579,7 +1579,7 @@ export async function renderPlatformArchiveCard(input: PlatformArchiveCardInput)
 
   drawStudioFooter(
     ctx,
-    `RESPECT LIVE · ${input.from} -> ${input.to}`,
+    `RESPECT ZONE · ${input.from} -> ${input.to}`,
     '2400×1350 ULTRA-HD EXPORT',
     pal
   );

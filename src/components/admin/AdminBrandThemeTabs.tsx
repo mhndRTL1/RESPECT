@@ -139,7 +139,7 @@ export const AdminBrandTab: React.FC<AdminConfigTabProps> = ({
             dir="ltr"
             value={cfgForm.taglineEn || ''}
             onChange={(e) => setCfgForm((p) => ({ ...p, taglineEn: e.target.value }))}
-            placeholder="All Respect Community streamers in one unified hub."
+            placeholder="All RESPECT ZONE streamers in one unified hub."
             className="w-full px-3.5 py-2.5 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20"
           />
         </label>

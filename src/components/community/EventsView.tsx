@@ -500,7 +500,7 @@ export const EventsView: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#F5F4F9] flex items-center gap-2">
             <Trophy className="w-5 h-5 text-[#9730FF]" />
-            <span>الفعاليات والتحديات — RESPECT LIVE</span>
+            <span>الفعاليات والتحديات — RESPECT ZONE</span>
           </h1>
           <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
             تحديات Respect، السحوبات الرسمية، توقعات البثوث بنقاط مجانية، وصندوق اقتراحات الأعضاء.

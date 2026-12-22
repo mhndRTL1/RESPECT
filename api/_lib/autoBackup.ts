@@ -19,7 +19,7 @@ export interface AutoBackupStatus {
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
-const BACKUP_FILENAME_RE = /^respect-backup-[0-9TZ\-]+\.json$/;
+const BACKUP_FILENAME_RE = /^respect(?:-zone)?-backup-[0-9TZ\-]+\.json$/;
 const MAX_BACKUPS_RETAINED = 14;
 const BACKUP_INTERVAL_HOURS = 6;
 const BACKUP_INTERVAL_MS = BACKUP_INTERVAL_HOURS * 60 * 60 * 1000;
@@ -146,7 +146,7 @@ export function runAutoBackup(reason: 'scheduled' | 'manual' | 'startup' = 'manu
   }
 
   const now = new Date();
-  const filename = `respect-backup-${buildTimestampStamp(now)}.json`;
+  const filename = `respect-zone-backup-${buildTimestampStamp(now)}.json`;
   const targetPath = path.join(BACKUPS_DIR, filename);
   const payload = {
     version: 1,

@@ -817,7 +817,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `respect-live-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `respect-zone-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -1676,7 +1676,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     >
                       <img
                         src={reportCardDataUrl}
-                        alt={isAr ? 'تقرير RESPECT LIVE اليومي' : 'RESPECT LIVE 24h Report'}
+                        alt={isAr ? 'تقرير RESPECT ZONE اليومي' : 'RESPECT ZONE 24h Report'}
                         className="w-full h-auto object-cover"
                       />
                     </button>
@@ -2613,7 +2613,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
               <p className="text-xs text-[#5A4B78] dark:text-[#A9A3C2] mt-0.5">
                 {isAr
                   ? 'قارن بين 2 أو 3 قنوات من مجتمع ريسبكت في المشاهدات الحية والمتابعين والتفاعل من بيانات Kick الحقيقية.'
-                  : 'Compare 2 or 3 Respect Community creators side-by-side on real live viewers, followers, audience share, and growth.'}
+                  : 'Compare 2 or 3 RESPECT ZONE creators side-by-side on real live viewers, followers, audience share, and growth.'}
               </p>
             </div>
 
@@ -2995,7 +2995,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-display-rf text-base sm:text-lg font-extrabold">
-                  {isAr ? 'تقرير RESPECT LIVE اليومي · آخر 24 ساعة' : 'RESPECT LIVE · 24h Daily Report'}
+                  {isAr ? 'تقرير RESPECT ZONE اليومي · آخر 24 ساعة' : 'RESPECT ZONE · 24h Daily Report'}
                 </h3>
                 <p className="text-xs opacity-75 font-tabular">{latestReport.date}</p>
               </div>
@@ -3026,7 +3026,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
             {reportCardDataUrl && (
               <img
                 src={reportCardDataUrl}
-                alt={isAr ? 'تقرير RESPECT LIVE اليومي' : 'RESPECT LIVE 24h Report'}
+                alt={isAr ? 'تقرير RESPECT ZONE اليومي' : 'RESPECT ZONE 24h Report'}
                 className="w-full h-auto rounded-2xl border border-purple-400/25"
               />
             )}

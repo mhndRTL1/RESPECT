@@ -359,18 +359,18 @@ export const StatsImageStudioModal: React.FC<StatsImageStudioModalProps> = ({
 
   const getExportFilename = (): string => {
     const day = getRiyadhDateStr(0);
-    if (mode === 'stream' && activeChannel) return `respect-live-stream-${activeChannel.slug}-${day}.png`;
+    if (mode === 'stream' && activeChannel) return `respect-zone-stream-${activeChannel.slug}-${day}.png`;
     if (mode === 'streamer' && (streamerHistory?.slug || activeChannel?.slug)) {
-      return `respect-live-streamer-${streamerHistory?.slug || activeChannel?.slug}-${range}-${day}.png`;
+      return `respect-zone-streamer-${streamerHistory?.slug || activeChannel?.slug}-${range}-${day}.png`;
     }
-    if (mode === 'viewership') return `respect-live-viewership-${range}-${day}.png`;
-    return `respect-live-archive-${range}-${day}.png`;
+    if (mode === 'viewership') return `respect-zone-viewership-${range}-${day}.png`;
+    return `respect-zone-archive-${range}-${day}.png`;
   };
 
   const handleDownload = async () => {
     if (!canvasRef.current) return;
     setDownloading(true);
-    await downloadStudioCanvasPng(canvasRef.current, getExportFilename(), 'RESPECT LIVE HD Analytics');
+    await downloadStudioCanvasPng(canvasRef.current, getExportFilename(), 'RESPECT ZONE HD Analytics');
     setDownloading(false);
   };
 
@@ -586,7 +586,7 @@ export const StatsImageStudioModal: React.FC<StatsImageStudioModalProps> = ({
           {previewDataUrl ? (
             <img
               src={previewDataUrl}
-              alt="RESPECT LIVE HD Analytics Card"
+              alt="RESPECT ZONE HD Analytics Card"
               className="w-full h-full object-contain select-none"
             />
           ) : (

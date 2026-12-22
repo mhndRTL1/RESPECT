@@ -206,16 +206,16 @@ const DEFAULT_SETTINGS: UserSettings = {
 };
 
 const DEFAULT_SITE_CONFIG: SiteConfig = normalizeSiteConfigForm({
-  siteName: 'RESPECT LIVE',
+  siteName: 'RESPECT ZONE',
   taglineAr: 'بثوث ريسبكت · جميع نجوم ريسبكت في مكان واحد',
-  taglineEn: 'RESPECT LIVE · All Respect Streamers Arena',
-  heroBadgeAr: 'RESPECT LIVE',
-  heroBadgeEn: 'RESPECT LIVE',
+  taglineEn: 'RESPECT ZONE · All Respect Streamers Arena',
+  heroBadgeAr: 'RESPECT ZONE',
+  heroBadgeEn: 'RESPECT ZONE',
   heroTitleAr: '',
   heroTitleEn: '',
   heroChannelSlug: '',
-  footerTextAr: 'RESPECT LIVE · بثوث ريسبكت · 2026',
-  footerTextEn: 'RESPECT LIVE · Broadcast Arena · 2026',
+  footerTextAr: 'RESPECT ZONE · بثوث ريسبكت · 2026',
+  footerTextEn: 'RESPECT ZONE · Broadcast Arena · 2026',
   accentColor: '#7A00FF',
   secondaryColor: '#8C00FF',
   globalRadiusPx: 18,
@@ -466,7 +466,7 @@ const BrandLogoBox: React.FC<{ siteConfig: SiteConfig; sizeClass?: string }> = (
     >
       <img
         src={logoUrl}
-        alt={siteConfig.siteName || 'RESPECT LIVE'}
+        alt={siteConfig.siteName || 'RESPECT ZONE'}
         referrerPolicy="no-referrer"
         className={`w-full h-full ${fit}`}
         style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}
@@ -1408,7 +1408,7 @@ function RespectFansApp() {
             if (!seenNotifIdsRef.current.has(notifId)) {
               seenNotifIdsRef.current.add(notifId);
               persistSeenNotifIds(seenNotifIdsRef.current);
-              const title = String(d.title || 'RESPECT LIVE').slice(0, 120);
+              const title = String(d.title || 'RESPECT ZONE').slice(0, 120);
               const body = String(d.body || '').slice(0, 400);
               if (settings.notifAdminBroadcasts !== false && body) {
                 setDoc(doc(db, 'users', uid, 'notifications', notifId), {
@@ -1459,7 +1459,7 @@ function RespectFansApp() {
       seenNotifIdsRef.current.add(cleanId);
       persistSeenNotifIds(seenNotifIdsRef.current);
 
-      const safeTitle = (entry.title || 'RESPECT LIVE').slice(0, 120);
+      const safeTitle = (entry.title || 'RESPECT ZONE').slice(0, 120);
       const safeBody = (entry.body || safeTitle).slice(0, 400);
       const createdAtIso = entry.createdAt || new Date().toISOString();
 
@@ -1540,7 +1540,7 @@ function RespectFansApp() {
         knownLiveRef.current.add(slug);
         if (isChannelAllowedByNotifPrefs(slug, settings)) {
           const title = isAr ? `${s.displayName} بدأ البث المباشر!` : `${s.displayName} is LIVE now!`;
-          const body = (s.title || s.category || 'Respect Live').slice(0, 300);
+          const body = (s.title || s.category || 'RESPECT ZONE').slice(0, 300);
           void appendAppNotification(
             {
               id: `live_${slug}_${nowBucket}`,
@@ -1590,7 +1590,7 @@ function RespectFansApp() {
             if (!isChannelAllowedByNotifPrefs(ev.slug, settings)) continue;
             const evBucket = Math.floor(new Date(ev.detectedAt).getTime() / (10 * 60_000));
             const title = isAr ? `${ev.displayName} بدأ البث المباشر!` : `${ev.displayName} is LIVE now!`;
-            const body = (ev.title || ev.category || 'Respect Live').slice(0, 300);
+            const body = (ev.title || ev.category || 'RESPECT ZONE').slice(0, 300);
             const veryRecent = nowMs - new Date(ev.detectedAt).getTime() <= 5 * 60_000;
             await appendAppNotification(
               {
@@ -1632,8 +1632,8 @@ function RespectFansApp() {
           const reportNotifId = `daily_${rep.date}${rep.manualNonce ? `_${rep.manualNonce}` : ''}`;
           const topName = rep.topStreamers[0]?.displayName || 'Respect';
           const title = isAr
-            ? `التقرير اليومي لـ RESPECT LIVE (${rep.date})`
-            : `RESPECT LIVE 24h Report (${rep.date})`;
+            ? `التقرير اليومي لـ RESPECT ZONE (${rep.date})`
+            : `RESPECT ZONE 24h Report (${rep.date})`;
           const body = isAr
             ? `ذروة المشاهدين: ${rep.peakViewers.toLocaleString()} · ساعات البث: ${rep.totalLiveHours}h · المتصدر: ${topName}`
             : `Peak: ${rep.peakViewers.toLocaleString()} · Live: ${rep.totalLiveHours}h · #1 ${topName}`;
@@ -1842,7 +1842,7 @@ function RespectFansApp() {
 
   // عنوان التبويب الحي وبيانات SEO من إعدادات الإدارة
   useEffect(() => {
-    const baseTitle = siteConfig.seoTitle?.trim() || siteConfig.siteName || 'RESPECT LIVE';
+    const baseTitle = siteConfig.seoTitle?.trim() || siteConfig.siteName || 'RESPECT ZONE';
     if (siteConfig.scriptLiveDocTitle !== false) {
       if (view === 'player' && activeChannel) {
         document.title = `${activeChannel.isLive ? '● LIVE · ' : ''}${activeChannel.displayName} — ${baseTitle}`;
@@ -2372,7 +2372,7 @@ function RespectFansApp() {
       );
     } else {
       await showBrowserNotification(
-        isAr ? 'تجربة إشعارات RESPECT LIVE' : 'RESPECT LIVE Notification Test',
+        isAr ? 'تجربة إشعارات RESPECT ZONE' : 'RESPECT ZONE Notification Test',
         isAr ? 'نظام التنبيهات الفورية يعمل بنجاح.' : 'Live notification system is active.',
         { tag: 'rf-test-local', url: '/?view=notifications' }
       );
@@ -2630,7 +2630,7 @@ function RespectFansApp() {
           >
             <BrandLogoBox siteConfig={siteConfig} sizeClass="w-11 h-11" />
             <div className="min-w-0 flex-1">
-              {!siteConfig.siteName || siteConfig.siteName.trim().toUpperCase() === 'RESPECT LIVE' ? (
+              {!siteConfig.siteName || siteConfig.siteName.trim().toUpperCase() === 'RESPECT ZONE' ? (
                 <RespectStackedWordmark
                   size="sm"
                   subtitle={(isAr ? siteConfig.taglineAr : siteConfig.taglineEn) || (isAr ? 'بثوث ريسبكت' : 'Broadcast')}
@@ -2810,7 +2810,7 @@ function RespectFansApp() {
                 className="lg:hidden flex items-center gap-2.5 whitespace-nowrap shrink-0 min-h-[44px]"
               >
                 <BrandLogoBox siteConfig={siteConfig} sizeClass="w-9 h-9" />
-                {!siteConfig.siteName || siteConfig.siteName.trim().toUpperCase() === 'RESPECT LIVE' ? (
+                {!siteConfig.siteName || siteConfig.siteName.trim().toUpperCase() === 'RESPECT ZONE' ? (
                   <RespectStackedWordmark size="xs" />
                 ) : (
                   <span className="font-display-en text-sm font-black tracking-[0.14em] rf-logo-text max-w-[165px] truncate">
@@ -3342,8 +3342,8 @@ function RespectFansApp() {
                       {
                         id: reportNotifId,
                         title: isAr
-                          ? `التقرير اليومي لـ RESPECT LIVE (${rep.date})`
-                          : `RESPECT LIVE 24h Report (${rep.date})`,
+                          ? `التقرير اليومي لـ RESPECT ZONE (${rep.date})`
+                          : `RESPECT ZONE 24h Report (${rep.date})`,
                         body: isAr
                           ? `ذروة المشاهدين: ${rep.peakViewers.toLocaleString()} · ساعات البث: ${rep.totalLiveHours}h · المتصدر: ${topName}`
                           : `Peak: ${rep.peakViewers.toLocaleString()} · Live: ${rep.totalLiveHours}h · #1 ${topName}`,
@@ -3392,7 +3392,7 @@ function RespectFansApp() {
               <BrandLogoBox siteConfig={siteConfig} sizeClass="w-6 h-6" />
               <span className="font-bold text-[#170A2E] dark:text-[#C9A8FF]">
                 {(isAr ? siteConfig.footerTextAr : siteConfig.footerTextEn) ||
-                  'RESPECT LIVE · بثوث ريسبكت · 2026'}
+                  'RESPECT ZONE · بثوث ريسبكت · 2026'}
               </span>
               {siteConfig.siteWatermarkText && (
                 <span className="px-2 py-0.5 rounded-lg rf-surface-soft text-[10px] font-bold">
@@ -3807,7 +3807,7 @@ function RespectFansApp() {
                 <div className="w-9 h-9 rounded-xl bg-[#221040] border border-purple-400/35 flex items-center justify-center shrink-0 overflow-hidden">
                   <img
                     src="/respect-hex-logo.png"
-                    alt="RESPECT LIVE"
+                    alt="RESPECT ZONE"
                     className="w-6.5 h-6.5 object-contain"
                   />
                 </div>
@@ -3863,7 +3863,7 @@ function RespectFansApp() {
             onClose={() => setAuthModalOpen(false)}
             onSuccess={() =>
               showToast(
-                isAr ? 'أهلاً بك في RESPECT LIVE' : 'Welcome to RESPECT LIVE',
+                isAr ? 'أهلاً بك في RESPECT ZONE' : 'Welcome to RESPECT ZONE',
                 isAr ? 'تم تسجيل دخولك بنجاح.' : 'Signed in successfully.'
               )
             }

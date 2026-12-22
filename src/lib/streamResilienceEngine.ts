@@ -1,5 +1,5 @@
 /**
- * RESPECT LIVE — Adaptive Stream Resilience Engine
+ * RESPECT ZONE — Adaptive Stream Resilience Engine
  * Pure, framework-agnostic streaming algorithms engineered for
  * weak Wi-Fi, packet-lossy cellular links, micro-outages, and low-end devices.
  */

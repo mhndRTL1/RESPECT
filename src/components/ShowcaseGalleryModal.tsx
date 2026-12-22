@@ -26,9 +26,9 @@ interface ShowcaseItem {
 const SHOWCASE_ITEMS: ShowcaseItem[] = [
   {
     id: 'hero',
-    fileName: '01-respect-live-hero.jpg',
+    fileName: '01-respect-zone-hero.jpg',
     titleAr: '1. الصورة الرئيسية — بثوث ريسبكت أسرع',
-    titleEn: '1. Hero Banner — RESPECT LIVE',
+    titleEn: '1. Hero Banner — RESPECT ZONE',
     descAr: 'تلخص فكرة المنصة وسرعتها والواجهة الرئيسية والعدادات السداسية.',
     descEn: 'Highlights the main arena, hexagonal counters, and instant speed.',
     src: heroShowcaseImg,
@@ -73,7 +73,7 @@ const SHOWCASE_ITEMS: ShowcaseItem[] = [
 
 const X_POST_TEXT = `بثوث ريسبكت بحلّتها الأسطورية الجديدة — سرعة فائقة، ثبات على أضعف نت، وتجربة مشاهدة متكاملة في مكان واحد ⚡🟣
 
-أطلقنا التحديث الشامل لمنصة RESPECT LIVE (بثوث ريسبكت) 🚀
+أطلقنا التحديث الشامل لمنصة RESPECT ZONE (بثوث ريسبكت) 🚀
 🟣 تشغيل فوري بالصوت وتكيّف ذكي مع الشبكات الضعيفة بدون تقطيع
 🎬 مشاهدة حتى 4 بثوث معاً + تشغيل المقاطع والإعادات داخل المنصة
 💬 شات Kick المباشر ودردشة المجتمع مع تنبيهات البث الفورية

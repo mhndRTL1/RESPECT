@@ -410,6 +410,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   const userIntentPlayingRef = useRef(true);
   const isInPipRef = useRef(false);
   const manualPipRef = useRef(false);
+  const pipPendingRef = useRef(false);
+  const hidePauseTimerRef = useRef<number | null>(null);
   const hlsStoppedOnHideRef = useRef(false);
   const resumeRetryTimersRef = useRef<number[]>([]);
   const zeroVideoSecondsRef = useRef<number>(0);
@@ -1058,8 +1060,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
           // عند انقطاع الصوت بسبب مكالمة هاتفية أو قفل الشاشة أو نظام التشغيل نوقف البث فوراً ولا نقاوم الإيقاف
           newCtx.addEventListener('statechange', () => {
             const st = newCtx.state as string;
-            if (st === 'interrupted' || (st === 'suspended' && document.visibilityState === 'hidden')) {
-              pauseForSystemInterrupt(document.visibilityState === 'hidden');
+            const inPip =
+              isInPipRef.current ||
+              manualPipRef.current ||
+              pipPendingRef.current ||
+              document.pictureInPictureElement === video;
+            if (st === 'interrupted') {
+              pauseForSystemInterrupt(document.visibilityState === 'hidden' && !inPip);
+              return;
+            }
+            if (st === 'suspended' && document.visibilityState === 'hidden' && !inPip) {
+              pauseForSystemInterrupt(true);
             }
           });
           audioCtxRef.current = newCtx;
@@ -1435,7 +1446,15 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
   // دالة التشغيل الذكي بالصوت الكامل أولاً مع أمان السقوط للصامت فقط عند رفض متصفح خالٍ من أي تفاعل
   const attemptUnmutedPlay = useCallback((video: HTMLVideoElement) => {
-    if (document.visibilityState === 'hidden' && !(manualPipRef.current && isInPipRef.current)) {
+    if (
+      document.visibilityState === 'hidden' &&
+      !(
+        manualPipRef.current ||
+        isInPipRef.current ||
+        pipPendingRef.current ||
+        document.pictureInPictureElement === video
+      )
+    ) {
       return Promise.resolve();
     }
     const shouldMute = mutedExternalRef.current;
@@ -2773,7 +2792,15 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     const video = videoRef.current;
     if (!video || !effectivePlaybackUrl) return;
     if (isPlaying) {
-      if (document.visibilityState === 'hidden' && !(manualPipRef.current && isInPipRef.current)) {
+      if (
+        document.visibilityState === 'hidden' &&
+        !(
+          manualPipRef.current ||
+          isInPipRef.current ||
+          pipPendingRef.current ||
+          document.pictureInPictureElement === video
+        )
+      ) {
         return;
       }
       // دع MANIFEST_PARSED يبدأ التشغيل الأول لتفادي وميض التشغيل المزدوج
@@ -3003,58 +3030,124 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
   const togglePiP = useCallback(async () => {
     const video = videoRef.current as (HTMLVideoElement & {
+      disablePictureInPicture?: boolean;
       webkitPresentationMode?: string;
       webkitSetPresentationMode?: (mode: string) => void;
       webkitSupportsPresentationMode?: (mode: string) => boolean;
     }) | null;
     if (!video || !effectivePlaybackUrl) return;
 
+    const showPipMsg = (ar: string, en: string) => {
+      setSnapshotNotice(lang === 'ar' ? ar : en);
+      scheduleUiTimeout(() => setSnapshotNotice(null), 2800);
+    };
+
     try {
       audioCtxRef.current?.resume().catch(() => {});
-      if (userIntentPlayingRef.current && video.paused) {
-        await video.play().catch(() => {});
-      }
 
-      if (document.pictureInPictureElement) {
+      // الخروج النظيف إذا كانت هذه الشاشة بالفعل في وضع النافذة العائمة
+      if (document.pictureInPictureElement === video) {
         manualPipRef.current = false;
+        pipPendingRef.current = false;
         await document.exitPictureInPicture();
         return;
       }
-
-      if (document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function') {
-        manualPipRef.current = true;
-        await video.requestPictureInPicture();
+      if (
+        video.webkitPresentationMode === 'picture-in-picture' &&
+        typeof video.webkitSetPresentationMode === 'function'
+      ) {
+        manualPipRef.current = false;
+        pipPendingRef.current = false;
+        video.webkitSetPresentationMode('inline');
         return;
       }
 
+      if (video.readyState < 1) {
+        showPipMsg(
+          'انتظر لحظة حتى يبدأ تحميل البث ثم اضغط مجدداً على النافذة العائمة',
+          'Wait for the stream to start loading, then tap Picture-in-Picture again'
+        );
+        return;
+      }
+
+      // ضمان عدم تعطيل PiP على العنصر
+      try {
+        video.disablePictureInPicture = false;
+      } catch {
+        // ignore
+      }
+
+      // تشغيل بدون await للحفاظ على صلاحية ضغطة المستخدم (User Gesture)
+      if (video.paused) {
+        userIntentPlayingRef.current = true;
+        setIsPlaying(true);
+        video.play().catch(() => {});
+      }
+
+      // Chrome / Edge / Android Chrome / WebAPK (استدعاء فوري بدون await قبله)
+      if (typeof video.requestPictureInPicture === 'function' && document.pictureInPictureEnabled !== false) {
+        manualPipRef.current = true;
+        pipPendingRef.current = true;
+        try {
+          if (hidePauseTimerRef.current !== null) {
+            window.clearTimeout(hidePauseTimerRef.current);
+            hidePauseTimerRef.current = null;
+          }
+          await video.requestPictureInPicture();
+          isInPipRef.current = true;
+          setIsInPip(true);
+          return;
+        } catch (pipErr) {
+          manualPipRef.current = false;
+          throw pipErr;
+        } finally {
+          pipPendingRef.current = false;
+        }
+      }
+
+      // Safari / iOS
       if (typeof video.webkitSetPresentationMode === 'function') {
-        const nextMode =
-          video.webkitPresentationMode === 'picture-in-picture'
-            ? 'inline'
-            : 'picture-in-picture';
-        if (
-          !video.webkitSupportsPresentationMode ||
-          video.webkitSupportsPresentationMode(nextMode)
-        ) {
-          manualPipRef.current = nextMode === 'picture-in-picture';
-          video.webkitSetPresentationMode(nextMode);
+        const supportsPip =
+          typeof video.webkitSupportsPresentationMode !== 'function' ||
+          video.webkitSupportsPresentationMode('picture-in-picture');
+        if (supportsPip) {
+          manualPipRef.current = true;
+          pipPendingRef.current = true;
+          if (hidePauseTimerRef.current !== null) {
+            window.clearTimeout(hidePauseTimerRef.current);
+            hidePauseTimerRef.current = null;
+          }
+          video.webkitSetPresentationMode('picture-in-picture');
+          window.setTimeout(() => {
+            pipPendingRef.current = false;
+          }, 800);
           return;
         }
       }
 
-      setSnapshotNotice(
-        lang === 'ar'
-          ? 'صورة داخل صورة غير مدعومة في هذا المتصفح'
-          : 'Picture-in-Picture is not supported in this browser'
+      showPipMsg(
+        'النافذة العائمة غير مدعومة داخل هذا المتصفح — جرّب فتح الموقع من Chrome أو Safari',
+        'Picture-in-Picture is not supported in this browser — try Chrome or Safari'
       );
-      scheduleUiTimeout(() => setSnapshotNotice(null), 2400);
-    } catch {
-      setSnapshotNotice(
-        lang === 'ar'
-          ? 'تأكد من تشغيل البث أولاً أو تفعيل صلاحية النافذة العائمة'
-          : 'Start playback first or allow Picture-in-Picture'
-      );
-      scheduleUiTimeout(() => setSnapshotNotice(null), 2400);
+    } catch (err) {
+      pipPendingRef.current = false;
+      const errName = err instanceof DOMException ? err.name : '';
+      if (errName === 'InvalidStateError') {
+        showPipMsg(
+          'انتظر ظهور صورة البث أولاً ثم اضغط على النافذة العائمة',
+          'Wait for the video frame to appear first, then tap Picture-in-Picture'
+        );
+      } else if (errName === 'NotAllowedError') {
+        showPipMsg(
+          'فعّل صلاحية "صورة داخل صورة" للمتصفح أو التطبيق من إعدادات الجهاز',
+          'Enable Picture-in-Picture permission for this browser/app in device settings'
+        );
+      } else {
+        showPipMsg(
+          'تأكد من تشغيل البث أولاً أو تفعيل صلاحية النافذة العائمة',
+          'Start playback first or allow Picture-in-Picture'
+        );
+      }
     }
   }, [effectivePlaybackUrl, lang, scheduleUiTimeout]);
 
@@ -3069,7 +3162,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     const artist = channel.characterName
       ? `${channel.displayName} · ${channel.characterName}`
       : channel.displayName;
-    const album = siteConfig?.siteName || 'RESPECT LIVE';
+    const album = siteConfig?.siteName || 'RESPECT ZONE';
     const artworkSrc =
       activeReplay?.thumbnailUrl || channel.thumbnailUrl || channel.avatarUrl || '/icon.svg';
 
@@ -3092,31 +3185,69 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     ms.playbackState = effectivePlaybackUrl ? (isPlaying ? 'playing' : 'paused') : 'none';
 
     const safeHandler = (
-      action: MediaSessionAction,
+      action: MediaSessionAction | 'enterpictureinpicture',
       handler: MediaSessionActionHandler | null
     ) => {
       try {
-        ms.setActionHandler(action, handler);
+        ms.setActionHandler(action as MediaSessionAction, handler);
       } catch {
         // الإجراء غير مدعوم
       }
     };
 
     safeHandler('play', () => {
-      if (document.visibilityState === 'hidden' && !(manualPipRef.current && isInPipRef.current)) {
+      const video = videoRef.current;
+      if (
+        document.visibilityState === 'hidden' &&
+        !(
+          manualPipRef.current ||
+          isInPipRef.current ||
+          pipPendingRef.current ||
+          (video && document.pictureInPictureElement === video)
+        )
+      ) {
         return;
       }
       setUserPlaying(true);
       audioCtxRef.current?.resume().catch(() => {});
-      videoRef.current?.play().catch(() => {});
+      video?.play().catch(() => {});
     });
 
     safeHandler('pause', () => {
-      pauseForSystemInterrupt(document.visibilityState === 'hidden');
+      pauseForSystemInterrupt(document.visibilityState === 'hidden' && !isInPipRef.current);
     });
 
     safeHandler('stop', () => {
       pauseForSystemInterrupt(true);
+    });
+
+    safeHandler('enterpictureinpicture', () => {
+      const video = videoRef.current as (HTMLVideoElement & {
+        webkitSetPresentationMode?: (mode: string) => void;
+      }) | null;
+      if (!video || video.readyState < 1) return;
+      manualPipRef.current = true;
+      pipPendingRef.current = true;
+      if (hidePauseTimerRef.current !== null) {
+        window.clearTimeout(hidePauseTimerRef.current);
+        hidePauseTimerRef.current = null;
+      }
+      if (typeof video.requestPictureInPicture === 'function' && document.pictureInPictureEnabled !== false) {
+        video
+          .requestPictureInPicture()
+          .then(() => {
+            isInPipRef.current = true;
+            setIsInPip(true);
+          })
+          .catch(() => {
+            manualPipRef.current = false;
+          })
+          .finally(() => {
+            pipPendingRef.current = false;
+          });
+      } else {
+        pipPendingRef.current = false;
+      }
     });
 
     safeHandler('seekbackward', allowDvr ? () => handleSkip(-10) : null);
@@ -3126,6 +3257,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       safeHandler('play', null);
       safeHandler('pause', null);
       safeHandler('stop', null);
+      safeHandler('enterpictureinpicture', null);
       safeHandler('seekbackward', null);
       safeHandler('seekforward', null);
     };
@@ -3148,48 +3280,58 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     pauseForSystemInterrupt,
   ]);
 
-  // إيقاف الصوت والبث فوراً عند قفل الشاشة أو مغادرة الصفحة أو المكالمات + الخروج من PiP العالق عند العودة للتبويب
+  // إدارة النافذة العائمة (PiP) وحماية الخلفية بدون قتل PiP اليدوي أو التلقائي
   useEffect(() => {
     const video = videoRef.current as (HTMLVideoElement & {
+      disablePictureInPicture?: boolean;
       webkitPresentationMode?: string;
       webkitSetPresentationMode?: (mode: string) => void;
     }) | null;
     if (!video || !effectivePlaybackUrl) return;
 
-    const exitStuckPipIfVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (document.pictureInPictureElement === video && typeof document.exitPictureInPicture === 'function') {
+    try {
+      video.disablePictureInPicture = false;
+      video.setAttribute('autopictureinpicture', '');
+    } catch {
+      // ignore
+    }
+
+    const clearHidePauseTimer = () => {
+      if (hidePauseTimerRef.current !== null) {
+        window.clearTimeout(hidePauseTimerRef.current);
+        hidePauseTimerRef.current = null;
+      }
+    };
+
+    const isVideoInPipNow = () =>
+      document.pictureInPictureElement === video ||
+      video.webkitPresentationMode === 'picture-in-picture' ||
+      isInPipRef.current;
+
+    const syncPipState = () => {
+      const actuallyInPip =
+        document.pictureInPictureElement === video ||
+        video.webkitPresentationMode === 'picture-in-picture';
+      isInPipRef.current = actuallyInPip;
+      setIsInPip(actuallyInPip);
+      if (!actuallyInPip && !pipPendingRef.current) {
         manualPipRef.current = false;
-        isInPipRef.current = false;
-        setIsInPip(false);
-        document.exitPictureInPicture().catch(() => {});
-      } else if (video.webkitPresentationMode === 'picture-in-picture' && typeof video.webkitSetPresentationMode === 'function') {
-        manualPipRef.current = false;
-        isInPipRef.current = false;
-        setIsInPip(false);
-        try {
-          video.webkitSetPresentationMode('inline');
-        } catch {
-          // ignore
-        }
       }
     };
 
     const onEnterPip = () => {
+      clearHidePauseTimer();
+      pipPendingRef.current = false;
+      manualPipRef.current = true;
       isInPipRef.current = true;
       setIsInPip(true);
-      // إذا لم يطلب المستخدم نافذة عائمة يدوياً وكان التطبيق في الخلفية (تلقائي من المتصفح) نخرج ونوقف البث
-      if (!manualPipRef.current && document.visibilityState === 'hidden') {
-        if (document.pictureInPictureElement === video && typeof document.exitPictureInPicture === 'function') {
-          document.exitPictureInPicture().catch(() => {});
-        }
-        pauseForSystemInterrupt(true);
-      }
     };
 
     const onLeavePip = () => {
+      clearHidePauseTimer();
       isInPipRef.current = false;
       manualPipRef.current = false;
+      pipPendingRef.current = false;
       setIsInPip(false);
       if (document.visibilityState === 'hidden') {
         pauseForSystemInterrupt(true);
@@ -3200,18 +3342,21 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       const pipActive = video.webkitPresentationMode === 'picture-in-picture';
       isInPipRef.current = pipActive;
       setIsInPip(pipActive);
-      if (!pipActive) {
+      if (pipActive) {
+        clearHidePauseTimer();
+        pipPendingRef.current = false;
+        manualPipRef.current = true;
+      } else {
         manualPipRef.current = false;
+        pipPendingRef.current = false;
         if (document.visibilityState === 'hidden') {
           pauseForSystemInterrupt(true);
         }
-      } else if (!manualPipRef.current && document.visibilityState === 'hidden') {
-        pauseForSystemInterrupt(true);
       }
     };
 
     const onNativePlay = () => {
-      if (document.visibilityState === 'hidden' && !(manualPipRef.current && isInPipRef.current)) {
+      if (document.visibilityState === 'hidden' && !(isVideoInPipNow() || pipPendingRef.current)) {
         pauseForSystemInterrupt(true);
         return;
       }
@@ -3223,7 +3368,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       }
     };
 
-    // أي إيقاف من النظام (قفل الشاشة، مكالمة هاتفية، فقدان تركيز الصوت، زر الإيقاف) يُحترم فوراً بدون إعادة تشغيل قسرية
+    // أي إيقاف من النظام (قفل الشاشة، مكالمة هاتفية، فقدان تركيز الصوت، زر الإيقاف) يُحترم فوراً
     const onNativePause = () => {
       clearResumeRetryTimers();
       userIntentPlayingRef.current = false;
@@ -3242,25 +3387,39 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        if (manualPipRef.current && isInPipRef.current) {
+        if (isVideoInPipNow() || pipPendingRef.current || manualPipRef.current) {
           return;
         }
-        pauseForSystemInterrupt(true);
+        // مهلة قصيرة (220ms) للسماح لـ Android Chrome / Safari بالدخول التلقائي إلى PiP عند الخروج للرئيسية
+        clearHidePauseTimer();
+        hidePauseTimerRef.current = window.setTimeout(() => {
+          hidePauseTimerRef.current = null;
+          if (
+            document.visibilityState === 'hidden' &&
+            !isVideoInPipNow() &&
+            !pipPendingRef.current &&
+            !manualPipRef.current
+          ) {
+            pauseForSystemInterrupt(true);
+          }
+        }, 220);
         return;
       }
-      exitStuckPipIfVisible();
+      clearHidePauseTimer();
+      syncPipState();
     };
 
     const onPageHideOrFreeze = () => {
+      clearHidePauseTimer();
       pauseForSystemInterrupt(true);
     };
 
     const onWindowFocusOrShow = () => {
-      exitStuckPipIfVisible();
+      clearHidePauseTimer();
+      syncPipState();
     };
 
-    // فحص فوري إذا كان العنصر عالقاً في وضع PiP عند فتح التبويب
-    exitStuckPipIfVisible();
+    syncPipState();
 
     video.addEventListener('enterpictureinpicture', onEnterPip);
     video.addEventListener('leavepictureinpicture', onLeavePip);
@@ -3274,6 +3433,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     window.addEventListener('pageshow', onWindowFocusOrShow);
 
     return () => {
+      clearHidePauseTimer();
       clearResumeRetryTimers();
       video.removeEventListener('enterpictureinpicture', onEnterPip);
       video.removeEventListener('leavepictureinpicture', onLeavePip);
@@ -3311,7 +3471,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         }
         const objectUrl = URL.createObjectURL(blob);
         const link = document.createElement('a');
-        link.download = `respect-live-${channel.slug}-${Date.now()}.png`;
+        link.download = `respect-zone-${channel.slug}-${Date.now()}.png`;
         link.href = objectUrl;
         link.click();
         scheduleUiTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
@@ -3650,7 +3810,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             </div>
           )}
 
-        {/* مسرح القناة غير المتصلة أو جاري الاتصال — مطابق لصفحة 27 من دليل الهوية البصرية RESPECT LIVE */}
+        {/* مسرح القناة غير المتصلة أو جاري الاتصال — مطابق لصفحة 27 من دليل الهوية البصرية RESPECT ZONE */}
         {!effectivePlaybackUrl && (
           <div
             onClick={(e) => e.stopPropagation()}
@@ -3684,7 +3844,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             />
 
             <div className={`relative z-10 w-full max-w-lg text-white ${compact ? 'space-y-2' : 'space-y-3 sm:space-y-4'}`}>
-              {/* القفل البصري العلوي: خطوط أفقية + الشارة السداسية ثلاثية الأبعاد + RESPECT LIVE */}
+              {/* القفل البصري العلوي: خطوط أفقية + الشارة السداسية ثلاثية الأبعاد + RESPECT ZONE */}
               <div className="flex flex-col items-center gap-2">
                 <div className="flex items-center justify-center gap-3 w-full">
                   <span

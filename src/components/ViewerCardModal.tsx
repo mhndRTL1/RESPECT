@@ -97,7 +97,7 @@ export const ViewerCardModal: React.FC<ViewerCardModalProps> = ({
         ctx.textAlign = 'right';
         ctx.fillStyle = '#E5D4FF';
         ctx.font = `800 22px ${fontStack}`;
-        ctx.fillText('RESPECT LIVE', w - 64 - (logoImg ? logoSize + 14 : 0), 75);
+        ctx.fillText('RESPECT ZONE', w - 64 - (logoImg ? logoSize + 14 : 0), 75);
         ctx.direction = 'rtl';
         ctx.fillStyle = '#A9A3C2';
         ctx.font = `600 16px ${fontStack}`;
@@ -116,7 +116,7 @@ export const ViewerCardModal: React.FC<ViewerCardModalProps> = ({
         ctx.textAlign = 'left';
         ctx.fillStyle = '#E5D4FF';
         ctx.font = `800 22px ${fontStack}`;
-        ctx.fillText('RESPECT LIVE', 64 + (logoImg ? logoSize + 14 : 0), 75);
+        ctx.fillText('RESPECT ZONE', 64 + (logoImg ? logoSize + 14 : 0), 75);
         ctx.fillStyle = '#A9A3C2';
         ctx.font = `600 16px ${fontStack}`;
         ctx.fillText('Official Viewer Card', 64 + (logoImg ? logoSize + 14 : 0), 96);
@@ -124,7 +124,7 @@ export const ViewerCardModal: React.FC<ViewerCardModalProps> = ({
         ctx.textAlign = 'right';
         ctx.fillStyle = 'rgba(201, 168, 255, 0.65)';
         ctx.font = `700 16px ${fontStack}`;
-        ctx.fillText('RESPECT COMMUNITY', w - 64, 80);
+        ctx.fillText('RESPECT ZONE', w - 64, 80);
       }
 
       // Soft horizontal divider under header
@@ -246,7 +246,7 @@ export const ViewerCardModal: React.FC<ViewerCardModalProps> = ({
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
         ctx.font = `600 21px ${fontStack}`;
-        ctx.fillText(isAr ? 'عضو مميز في مجتمع ريسبكت لايف' : 'Active Respect Live Community Member', w / 2, 399);
+        ctx.fillText(isAr ? 'عضو مميز في مجتمع RESPECT ZONE' : 'Active RESPECT ZONE Community Member', w / 2, 399);
       } else {
         const gap = 16;
         const totalAvail = w - 128;
@@ -288,7 +288,7 @@ export const ViewerCardModal: React.FC<ViewerCardModalProps> = ({
       ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.fillRect(64, 456, w - 128, 1);
 
-      const hostLabel = (typeof window !== 'undefined' && window.location.host) ? window.location.host : 'respect-live';
+      const hostLabel = (typeof window !== 'undefined' && window.location.host) ? window.location.host : 'respect-zone.vercel.app';
       ctx.direction = 'ltr';
       ctx.textAlign = 'left';
       ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
@@ -324,7 +324,7 @@ export const ViewerCardModal: React.FC<ViewerCardModalProps> = ({
     if (!dataUrl) return;
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `respect-viewer-card-${Date.now()}.png`;
+    a.download = `respect-zone-viewer-card-${Date.now()}.png`;
     a.click();
   };
 
@@ -335,10 +335,10 @@ export const ViewerCardModal: React.FC<ViewerCardModalProps> = ({
     }
     canvasRef.current.toBlob(async (blob) => {
       if (!blob) return;
-      const file = new File([blob], 'respect-viewer-card.png', { type: 'image/png' });
+      const file = new File([blob], 'respect-zone-viewer-card.png', { type: 'image/png' });
       try {
         await navigator.share({
-          title: isAr ? 'بطاقة مشاهد ريسبكت لايف' : 'Respect Live Viewer Card',
+          title: isAr ? 'بطاقة مشاهد RESPECT ZONE' : 'RESPECT ZONE Viewer Card',
           files: [file],
         });
       } catch {

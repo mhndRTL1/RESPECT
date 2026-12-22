@@ -1,3 +1,4 @@
+import dns from 'node:dns/promises';
 import express from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
 import { handleHlsProxyRequest } from './hlsProxyCore.ts';
@@ -128,7 +129,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     if (isAdminCaller) {
       res.json({
         ok: true,
-        service: 'RESPECT LIVE',
+        service: 'RESPECT ZONE',
         proxyUrl: PROXY_URL,
         workerConfigured: true,
         proxyChain: ['cloudflare-worker', 'kick-web'],
@@ -141,7 +142,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     }
     res.json({
       ok: true,
-      service: 'RESPECT LIVE',
+      service: 'RESPECT ZONE',
       rosterSize: RESPECT_ROSTER.length,
       timestamp: new Date().toISOString(),
     });
@@ -546,6 +547,15 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       parsed.hostname.toLowerCase() === 'web.kick.com' &&
       parsed.pathname.includes('/thumbnail.jpeg');
 
+    const resolvesToSafePublicIp = async (hostname: string): Promise<boolean> => {
+      try {
+        const addrs = await dns.lookup(hostname, { all: true });
+        return addrs.length > 0 && addrs.every((a) => !isPrivateOrLocalHost(a.address));
+      } catch {
+        return false;
+      }
+    };
+
     const fetchWithHopValidation = async (
       startUrl: URL,
       extraHeaders: Record<string, string>,
@@ -553,6 +563,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     ): Promise<Response | null> => {
       let current = startUrl;
       for (let hop = 0; hop < 4; hop++) {
+        if (!(await resolvesToSafePublicIp(current.hostname.toLowerCase()))) {
+          return null;
+        }
         const resp = await fetch(current.toString(), {
           headers: {
             Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
@@ -841,7 +854,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="respect-analytics-backup-${new Date().toISOString().slice(0, 10)}.json"`
+      `attachment; filename="respect-zone-analytics-backup-${new Date().toISOString().slice(0, 10)}.json"`
     );
     res.json({ ok: true, backup: exportAnalyticsBackup() });
   });
@@ -1025,7 +1038,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         }),
         config: {
           systemInstruction:
-            'You are RESPECT FANS concierge. Pick the best matching live Kick.com channel from the provided liveChannels array for the userMood. Never invent a slug outside liveChannels. Write reason and moodMatchTag in the requested responseLanguage concisely and naturally.',
+            'You are RESPECT ZONE concierge. Pick the best matching live Kick.com channel from the provided liveChannels array for the userMood. Never invent a slug outside liveChannels. Write reason and moodMatchTag in the requested responseLanguage concisely and naturally.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,

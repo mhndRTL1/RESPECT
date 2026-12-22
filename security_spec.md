@@ -1,4 +1,4 @@
-# RESPECT FANS — Security Specification
+# RESPECT ZONE — Security Specification
 
 ## 1. Data Invariants
 1. User profiles (`users/{userId}`) never expose PII (`email`); PII is isolated in `users/{userId}/private/info`, accessible only to the owner or verified admin (`respect.mhnd@gmail.com`).

@@ -1,4 +1,4 @@
-# RESPECT FANS — Architecture & Evolution Notes
+# RESPECT ZONE — Architecture & Evolution Notes
 
 ## 1. Translation & Closed Captions Control (`ON/OFF`)
 - **Browser Auto-Translate Lock**:

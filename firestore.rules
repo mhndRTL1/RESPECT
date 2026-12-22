@@ -1409,14 +1409,18 @@ service cloud.firestore {
 
     // Admins Collection
     match /admins/{uid} {
-      allow get: if isValidId(uid) && isAdmin();
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
       allow create, update: if isValidId(uid) && isAdmin() &&
         incoming().keys().hasAll(['uid', 'grantedBy', 'createdAt']) &&
-        incoming().keys().hasOnly(['uid', 'grantedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'grantedBy', 'createdAt', 'role', 'permissions', 'expiresAt', 'updatedAt']) &&
         incoming().uid == uid &&
         incoming().grantedBy == request.auth.uid &&
-        incoming().createdAt == request.time;
+        incoming().createdAt is timestamp &&
+        (!incoming().keys().hasAny(['role']) || incoming().role in ['admin', 'moderator']) &&
+        (!incoming().keys().hasAny(['permissions']) || isValidPermissionsMap(incoming().permissions)) &&
+        (!incoming().keys().hasAny(['expiresAt']) || incoming().expiresAt == null || incoming().expiresAt is timestamp) &&
+        (!incoming().keys().hasAny(['updatedAt']) || incoming().updatedAt == request.time);
       allow delete: if isValidId(uid) && isAdmin();
     }
 
@@ -1662,13 +1666,16 @@ service cloud.firestore {
             (!existing().keys().hasAny(['muteUntil']) || incoming().muteUntil == existing().muteUntil) &&
             incoming().get('warningsCount', 0) == existing().get('warningsCount', 0) &&
             incoming().get('followersCount', 0) == existing().get('followersCount', 0) &&
-            incoming().diff(existing()).addedKeys().hasOnly([
-              'uid', 'displayName', 'handle', 'bio', 'avatarUrl', 'role', 'isBanned',
-              'muteUntil', 'showPublicActivity', 'xp', 'level', 'respectPoints',
-              'streakDays', 'lastCheckInDay', 'favoriteStreamerSlug', 'bannerUrl',
-              'equippedFrame', 'equippedColor', 'unlockedShopIds', 'badges',
-              'socialLinks', 'allowDMs', 'warningsCount', 'followersCount', 'referralCount',
-              'claimedDailyQuests', 'joinedAt', 'updatedAt'
+            incoming().get('xp', 0) <= existing().get('xp', 0) + 250 &&
+            incoming().get('respectPoints', 0) <= existing().get('respectPoints', 0) + 1000 &&
+            incoming().get('streakDays', 0) <= existing().get('streakDays', 0) + 1 &&
+            incoming().get('referralCount', 0) <= existing().get('referralCount', 0) + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'handle', 'bio', 'avatarUrl', 'showPublicActivity',
+              'xp', 'level', 'respectPoints', 'streakDays', 'lastCheckInDay',
+              'favoriteStreamerSlug', 'bannerUrl', 'equippedFrame', 'equippedColor',
+              'unlockedShopIds', 'badges', 'socialLinks', 'allowDMs',
+              'referralCount', 'claimedDailyQuests', 'updatedAt'
             ])
           ) ||
           (
@@ -1711,17 +1718,22 @@ service cloud.firestore {
         incoming().email == request.auth.token.email &&
         incoming().lastNotificationsReadAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(uid) && isOwner(uid) && isValidUserPrivate(incoming(), uid) &&
+      allow update: if isVerified() && isValidId(uid) && isValidUserPrivate(incoming(), uid) &&
         incoming().uid == uid &&
-        (incoming().email == request.auth.token.email || (existing().keys().hasAny(['email']) && incoming().email == existing().email)) &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).addedKeys().hasOnly([
-          'uid', 'email', 'notifyNews', 'notifyStreams', 'notifyAnnouncements', 'notifyUpdates',
-          'deviceAlertsEnabled', 'subscribedKickChannels', 'fcmToken',
-          'quietHoursEnabled', 'quietStartHour', 'quietEndHour', 'notifySoundEnabled',
-          'language', 'themeMode', 'onboardingDone',
-          'mutedUntil', 'lastNotificationsReadAt', 'updatedAt'
-        ]);
+        incoming().updatedAt == request.time && (
+          ((isAdmin() || hasPermission('muteOrBan')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['mutedUntil', 'updatedAt'])) ||
+          (isOwner(uid) &&
+            (incoming().email == request.auth.token.email || (existing().keys().hasAny(['email']) && incoming().email == existing().email)) &&
+            (!existing().keys().hasAny(['mutedUntil']) || incoming().mutedUntil == existing().mutedUntil) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'notifyNews', 'notifyStreams', 'notifyAnnouncements', 'notifyUpdates',
+              'deviceAlertsEnabled', 'subscribedKickChannels', 'fcmToken',
+              'quietHoursEnabled', 'quietStartHour', 'quietEndHour', 'notifySoundEnabled',
+              'language', 'themeMode', 'onboardingDone',
+              'lastNotificationsReadAt', 'updatedAt'
+            ]))
+        );
       allow delete: if isAdmin() && isValidId(uid);
 
       match /bookmarks/{postId} {
@@ -2177,12 +2189,24 @@ service cloud.firestore {
             isNotMutedOrBanned() &&
             existing().status == 'open' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['poolA', 'poolB', 'countA', 'countB', 'updatedAt']) &&
-            incoming().poolA >= existing().poolA && incoming().poolA <= existing().poolA + 500 &&
-            incoming().poolB >= existing().poolB && incoming().poolB <= existing().poolB + 500 &&
-            incoming().countA >= existing().countA && incoming().countA <= existing().countA + 1 &&
-            incoming().countB >= existing().countB && incoming().countB <= existing().countB + 1 &&
             !exists(/databases/$(database)/documents/predictions/$(predictionId)/bets/$(request.auth.uid)) &&
-            existsAfter(/databases/$(database)/documents/predictions/$(predictionId)/bets/$(request.auth.uid))
+            existsAfter(/databases/$(database)/documents/predictions/$(predictionId)/bets/$(request.auth.uid)) &&
+            (
+              (
+                getAfter(/databases/$(database)/documents/predictions/$(predictionId)/bets/$(request.auth.uid)).data.option == 'A' &&
+                incoming().poolA == existing().poolA + getAfter(/databases/$(database)/documents/predictions/$(predictionId)/bets/$(request.auth.uid)).data.amount &&
+                incoming().countA == existing().countA + 1 &&
+                incoming().poolB == existing().poolB &&
+                incoming().countB == existing().countB
+              ) ||
+              (
+                getAfter(/databases/$(database)/documents/predictions/$(predictionId)/bets/$(request.auth.uid)).data.option == 'B' &&
+                incoming().poolB == existing().poolB + getAfter(/databases/$(database)/documents/predictions/$(predictionId)/bets/$(request.auth.uid)).data.amount &&
+                incoming().countB == existing().countB + 1 &&
+                incoming().poolA == existing().poolA &&
+                incoming().countA == existing().countA
+              )
+            )
           )
         );
       allow delete: if isAdmin() && isValidId(predictionId);
@@ -2197,7 +2221,9 @@ service cloud.firestore {
           incoming().option in ['A', 'B'] &&
           incoming().amount is int && incoming().amount >= 10 && incoming().amount <= 500 &&
           incoming().createdAt == request.time &&
-          get(/databases/$(database)/documents/predictions/$(predictionId)).data.status == 'open';
+          get(/databases/$(database)/documents/predictions/$(predictionId)).data.status == 'open' &&
+          get(/databases/$(database)/documents/usersPublic/$(request.auth.uid)).data.get('respectPoints', 0) >= incoming().amount &&
+          getAfter(/databases/$(database)/documents/usersPublic/$(request.auth.uid)).data.respectPoints == get(/databases/$(database)/documents/usersPublic/$(request.auth.uid)).data.get('respectPoints', 0) - incoming().amount;
         allow update, delete: if false;
       }
     }

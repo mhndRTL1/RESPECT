@@ -154,7 +154,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               </span>
             </div>
             <div className="flex items-center justify-between py-2 border-b border-purple-200/70 dark:border-purple-300/15">
-              <span>{isAr ? 'قائمة ستريمرز ريسبكت' : 'Respect Community Roster'}</span>
+              <span>{isAr ? 'قائمة ستريمرز ريسبكت' : 'RESPECT ZONE Roster'}</span>
               <span className="text-emerald-500 font-bold font-tabular">
                 {(health.rosterSize ?? RESPECT_ROSTER.length).toLocaleString()} {isAr ? 'قناة' : 'channels'}
               </span>

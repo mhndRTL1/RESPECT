@@ -33,18 +33,18 @@ export const AboutView: React.FC<{ lang: Language; onOpenShowcase?: () => void }
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-purple-200/40 dark:border-[#C9A8FF]/18">
           <RespectLiveLockup
             layout="horizontal"
-            subtitleAr={isAr ? 'بثوث ريسبكت · الهوية الرسمية' : 'RESPECT LIVE · Official Arena'}
+            subtitleAr={isAr ? 'بثوث ريسبكت · الهوية الرسمية' : 'RESPECT ZONE · Official Arena'}
           />
           <RespectHexBadge sizePx={64} />
         </div>
 
         <h2 className="font-display-rf text-xl font-bold">
-          {isAr ? 'عن منصة RESPECT LIVE (بثوث ريسبكت)' : 'About RESPECT LIVE'}
+          {isAr ? 'عن منصة RESPECT ZONE (بثوث ريسبكت)' : 'About RESPECT ZONE'}
         </h2>
         <p className="text-sm md:text-base text-purple-900/80 dark:text-[#A9A3C2] leading-[1.8]">
           {isAr
-            ? 'RESPECT LIVE (بثوث ريسبكت) هي منصة بث مباشر متكاملة (PWA) مصممة بهوية حبر داكن وتوهج نيون بنفسجي لمتابعة نجوم ريسبكت على Kick.com، وتجمع بين الاستمرارية الذكية للشبكات الضعيفة، المشاهدة المتعددة حتى 4 قنوات، إعادة البثوث، والمحادثة الحية.'
-            : 'RESPECT LIVE is a full Progressive Web App crafted in high-contrast Ink Dark & Neon Violet identity for Respect creators on Kick.com, combining Smart Continuity adaptive streaming, 4-channel Multi-View, instant replays, and live chat.'}
+            ? 'RESPECT ZONE (بثوث ريسبكت) هي منصة بث مباشر متكاملة (PWA) مصممة بهوية حبر داكن وتوهج نيون بنفسجي لمتابعة نجوم ريسبكت على Kick.com، وتجمع بين الاستمرارية الذكية للشبكات الضعيفة، المشاهدة المتعددة حتى 4 قنوات، إعادة البثوث، والمحادثة الحية.'
+            : 'RESPECT ZONE is a full Progressive Web App crafted in high-contrast Ink Dark & Neon Violet identity for Respect creators on Kick.com, combining Smart Continuity adaptive streaming, 4-channel Multi-View, instant replays, and live chat.'}
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">

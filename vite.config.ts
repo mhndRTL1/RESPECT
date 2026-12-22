@@ -15,12 +15,14 @@ export default defineConfig(() => {
         includeAssets: ['favicon-32x32.png', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'notification-badge.png', 'sw-push.js'],
         manifest: {
           id: '/',
-          name: 'RESPECT LIVE — بثوث ريسبكت',
-          short_name: 'RESPECT LIVE',
+          name: 'RESPECT ZONE — بثوث ريسبكت',
+          short_name: 'RESPECT ZONE',
           description: 'منصة بثوث ريسبكت المباشرة لقنوات Kick بواجهة عربية RTL ومشغل ذكي ومشاهدة متعددة.',
           theme_color: '#7A00FF',
           background_color: '#0D0D0F',
           display: 'standalone',
+          lang: 'ar',
+          dir: 'rtl',
           orientation: 'any',
           start_url: '/',
           scope: '/',
@@ -51,7 +53,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,webp}'],
-          globIgnores: ['**/respect_*', '**/hero_royal_stage*'],
+          globIgnores: ['**/respect_*', '**/hero_royal_stage*', '**/real_rz_*', '**/rz_live_*', '**/rz_tiktok_*'],
           importScripts: ['/sw-push.js'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
@@ -103,7 +105,18 @@ export default defineConfig(() => {
           const srcAssets = path.resolve(__dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            fs.cpSync(srcAssets, distAssets, {
+              recursive: true,
+              force: true,
+              filter: (srcPath) => {
+                const name = path.basename(srcPath);
+                return (
+                  !name.startsWith('real_rz_') &&
+                  !name.startsWith('rz_live_') &&
+                  !name.startsWith('rz_tiktok_')
+                );
+              },
+            });
           }
         },
       },

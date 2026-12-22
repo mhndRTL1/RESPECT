@@ -877,9 +877,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (typeof prefs.fcmToken === 'string') {
         cleanPrefs.fcmToken = prefs.fcmToken.trim().slice(0, 400);
       }
-      if (isFirestoreTimestamp(prefs.mutedUntil)) {
-        cleanPrefs.mutedUntil = prefs.mutedUntil;
-      }
       if (typeof prefs.quietHoursEnabled === 'boolean') {
         cleanPrefs.quietHoursEnabled = prefs.quietHoursEnabled;
       }

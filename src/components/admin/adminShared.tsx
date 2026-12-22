@@ -260,6 +260,17 @@ function normalizePlacement(val: unknown): CustomImagePlacement {
     : 'hidden';
 }
 
+const LEGACY_SITE_NAMES = new Set(['RESPECT LIVE', 'RESPECT FANS', 'RESPECT COMMUNITY']);
+
+export function normalizeLegacyBrandText(value: string): string {
+  return value
+    .replace(/\bRESPECT[\s_-]?LIVE\b/gi, 'RESPECT ZONE')
+    .replace(/\bRESPECT[\s_-]?FANS\b/gi, 'RESPECT ZONE')
+    .replace(/\bRESPECT[\s_-]?COMMUNITY\b/gi, 'RESPECT ZONE')
+    .replace(/respect-self\.vercel\.app/gi, 'respect-zone.vercel.app')
+    .replace(/ريسبكت لايف/g, 'RESPECT ZONE');
+}
+
 export function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
   const defaultTheme: ThemeMode =
     cfg.defaultTheme === 'light' || cfg.defaultTheme === 'auto' ? cfg.defaultTheme : 'dark';
@@ -299,17 +310,23 @@ export function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
       ? cfg.cardWatermarkCorner
       : 'bottom-start';
 
+  const rawSiteName = String(cfg.siteName || '').trim().slice(0, 60);
+  const siteName =
+    !rawSiteName || LEGACY_SITE_NAMES.has(rawSiteName.toUpperCase())
+      ? 'RESPECT ZONE'
+      : normalizeLegacyBrandText(rawSiteName);
+
   return {
-    siteName: String(cfg.siteName || '').trim().slice(0, 60) || 'RESPECT LIVE',
-    taglineAr: String(cfg.taglineAr || '').slice(0, 140),
-    taglineEn: String(cfg.taglineEn || '').slice(0, 140),
-    heroBadgeAr: String(cfg.heroBadgeAr || '').slice(0, 80),
-    heroBadgeEn: String(cfg.heroBadgeEn || '').slice(0, 80),
+    siteName,
+    taglineAr: normalizeLegacyBrandText(String(cfg.taglineAr || '')).slice(0, 140),
+    taglineEn: normalizeLegacyBrandText(String(cfg.taglineEn || '')).slice(0, 140),
+    heroBadgeAr: normalizeLegacyBrandText(String(cfg.heroBadgeAr || '')).slice(0, 80),
+    heroBadgeEn: normalizeLegacyBrandText(String(cfg.heroBadgeEn || '')).slice(0, 80),
     heroTitleAr: String(cfg.heroTitleAr || '').slice(0, 140),
     heroTitleEn: String(cfg.heroTitleEn || '').slice(0, 140),
     heroChannelSlug: String(cfg.heroChannelSlug || '').slice(0, 64),
-    footerTextAr: String(cfg.footerTextAr || '').slice(0, 180),
-    footerTextEn: String(cfg.footerTextEn || '').slice(0, 180),
+    footerTextAr: normalizeLegacyBrandText(String(cfg.footerTextAr || '')).slice(0, 180),
+    footerTextEn: normalizeLegacyBrandText(String(cfg.footerTextEn || '')).slice(0, 180),
     accentColor: normalizeColor(cfg.accentColor, '#7A00FF'),
     secondaryColor: normalizeColor(cfg.secondaryColor, '#8C00FF'),
     defaultTheme,
@@ -463,8 +480,8 @@ export function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
     hideOfflineChannels: Boolean(cfg.hideOfflineChannels),
     offlineCardOpacity: clampInt(cfg.offlineCardOpacity, 30, 100, 88),
     offlineGrayscale: cfg.offlineGrayscale !== false,
-    seoTitle: String(cfg.seoTitle || '').slice(0, 100),
-    seoDescription: String(cfg.seoDescription || '').slice(0, 240),
+    seoTitle: normalizeLegacyBrandText(String(cfg.seoTitle || '')).slice(0, 100),
+    seoDescription: normalizeLegacyBrandText(String(cfg.seoDescription || '')).slice(0, 240),
     themeMetaColor: normalizeColor(cfg.themeMetaColor || cfg.accentColor, '#7A00FF'),
     customLink1Label: String(cfg.customLink1Label || '').slice(0, 40),
     customLink1Url: sanitizeExternalUrl(cfg.customLink1Url),

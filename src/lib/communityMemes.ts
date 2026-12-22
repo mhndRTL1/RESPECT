@@ -87,7 +87,7 @@ export const ARABIC_MEMES: ArabicMemeItem[] = [
   {
     id: 'salute',
     label: 'تحية لريسبكت',
-    caption: 'تحية لمجتمع RESPECT LIVE 🛡️',
+    caption: 'تحية لمجتمع RESPECT ZONE 🛡️',
     category: 'respect',
     imageUrl: '/memes/salute.svg',
   },

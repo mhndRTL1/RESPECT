@@ -284,26 +284,32 @@ export function registerCommunityRoutes(
         projectId
       )}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents`;
       try {
-        const [adminRes, memberRes] = await Promise.all([
+        const [adminRes, userRes] = await Promise.all([
           fetch(`${base}/admins/${encodeURIComponent(user.uid)}`, {
             headers,
             signal: AbortSignal.timeout(4000),
           }),
-          fetch(`${base}/members/${encodeURIComponent(user.uid)}`, {
+          fetch(`${base}/users/${encodeURIComponent(user.uid)}`, {
             headers,
             signal: AbortSignal.timeout(4000),
           }),
         ]);
         if (adminRes.ok) {
-          next();
-          return;
+          const adminJson = (await adminRes.json()) as {
+            fields?: { expiresAt?: { timestampValue?: string } };
+          };
+          const expIso = adminJson.fields?.expiresAt?.timestampValue;
+          if (!expIso || Date.parse(expIso) > Date.now()) {
+            next();
+            return;
+          }
         }
-        if (memberRes.ok) {
-          const docJson = (await memberRes.json()) as {
+        if (userRes.ok) {
+          const docJson = (await userRes.json()) as {
             fields?: { role?: { stringValue?: string } };
           };
           const role = docJson.fields?.role?.stringValue || '';
-          if (role === 'admin' || role === 'moderator') {
+          if (user.emailVerified && (role === 'admin' || role === 'moderator')) {
             next();
             return;
           }
@@ -661,10 +667,10 @@ export function registerCommunityRoutes(
       }
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `حوّل الفكرة التالية إلى منشور مجتمع احترافي باللغة العربية لمنصة "مجتمع ريسبكت | RESPECT LIVE":\n\nالفكرة: ${idea}\nالنبرة المطلوبة: ${tone}`,
+        contents: `حوّل الفكرة التالية إلى منشور مجتمع احترافي باللغة العربية لمنصة "مجتمع ريسبكت | RESPECT ZONE":\n\nالفكرة: ${idea}\nالنبرة المطلوبة: ${tone}`,
         config: {
           systemInstruction:
-            'أنت محرر محتوى محترف لمجتمع ريسبكت الرسمي (RESPECT LIVE). اكتب بالعربية الفصحى السلسة والواضحة دون حشو أو مبالغة. اقترح تصنيفاً دقيقاً من: news, announcement, stream, update, discussion، ووسوماً مختصرة بحد أقصى 4 وسوم بدون رمز #.',
+            'أنت محرر محتوى محترف لمجتمع ريسبكت الرسمي (RESPECT ZONE). اكتب بالعربية الفصحى السلسة والواضحة دون حشو أو مبالغة. اقترح تصنيفاً دقيقاً من: news, announcement, stream, update, discussion، ووسوماً مختصرة بحد أقصى 4 وسوم بدون رمز #.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -738,10 +744,10 @@ export function registerCommunityRoutes(
       }
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `لخّص أحدث نشاطات مجتمع ريسبكت (RESPECT LIVE) التالية في 3 نقاط عربية مركزة وواضحة تمنح العضو فكرة سريعة عمّا فاته:\n\n${sanitizedPosts}`,
+        contents: `لخّص أحدث نشاطات مجتمع ريسبكت (RESPECT ZONE) التالية في 3 نقاط عربية مركزة وواضحة تمنح العضو فكرة سريعة عمّا فاته:\n\n${sanitizedPosts}`,
         config: {
           systemInstruction:
-            'أنت مساعد مجتمع ذكي في مجتمع ريسبكت (RESPECT LIVE). قدم ملخصاً عملياً سريعاً بدون مقدمات طويلة، في 3 نقاط قصيرة باللغة العربية.',
+            'أنت مساعد مجتمع ذكي في مجتمع ريسبكت (RESPECT ZONE). قدم ملخصاً عملياً سريعاً بدون مقدمات طويلة، في 3 نقاط قصيرة باللغة العربية.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -846,10 +852,10 @@ export function registerCommunityRoutes(
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `اكتب نشرة أسبوعية حماسية ومركزة بالعربية لمجتمع ريسبكت (RESPECT LIVE) بناءً على:\n${contextText}`,
+        contents: `اكتب نشرة أسبوعية حماسية ومركزة بالعربية لمجتمع ريسبكت (RESPECT ZONE) بناءً على:\n${contextText}`,
         config: {
           systemInstruction:
-            'أنت محرر النشرة الأسبوعية لمجتمع ريسبكت (RESPECT LIVE). قدم عنواناً جذاباً و3 إلى 4 نقاط تلخيصية واضحة وخاتمة مشجعة قصيرة.',
+            'أنت محرر النشرة الأسبوعية لمجتمع ريسبكت (RESPECT ZONE). قدم عنواناً جذاباً و3 إلى 4 نقاط تلخيصية واضحة وخاتمة مشجعة قصيرة.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,

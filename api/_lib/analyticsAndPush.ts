@@ -702,7 +702,7 @@ export async function sendTestPushToEndpoint(endpoint: string, lang: 'ar' | 'en'
     return { ok: false, error: 'Subscription not registered on server' };
   }
   const res = await dispatchWebPush([sub], () => ({
-    title: lang === 'ar' ? 'تجربة إشعارات RESPECT LIVE' : 'RESPECT LIVE Push Test',
+    title: lang === 'ar' ? 'تجربة إشعارات RESPECT ZONE' : 'RESPECT ZONE Push Test',
     body:
       lang === 'ar'
         ? 'تم الربط بنجاح! ستصلك تنبيهات البثوث حتى عند إغلاق المتصفح.'
@@ -1345,8 +1345,8 @@ export function renderDailyReportSvg(report: Daily24hReportPayload, lang: 'ar' |
   const isAr = lang === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
   const titleText = isAr
-    ? 'تقرير RESPECT LIVE اليومي · آخر 24 ساعة'
-    : 'RESPECT LIVE · 24H DAILY ANALYTICS';
+    ? 'تقرير RESPECT ZONE اليومي · آخر 24 ساعة'
+    : 'RESPECT ZONE · 24H DAILY ANALYTICS';
   const subText = isAr
     ? `تاريخ التقرير: ${report.date} · القنوات النشطة: ${report.activeChannelsPeak}`
     : `Report Date: ${report.date} · Peak Live Channels: ${report.activeChannelsPeak}`;
@@ -1439,7 +1439,7 @@ export function renderDailyReportSvg(report: Daily24hReportPayload, lang: 'ar' |
   <text x="${isAr ? 1136 : 64}" y="366" text-anchor="${titleAlign}" fill="#FFFFFF" font-size="22" font-weight="800" font-family="Cairo, system-ui, sans-serif">${escapeXml(isAr ? 'أفضل 3 ستريمرز خلال آخر 24 ساعة' : 'Top 3 Streamers · Last 24 Hours')}</text>
   ${topRows.join('')}
 
-  <text x="600" y="636" text-anchor="middle" fill="#8C7BAE" font-size="14" font-weight="700" font-family="monospace">RESPECT LIVE · RESPECT COMMUNITY ANALYTICS</text>
+  <text x="600" y="636" text-anchor="middle" fill="#8C7BAE" font-size="14" font-weight="700" font-family="monospace">RESPECT ZONE · RESPECT ZONE ANALYTICS</text>
 </svg>`;
 }
 
@@ -1479,8 +1479,8 @@ export async function triggerDailyReportCheck(force = false, sendPush = true): P
         return {
           title:
             sub.lang === 'en'
-              ? `RESPECT LIVE 24h Report (${report.date})`
-              : `تقرير RESPECT LIVE اليومي (${report.date})`,
+              ? `RESPECT ZONE 24h Report (${report.date})`
+              : `تقرير RESPECT ZONE اليومي (${report.date})`,
           body:
             sub.lang === 'en'
               ? `Peak ${report.peakViewers.toLocaleString()} viewers · ${report.totalLiveHours}h live · #1 ${topName}`
@@ -1510,8 +1510,8 @@ export async function triggerDailyReportCheck(force = false, sendPush = true): P
       return {
         title:
           sub.lang === 'en'
-            ? `RESPECT LIVE 24h Report (${report.date})`
-            : `تقرير RESPECT LIVE اليومي (${report.date})`,
+            ? `RESPECT ZONE 24h Report (${report.date})`
+            : `تقرير RESPECT ZONE اليومي (${report.date})`,
         body:
           sub.lang === 'en'
             ? `Peak ${report.peakViewers.toLocaleString()} viewers · ${report.totalLiveHours}h live · #1 ${topName}`

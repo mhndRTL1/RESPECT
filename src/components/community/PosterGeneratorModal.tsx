@@ -37,8 +37,8 @@ export const PosterGeneratorModal: React.FC<PosterGeneratorModalProps> = ({
   onClose,
   title,
   subtitle = '',
-  categoryLabel = 'RESPECT LIVE',
-  authorName = 'RESPECT LIVE',
+  categoryLabel = 'RESPECT ZONE',
+  authorName = 'RESPECT ZONE',
   shareUrl = '',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -128,7 +128,7 @@ export const PosterGeneratorModal: React.FC<PosterGeneratorModalProps> = ({
     ctx.fillText(categoryLabel, W - 92, 130);
     ctx.font = 'bold 22px Cairo, sans-serif';
     ctx.fillStyle = '#A1A1AA';
-    ctx.fillText('RESPECT LIVE', W - 92, 174);
+    ctx.fillText('RESPECT ZONE', W - 92, 174);
 
     // 5. Title
     ctx.fillStyle = '#F5F4F9';
@@ -168,7 +168,7 @@ export const PosterGeneratorModal: React.FC<PosterGeneratorModalProps> = ({
     ctx.direction = 'ltr';
     ctx.fillStyle = '#A1A1AA';
     ctx.font = '600 22px Cairo, sans-serif';
-    ctx.fillText(shareUrl ? shareUrl.replace(/^https?:\/\//, '').slice(0, 44) : 'RESPECT LIVE • RESPECT', 92, H - 96);
+    ctx.fillText(shareUrl ? shareUrl.replace(/^https?:\/\//, '').slice(0, 44) : 'RESPECT ZONE • RESPECT', 92, H - 96);
 
     setRendered(true);
   }, [isOpen, title, subtitle, categoryLabel, authorName, shareUrl]);

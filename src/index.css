@@ -10,7 +10,7 @@
 }
 
 :root {
-  /* متغيرات لوحة الإدارة الديناميكية متوافقة مع هوية RESPECT LIVE */
+  /* متغيرات لوحة الإدارة الديناميكية متوافقة مع هوية RESPECT ZONE */
   --rf-primary: #7A00FF;
   --rf-secondary: #8C00FF;
   --rf-primary-deep: #5B0DF5;
@@ -27,7 +27,7 @@
   --rf-max-width: 1280px;
   --rf-ticker-speed: 24s;
 
-  /* رموز الهوية البصرية الرسمية RESPECT LIVE */
+  /* رموز الهوية البصرية الرسمية RESPECT ZONE */
   --rs-ink: #0B0B0F;
   --rs-panel: #15141B;
   --rs-panel-elevated: #1D1B26;
@@ -594,7 +594,7 @@ html[dir="rtl"] .rf-ticker-track {
   background: color-mix(in srgb, var(--rs-lilac) 65%, transparent);
 }
 
-/* أدوات مساعدة لمجتمع ريسبكت متناغمة مع هوية RESPECT LIVE */
+/* أدوات مساعدة لمجتمع ريسبكت متناغمة مع هوية RESPECT ZONE */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;

@@ -149,7 +149,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         <div className="relative w-11 h-11 rounded-2xl bg-gradient-to-br from-[#7A00FF]/25 to-[#C9A8FF]/15 border border-purple-400/40 flex items-center justify-center shrink-0 overflow-hidden">
           <img
             src="/respect-hex-logo.png"
-            alt="RESPECT LIVE"
+            alt="RESPECT ZONE"
             className="w-8 h-8 object-contain"
           />
         </div>
@@ -160,7 +160,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
       <div className="relative w-11 h-11 rounded-2xl bg-purple-500/12 border border-purple-400/25 flex items-center justify-center shrink-0 overflow-hidden">
         <img
           src="/respect-hex-logo.png"
-          alt="RESPECT LIVE"
+          alt="RESPECT ZONE"
           className="w-7 h-7 object-contain opacity-90"
         />
       </div>
@@ -208,7 +208,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             <div className="w-12 h-12 rounded-2xl bg-[#1A0D35] border border-purple-400/40 shadow-lg shadow-purple-900/30 flex items-center justify-center shrink-0 overflow-hidden">
               <img
                 src="/respect-hex-logo.png"
-                alt="RESPECT LIVE"
+                alt="RESPECT ZONE"
                 className="w-9 h-9 object-contain"
               />
             </div>
@@ -307,7 +307,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           <div className="w-16 h-16 mx-auto rounded-2xl bg-[#1A0D35] border border-purple-400/35 flex items-center justify-center shadow-lg shadow-purple-900/25">
             <img
               src="/respect-hex-logo.png"
-              alt="RESPECT LIVE"
+              alt="RESPECT ZONE"
               className="w-11 h-11 object-contain opacity-90"
             />
           </div>
@@ -476,7 +476,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               <div className="flex items-center gap-2.5 min-w-0">
                 <img
                   src="/respect-hex-logo.png"
-                  alt="RESPECT LIVE"
+                  alt="RESPECT ZONE"
                   className="w-7 h-7 object-contain shrink-0"
                 />
                 <div className="text-sm font-extrabold text-white truncate">

@@ -805,14 +805,14 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
         })()}
 
         {/* صف الأزرار الأساسية فقط — مسافات مريحة وأحجام لمس 44px */}
-        <div className="flex items-center justify-between gap-2 text-white">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 text-white">
           {/* المجموعة اليسرى: التشغيل + الصوت + القفز 10ث على الشاشات الأكبر */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             <button
               type="button"
               onClick={onTogglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-[#7A00FF] active:scale-95 flex items-center justify-center transition-all"
+              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] rounded-xl bg-white/10 hover:bg-[#7A00FF] active:scale-95 flex items-center justify-center transition-all"
             >
               {isPlaying ? <PauseIcon className="w-5 h-5" /> : <PlayIcon className="w-5 h-5" />}
             </button>
@@ -845,7 +845,7 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
                 type="button"
                 onClick={onToggleMute}
                 aria-label={isMuted ? 'Unmute' : 'Mute'}
-                className="min-w-[44px] min-h-[44px] rounded-xl bg-white/8 hover:bg-white/18 active:scale-95 flex items-center justify-center transition-all"
+                className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] rounded-xl bg-white/8 hover:bg-white/18 active:scale-95 flex items-center justify-center transition-all"
               >
                 {isMuted ? (
                   <MuteIcon className="w-5 h-5 text-amber-400" />
@@ -873,8 +873,8 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
             </div>
           </div>
 
-          {/* المجموعة اليمنى: الجودة والإعدادات + (PiP/مسرح على سطح المكتب) + ملء الشاشة */}
-          <div className="flex items-center gap-1.5 sm:gap-2 relative" ref={settingsBoxRef}>
+          {/* المجموعة اليمنى: الجودة والإعدادات + النافذة العائمة (PiP) + مسرح (سطح المكتب) + ملء الشاشة */}
+          <div className="flex items-center gap-1 sm:gap-2 relative" ref={settingsBoxRef}>
             {/* زر الإعدادات والجودة واضح دائماً مع نص الجودة */}
             <button
               type="button"
@@ -882,7 +882,7 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
               title={isAr ? 'الجودة وإعدادات المشغل' : 'Quality & Player Settings'}
               aria-label={isAr ? 'الجودة وإعدادات المشغل' : 'Quality & Player Settings'}
               aria-expanded={settingsOpen}
-              className={`min-h-[44px] px-3 rounded-xl border flex items-center gap-2 transition-colors ${
+              className={`min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border flex items-center gap-1.5 sm:gap-2 transition-colors ${
                 settingsOpen
                   ? 'bg-[#7A00FF] border-[#C9A8FF]/55 text-white'
                   : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'
@@ -904,10 +904,10 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
             <button
               type="button"
               onClick={onTogglePip}
-              title={isAr ? 'صورة داخل صورة' : 'Picture in Picture'}
-              aria-label="Picture in Picture"
-              className={`hidden sm:flex min-w-[44px] min-h-[44px] rounded-xl items-center justify-center transition-colors ${
-                isInPip ? 'bg-[#7A00FF] text-white' : 'bg-white/8 hover:bg-white/18 text-white'
+              title={isAr ? 'شاشة صغيرة عائمة' : 'Picture in Picture'}
+              aria-label={isAr ? 'شاشة صغيرة عائمة' : 'Picture in Picture'}
+              className={`flex min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] rounded-xl items-center justify-center active:scale-95 transition-all ${
+                isInPip ? 'bg-[#7A00FF] text-white' : 'bg-white/10 hover:bg-white/20 text-white'
               }`}
             >
               <PipIcon className="w-4 h-4" />
@@ -932,7 +932,7 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
               onClick={onToggleFullscreen}
               title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
               aria-label="Fullscreen"
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-[#7A00FF] active:scale-95 flex items-center justify-center transition-all"
+              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] rounded-xl bg-white/10 hover:bg-[#7A00FF] active:scale-95 flex items-center justify-center transition-all"
             >
               {isFullscreen ? (
                 <ExitFullscreenIcon className="w-5 h-5" />

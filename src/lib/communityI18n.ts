@@ -3,7 +3,7 @@ export type AppTheme = 'purple-dark' | 'oled' | 'high-contrast' | 'respect-gold'
 
 const DICTIONARY = {
   ar: {
-    brandName: 'RESPECT LIVE',
+    brandName: 'RESPECT ZONE',
     navHome: 'الرئيسية',
     navGroup: 'القروب',
     navEvents: 'الفعاليات',
@@ -34,7 +34,7 @@ const DICTIONARY = {
     noData: 'لا توجد بيانات بعد.',
   },
   en: {
-    brandName: 'RESPECT LIVE',
+    brandName: 'RESPECT ZONE',
     navHome: 'Home',
     navGroup: 'Group',
     navEvents: 'Events',

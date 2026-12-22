@@ -472,7 +472,7 @@ export const CommunityProvider: React.FC<{
     return unsub;
   }, [groupLimit]);
 
-  // Listen to approved KICK channels only when externalStreams is not supplied by RESPECT LIVE
+  // Listen to approved KICK channels only when externalStreams is not supplied by RESPECT ZONE
   useEffect(() => {
     if (useExternalStreams) {
       setKickChannelsLoaded(true);
@@ -851,7 +851,7 @@ export const CommunityProvider: React.FC<{
     return unsub;
   }, []);
 
-  // RESPECT LIVE manages foreground/background Web Push natively at the app root.
+  // RESPECT ZONE manages foreground/background Web Push natively at the app root.
   const filteredNotifications = useMemo(() => {
     if (!userPrivate) return notifications;
     return notifications.filter((n) => {
@@ -894,7 +894,7 @@ export const CommunityProvider: React.FC<{
 
   const sendTestDeviceNotification = useCallback(async () => {
     return showDeviceNotification(
-      'RESPECT LIVE | إشعار تجريبي',
+      'RESPECT ZONE | إشعار تجريبي',
       'تم تفعيل إشعارات الجهاز بنجاح. ستصلك تنبيهات البثوث والأخبار الفورية.',
       'respect_test_alert'
     );
@@ -3528,7 +3528,7 @@ export const CommunityProvider: React.FC<{
     saveSiteSettings,
   ]);
 
-  // Real-time 20-second KICK batch probe skipped when externalStreams are provided by RESPECT LIVE
+  // Real-time 20-second KICK batch probe skipped when externalStreams are provided by RESPECT ZONE
   useEffect(() => {
     if (useExternalStreams || !kickChannelsLoaded) return;
     const configuredSeconds = settings.kickPollingSeconds || 20;

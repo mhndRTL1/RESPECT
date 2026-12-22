@@ -2,7 +2,7 @@ import { Language } from '../types';
 
 export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   ar: {
-    brand: 'RESPECT LIVE',
+    brand: 'RESPECT ZONE',
     navHome: 'الرئيسية',
     navPlayer: 'غرفة البثوث',
     navCommunity: 'مجتمع ريسبكت',
@@ -101,7 +101,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     installApp: 'تثبيت التطبيق',
     installIOS: 'تثبيت على iPhone',
     offlineBanner: 'وضع عدم الاتصال — يتم عرض البيانات المحفوظة محلياً',
-    aboutTitle: 'عن RESPECT LIVE والخصوصية',
+    aboutTitle: 'عن RESPECT ZONE والخصوصية',
     close: 'إغلاق',
     save: 'حفظ التغييرات',
     cancel: 'إلغاء',
@@ -195,7 +195,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     timeframeCustom: 'فترة مخصصة',
   },
   en: {
-    brand: 'RESPECT LIVE',
+    brand: 'RESPECT ZONE',
     navHome: 'Directory',
     navPlayer: 'Stream Room',
     navCommunity: 'Community',
@@ -227,7 +227,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     sortRecent: 'Last Broadcast',
     watchNow: 'Watch Stream',
     addToMultiView: 'Add to Stream Room',
-    playerTitle: 'RESPECT LIVE Arena',
+    playerTitle: 'RESPECT ZONE Arena',
     multiViewMode: 'Multi-View (Up to 4)',
     singleViewMode: 'Single Player',
     theaterMode: 'Theater Mode',
@@ -294,7 +294,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     installApp: 'Install App',
     installIOS: 'Install on iOS',
     offlineBanner: 'Offline Mode — Showing cached data',
-    aboutTitle: 'About RESPECT LIVE & Privacy',
+    aboutTitle: 'About RESPECT ZONE & Privacy',
     close: 'Close',
     save: 'Save Changes',
     cancel: 'Cancel',

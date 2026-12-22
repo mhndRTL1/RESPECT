@@ -339,7 +339,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {showIOSGuide && (
               <ol className="list-decimal list-inside space-y-1 text-[#4B2E7A] dark:text-[#D5C9EB] pt-1">
-                <li>{isAr ? 'افتح المنصة في متصفح Safari مباشرة.' : 'Open RESPECT LIVE directly in Safari.'}</li>
+                <li>{isAr ? 'افتح المنصة في متصفح Safari مباشرة.' : 'Open RESPECT ZONE directly in Safari.'}</li>
                 <li>{isAr ? 'اضغط زر المشاركة (Share) في الأسفل.' : 'Tap the Share button at the bottom.'}</li>
                 <li>{isAr ? 'اختر "إضافة إلى الشاشة الرئيسية" (Add to Home Screen).' : 'Select "Add to Home Screen".'}</li>
                 <li>{isAr ? 'افتح التطبيق من الشاشة الرئيسية واضغط "تفعيل إشعارات الخلفية".' : 'Launch the app from your Home Screen and tap Enable Background Push.'}</li>
