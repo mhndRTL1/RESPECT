@@ -47,6 +47,7 @@ interface StatsViewProps {
   history?: WatchHistoryEntry[];
   watchMinutes?: number;
   lang: Language;
+  isAdmin?: boolean;
   canCaptureSnapshot: boolean;
   onCaptureSnapshot: () => Promise<void>;
   onWatch: (channel: KickStreamItem) => void;
@@ -132,6 +133,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   history = [],
   watchMinutes = 0,
   lang,
+  isAdmin = false,
   canCaptureSnapshot,
   onCaptureSnapshot,
   onWatch,
@@ -840,51 +842,53 @@ export const StatsView: React.FC<StatsViewProps> = ({
             </h1>
             <p className="text-xs sm:text-sm text-[#4B2E7A] dark:text-[#A9A3C2] font-tabular">
               {isAr
-                ? `${liveStreams.length} يبث الآن · ${totalViewers.toLocaleString()} مشاهد · ${streams.length} قناة مرصودة · دقة خادم موثقة`
+                ? `${liveStreams.length} يبث الآن · ${totalViewers.toLocaleString()} مشاهد · ${streams.length} قناة · تحديث تلقائي مستمر`
                 : `${liveStreams.length} live now · ${totalViewers.toLocaleString()} viewers · ${streams.length} tracked channels`}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canCaptureSnapshot && activeTab === 'overview' && (
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canCaptureSnapshot && activeTab === 'overview' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setCapturing(true);
+                  await onCaptureSnapshot();
+                  setCapturing(false);
+                }}
+                disabled={capturing || liveStreams.length === 0}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-bold disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                {capturing ? '...' : t.captureSnapshot}
+              </button>
+            )}
+
+            {filteredDirectory.length > 0 && (activeTab === 'overview' || activeTab === 'directory') && (
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl rf-surface-soft hover:border-purple-400/50 text-xs font-bold whitespace-nowrap shrink-0"
+              >
+                CSV
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={async () => {
-                setCapturing(true);
-                await onCaptureSnapshot();
-                setCapturing(false);
-              }}
-              disabled={capturing || liveStreams.length === 0}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-bold disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              onClick={() =>
+                activeTab === 'streamer'
+                  ? openStudioModal('streamer', resolvedStreamerSlug, streamerRange)
+                  : openStudioModal('viewership', topChannel?.slug, historyRange)
+              }
+              className="min-h-[42px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 shadow-md"
             >
-              {capturing ? '...' : t.captureSnapshot}
+              <CameraIcon className="w-4 h-4" />
+              <span>{isAr ? 'استوديو الصور HD' : 'HD Image Studio'}</span>
             </button>
-          )}
-
-          {filteredDirectory.length > 0 && (activeTab === 'overview' || activeTab === 'directory') && (
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl rf-surface-soft hover:border-purple-400/50 text-xs font-bold whitespace-nowrap shrink-0"
-            >
-              CSV
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() =>
-              activeTab === 'streamer'
-                ? openStudioModal('streamer', resolvedStreamerSlug, streamerRange)
-                : openStudioModal('viewership', topChannel?.slug, historyRange)
-            }
-            className="min-h-[42px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 shadow-md"
-          >
-            <CameraIcon className="w-4 h-4" />
-            <span>{isAr ? 'استوديو الصور HD' : 'HD Image Studio'}</span>
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* شريط التبويبات الـ 5 الموحّد */}
@@ -926,6 +930,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
           <AnalyticsInsightsPanel
             streams={streams}
             lang={lang}
+            isAdmin={isAdmin}
             onWatchSlug={onWatchSlug}
             onOpenCompare={() => setActiveTab('compare')}
           />
@@ -970,7 +975,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 <span className="text-[11px] sm:text-xs font-bold text-[#5A4B78] dark:text-[#A9A3C2]">
                   {t.topChannelKpi}
                 </span>
-                {topChannel && (
+                {isAdmin && topChannel && (
                   <button
                     type="button"
                     onClick={() => openStudioModal('stream', topChannel.slug)}
@@ -1111,15 +1116,17 @@ export const StatsView: React.FC<StatsViewProps> = ({
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => openStudioModal('stream', ch.slug)}
-                            title={isAr ? 'تصوير البث HD' : 'Capture Stream HD Card'}
-                            aria-label={isAr ? 'تصوير البث HD' : 'Capture Stream HD'}
-                            className="min-w-[36px] min-h-[36px] rounded-xl rf-surface-soft hover:border-[#8C00FF]/55 flex items-center justify-center transition-colors text-[#7A00FF] dark:text-[#C9A8FF]"
-                          >
-                            <CameraIcon className="w-4 h-4" />
-                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => openStudioModal('stream', ch.slug)}
+                              title={isAr ? 'تصوير البث HD' : 'Capture Stream HD Card'}
+                              aria-label={isAr ? 'تصوير البث HD' : 'Capture Stream HD'}
+                              className="min-w-[36px] min-h-[36px] rounded-xl rf-surface-soft hover:border-[#8C00FF]/55 flex items-center justify-center transition-colors text-[#7A00FF] dark:text-[#C9A8FF]"
+                            >
+                              <CameraIcon className="w-4 h-4" />
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -1233,14 +1240,16 @@ export const StatsView: React.FC<StatsViewProps> = ({
                         >
                           <StatsIcon className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openStudioModal('stream', ch.slug)}
-                          title={isAr ? 'تصوير البث HD' : 'Capture HD'}
-                          className="min-w-[36px] min-h-[36px] rounded-xl rf-surface-soft hover:border-[#8C00FF]/55 flex items-center justify-center transition-colors text-[#7A00FF] dark:text-[#C9A8FF]"
-                        >
-                          <CameraIcon className="w-4 h-4" />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => openStudioModal('stream', ch.slug)}
+                            title={isAr ? 'تصوير البث HD' : 'Capture HD'}
+                            className="min-w-[36px] min-h-[36px] rounded-xl rf-surface-soft hover:border-[#8C00FF]/55 flex items-center justify-center transition-colors text-[#7A00FF] dark:text-[#C9A8FF]"
+                          >
+                            <CameraIcon className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))
@@ -1268,14 +1277,16 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openStudioModal('platform', topChannel?.slug, historyRange)}
-                    className="min-h-[36px] px-3 py-1 rounded-xl rf-surface-soft hover:border-[#8C00FF]/60 text-xs font-bold flex items-center gap-1.5 text-[#7A00FF] dark:text-[#C9A8FF]"
-                  >
-                    <CameraIcon className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'تصدير بطاقة الفترة HD' : 'Export Period HD'}</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => openStudioModal('platform', topChannel?.slug, historyRange)}
+                      className="min-h-[36px] px-3 py-1 rounded-xl rf-surface-soft hover:border-[#8C00FF]/60 text-xs font-bold flex items-center gap-1.5 text-[#7A00FF] dark:text-[#C9A8FF]"
+                    >
+                      <CameraIcon className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'تصدير بطاقة الفترة HD' : 'Export Period HD'}</span>
+                    </button>
+                  )}
 
                   <div className="flex items-center gap-1 p-1 rounded-xl rf-surface-soft">
                     <button
@@ -1616,14 +1627,16 @@ export const StatsView: React.FC<StatsViewProps> = ({
                           <span className="font-tabular text-xs font-extrabold text-amber-600 dark:text-amber-400">
                             {st.peakViewers.toLocaleString()} {isAr ? 'ذروة' : 'peak'}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => openStudioModal('streamer', st.slug, historyRange)}
-                            title={isAr ? 'تصوير إحصائيات الستريمر HD' : 'Capture Streamer HD'}
-                            className="w-8 h-8 rounded-lg rf-surface hover:border-[#8C00FF]/60 flex items-center justify-center text-[#7A00FF] dark:text-[#C9A8FF]"
-                          >
-                            <CameraIcon className="w-3.5 h-3.5" />
-                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => openStudioModal('streamer', st.slug, historyRange)}
+                              title={isAr ? 'تصوير إحصائيات الستريمر HD' : 'Capture Streamer HD'}
+                              className="w-8 h-8 rounded-lg rf-surface hover:border-[#8C00FF]/60 flex items-center justify-center text-[#7A00FF] dark:text-[#C9A8FF]"
+                            >
+                              <CameraIcon className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1981,23 +1994,27 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openStudioModal('streamer', activeStreamerChannel.slug, streamerRange)}
-                    className="min-h-[40px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-2"
-                  >
-                    <CameraIcon className="w-4 h-4" />
-                    <span>{isAr ? 'تصوير إحصائيات الستريمر HD' : 'Export Streamer HD Card'}</span>
-                  </button>
+                  {isAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openStudioModal('streamer', activeStreamerChannel.slug, streamerRange)}
+                        className="min-h-[40px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-2"
+                      >
+                        <CameraIcon className="w-4 h-4" />
+                        <span>{isAr ? 'تصوير إحصائيات الستريمر HD' : 'Export Streamer HD Card'}</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => openStudioModal('stream', activeStreamerChannel.slug)}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl rf-surface-soft hover:border-[#8C00FF]/55 text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <CameraIcon className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'صورة البث HD' : 'Broadcast Card'}</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => openStudioModal('stream', activeStreamerChannel.slug)}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl rf-surface-soft hover:border-[#8C00FF]/55 text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <CameraIcon className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'صورة البث HD' : 'Broadcast Card'}</span>
+                      </button>
+                    </>
+                  )}
 
                   <button
                     type="button"
@@ -2446,14 +2463,16 @@ export const StatsView: React.FC<StatsViewProps> = ({
                       >
                         <StatsIcon className="w-4 h-4" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => openStudioModal('stream', ch.slug)}
-                        aria-label={isAr ? 'تصوير البث HD' : 'Capture HD'}
-                        className="min-w-[38px] min-h-[38px] rounded-xl rf-surface-soft flex items-center justify-center text-[#7A00FF] dark:text-[#C9A8FF]"
-                      >
-                        <CameraIcon className="w-4 h-4" />
-                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => openStudioModal('stream', ch.slug)}
+                          aria-label={isAr ? 'تصوير البث HD' : 'Capture HD'}
+                          className="min-w-[38px] min-h-[38px] rounded-xl rf-surface-soft flex items-center justify-center text-[#7A00FF] dark:text-[#C9A8FF]"
+                        >
+                          <CameraIcon className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onWatch(ch)}
@@ -2561,15 +2580,17 @@ export const StatsView: React.FC<StatsViewProps> = ({
                         >
                           <StatsIcon className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openStudioModal('stream', ch.slug)}
-                          title={isAr ? 'تصوير البث HD' : 'Capture Stream HD'}
-                          aria-label={isAr ? 'تصوير البث HD' : 'Capture Stream HD'}
-                          className="min-w-[34px] min-h-[34px] rounded-xl rf-surface-soft hover:border-[#8C00FF]/55 flex items-center justify-center transition-colors text-[#7A00FF] dark:text-[#C9A8FF]"
-                        >
-                          <CameraIcon className="w-3.5 h-3.5" />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => openStudioModal('stream', ch.slug)}
+                            title={isAr ? 'تصوير البث HD' : 'Capture Stream HD'}
+                            aria-label={isAr ? 'تصوير البث HD' : 'Capture Stream HD'}
+                            className="min-w-[34px] min-h-[34px] rounded-xl rf-surface-soft hover:border-[#8C00FF]/55 flex items-center justify-center transition-colors text-[#7A00FF] dark:text-[#C9A8FF]"
+                          >
+                            <CameraIcon className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {onOpenProfile && (
                           <button
                             type="button"
@@ -2792,14 +2813,16 @@ export const StatsView: React.FC<StatsViewProps> = ({
                         <StatsIcon className="w-3.5 h-3.5" />
                         <span>{isAr ? 'السجل' : 'Archive'}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => openStudioModal('streamer', ch.slug, '7d')}
-                        title={isAr ? 'تصوير إحصائيات الستريمر HD' : 'Export Streamer HD'}
-                        className="min-w-[38px] min-h-[38px] rounded-xl rf-surface-soft hover:border-purple-400/60 flex items-center justify-center text-[#7A00FF] dark:text-[#C9A8FF]"
-                      >
-                        <CameraIcon className="w-4 h-4" />
-                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => openStudioModal('streamer', ch.slug, '7d')}
+                          title={isAr ? 'تصوير إحصائيات الستريمر HD' : 'Export Streamer HD'}
+                          className="min-w-[38px] min-h-[38px] rounded-xl rf-surface-soft hover:border-purple-400/60 flex items-center justify-center text-[#7A00FF] dark:text-[#C9A8FF]"
+                        >
+                          <CameraIcon className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -2968,19 +2991,20 @@ export const StatsView: React.FC<StatsViewProps> = ({
         </div>
       )}
 
-      {/* مودال استوديو تصدير الصور عالية الدقة 2400×1350 */}
-      <StatsImageStudioModal
-        open={studioOpen}
-        onClose={() => setStudioOpen(false)}
-        initialMode={studioMode}
-        initialSlug={studioSlug || resolvedStreamerSlug || topChannel?.slug}
-        initialRange={studioRange}
-        initialFrom={customFrom}
-        initialTo={customTo}
-        streams={streams}
-        platformHistory={historyData}
-        lang={lang}
-      />
+      {isAdmin && (
+        <StatsImageStudioModal
+          open={studioOpen}
+          onClose={() => setStudioOpen(false)}
+          initialMode={studioMode}
+          initialSlug={studioSlug || resolvedStreamerSlug || topChannel?.slug}
+          initialRange={studioRange}
+          initialFrom={customFrom}
+          initialTo={customTo}
+          streams={streams}
+          platformHistory={historyData}
+          lang={lang}
+        />
+      )}
 
       {/* مودال معاينة تقرير آخر 24 ساعة السريع */}
       {reportModalOpen && latestReport && (

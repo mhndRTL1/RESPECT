@@ -98,8 +98,6 @@ import { SmartPlayer } from './components/SmartPlayer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CustomPlacedImageSlot } from './components/CustomPlacedImageSlot';
 import { DraggableMiniPlayer } from './components/DraggableMiniPlayer';
-import { DailyChallengesWidget, markDailyChallenge } from './components/DailyChallengesWidget';
-import { QuickCommunityPollBanner } from './components/QuickCommunityPollBanner';
 import {
   mergeSiteConfigSections,
   normalizeSiteConfigForm,
@@ -141,16 +139,10 @@ const StreamerProfileModal = lazy(() =>
 const ChannelRequestModal = lazy(() =>
   import('./components/ChannelRequestModal').then((m) => ({ default: m.ChannelRequestModal }))
 );
-const ShowcaseGalleryModal = lazy(() =>
-  import('./components/ShowcaseGalleryModal').then((m) => ({ default: m.ShowcaseGalleryModal }))
-);
 const RespectCommunityHub = lazy(() =>
   import('./components/community/RespectCommunityHub').then((m) => ({
     default: m.RespectCommunityHub,
   }))
-);
-const OnboardingTourModal = lazy(() =>
-  import('./components/OnboardingTourModal').then((m) => ({ default: m.OnboardingTourModal }))
 );
 const ProfileSetupModal = lazy(() =>
   import('./components/ProfileSetupModal').then((m) => ({ default: m.ProfileSetupModal }))
@@ -160,9 +152,6 @@ const FeedbackModal = lazy(() =>
 );
 const LegalModal = lazy(() =>
   import('./components/LegalModal').then((m) => ({ default: m.LegalModal }))
-);
-const ViewerCardModal = lazy(() =>
-  import('./components/ViewerCardModal').then((m) => ({ default: m.ViewerCardModal }))
 );
 
 const RESERVED_SHORT_PATHS = new Set([
@@ -533,15 +522,11 @@ function RespectFansApp() {
   const [profileModalChannel, setProfileModalChannel] = useState<KickStreamItem | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [showcaseOpen, setShowcaseOpen] = useState(false);
-  const [tourOpen, setTourOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [legalOpen, setLegalOpen] = useState(false);
-  const [viewerCardOpen, setViewerCardOpen] = useState(false);
   const [scheduledBannerText, setScheduledBannerText] = useState<string>('');
   const [tickerDismissed, setTickerDismissed] = useState(false);
   const [pwaUpdateReady, setPwaUpdateReady] = useState(false);
-  const showcaseUrlHandledRef = useRef(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const knownLiveRef = useRef<Set<string>>(new Set());
   const liveBaselineSetRef = useRef(false);
@@ -647,23 +632,6 @@ function RespectFansApp() {
       window.clearInterval(interval);
     };
   }, [isAdmin, user, view]);
-
-  useEffect(() => {
-    if (!isAdmin) {
-      setShowcaseOpen(false);
-      return;
-    }
-    if (!showcaseUrlHandledRef.current) {
-      showcaseUrlHandledRef.current = true;
-      try {
-        if (new URLSearchParams(window.location.search).get('showcase') === '1') {
-          setShowcaseOpen(true);
-        }
-      } catch {
-        // تجاهل
-      }
-    }
-  }, [isAdmin]);
 
   useEffect(() => {
     mediaUnlocker.install();
@@ -2080,9 +2048,6 @@ function RespectFansApp() {
         ? rawPathSeg.toLowerCase()
         : '';
     const paramChannel = queryChannel || shortPathChannel;
-    if (shortPathChannel) {
-      markDailyChallenge('usedShortLink');
-    }
     const paramReplay = (params.get('replay') || '').trim();
     const paramView = (params.get('view') || '').trim() as AppView;
 
@@ -2514,9 +2479,6 @@ function RespectFansApp() {
       }
       if (next === 'player') {
         setMiniPlayerEligible(true);
-      }
-      if (next === 'community') {
-        markDailyChallenge('visitedCommunity');
       }
       setMobileMenuOpen(false);
       setView(next);
@@ -3211,8 +3173,12 @@ function RespectFansApp() {
 
         {/* المحتوى الرئيسي */}
         <main
-          style={{ maxWidth: 'var(--rf-max-width, 1280px)' }}
-          className="flex-1 w-full mx-auto px-3.5 sm:px-6 pt-4 sm:pt-5 pb-[calc(92px+env(safe-area-inset-bottom))] lg:pb-12"
+          style={{
+            maxWidth: view === 'community' ? '100%' : 'var(--rf-max-width, 1280px)',
+          }}
+          className={`flex-1 w-full mx-auto pt-4 sm:pt-5 pb-[calc(92px+env(safe-area-inset-bottom))] lg:pb-12 ${
+            view === 'community' ? 'px-2.5 sm:px-5 lg:px-7' : 'px-3.5 sm:px-6'
+          }`}
         >
           {siteConfig.maintenanceMode && !isAdmin ? (
             <section className="max-w-lg mx-auto my-12 rounded-3xl rf-surface rf-glass p-8 text-center space-y-4">
@@ -3264,40 +3230,32 @@ function RespectFansApp() {
               transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             >
               {view === 'home' && (
-                <div className="space-y-4">
-                  <HomeBrowseView
-                    streams={streams}
-                    streamFeedOk={streamFeedOk}
-                    streamFeedMessage={streamFeedMessage}
-                    featured={featured}
-                    favoriteSlugs={favoriteSlugs}
-                    history={history}
-                    siteConfig={siteConfig}
-                    loading={loadingStreams}
-                    hydrating={hydratingBatches}
-                    lastUpdatedAt={lastUpdatedAt}
-                    isAdmin={isAdmin}
-                    lang={lang}
-                    announcement={isAr ? siteConfig.announcementAr : siteConfig.announcementEn}
-                    onRefreshStreams={() => loadStreams()}
-                    onWatch={handleWatchChannel}
-                    onWatchSlug={handleWatchBySlug}
-                    onOpenProfile={(ch) => setProfileModalChannel(ch)}
-                    onAddToMulti={handleAddToMulti}
-                    onLaunchMultiRoom={handleLaunchMultiRoom}
-                    onOpenChannelRequest={() => setChannelRequestModalOpen(true)}
-                    onAdminAddStreamerToRoster={handleAdminAddStreamerToRoster}
-                    onToggleFavorite={handleToggleFavorite}
-                    onOpenManualAdd={handleOpenManualAdd}
-                    onNavigateView={(next) => openView(next)}
-                  />
-                  <QuickCommunityPollBanner lang={lang} />
-                  <DailyChallengesWidget
-                    lang={lang}
-                    watchMinutes={userProfile?.watchMinutes || 0}
-                    favoritesCount={favorites.length}
-                  />
-                </div>
+                <HomeBrowseView
+                  streams={streams}
+                  streamFeedOk={streamFeedOk}
+                  streamFeedMessage={streamFeedMessage}
+                  featured={featured}
+                  favoriteSlugs={favoriteSlugs}
+                  history={history}
+                  siteConfig={siteConfig}
+                  loading={loadingStreams}
+                  hydrating={hydratingBatches}
+                  lastUpdatedAt={lastUpdatedAt}
+                  isAdmin={isAdmin}
+                  lang={lang}
+                  announcement={isAr ? siteConfig.announcementAr : siteConfig.announcementEn}
+                  onRefreshStreams={() => loadStreams()}
+                  onWatch={handleWatchChannel}
+                  onWatchSlug={handleWatchBySlug}
+                  onOpenProfile={(ch) => setProfileModalChannel(ch)}
+                  onAddToMulti={handleAddToMulti}
+                  onLaunchMultiRoom={handleLaunchMultiRoom}
+                  onOpenChannelRequest={() => setChannelRequestModalOpen(true)}
+                  onAdminAddStreamerToRoster={handleAdminAddStreamerToRoster}
+                  onToggleFavorite={handleToggleFavorite}
+                  onOpenManualAdd={handleOpenManualAdd}
+                  onNavigateView={(next) => openView(next)}
+                />
               )}
 
               {view === 'player' && (
@@ -3383,7 +3341,8 @@ function RespectFansApp() {
                   history={history}
                   watchMinutes={userProfile?.watchMinutes || 0}
                   lang={lang}
-                  canCaptureSnapshot={Boolean(user?.emailVerified)}
+                  isAdmin={isAdmin}
+                  canCaptureSnapshot={isAdmin}
                   onCaptureSnapshot={handleCaptureSnapshot}
                   onWatch={handleWatchChannel}
                   onWatchSlug={handleWatchBySlug}
@@ -3434,10 +3393,8 @@ function RespectFansApp() {
                   onSignOut={() => signOut(auth)}
                   onOpenAuth={() => setAuthModalOpen(true)}
                   onOpenProfile={() => openView('profile')}
-                  onOpenTour={() => setTourOpen(true)}
                   onOpenFeedback={() => setFeedbackOpen(true)}
                   onOpenLegal={() => setLegalOpen(true)}
-                  onOpenViewerCard={() => setViewerCardOpen(true)}
                 />
               )}
 
@@ -3488,12 +3445,7 @@ function RespectFansApp() {
                 />
               )}
 
-              {view === 'about' && (
-                <AboutView
-                  lang={lang}
-                  onOpenShowcase={isAdmin ? () => setShowcaseOpen(true) : undefined}
-                />
-              )}
+              {view === 'about' && <AboutView lang={lang} />}
             </motion.div>
             </AnimatePresence>
             </Suspense>
@@ -3546,10 +3498,10 @@ function RespectFansApp() {
               </button>
               <button
                 type="button"
-                onClick={() => setViewerCardOpen(true)}
-                className="hover:text-[#7A00FF] dark:hover:text-white transition-colors"
+                onClick={() => setChannelRequestModalOpen(true)}
+                className="text-[#7A00FF] dark:text-[#C9A8FF] hover:underline"
               >
-                {isAr ? 'بطاقة المشاهد' : 'Viewer Card'}
+                {isAr ? 'طلب إضافة قناة' : 'Request Channel'}
               </button>
               <button
                 type="button"
@@ -3557,29 +3509,6 @@ function RespectFansApp() {
                 className="text-[#047857] dark:text-[#2EE6A6] hover:underline transition-colors"
               >
                 {isAr ? 'اقتراح أو بلاغ' : 'Feedback'}
-              </button>
-              <button
-                type="button"
-                onClick={() => openView('settings')}
-                className="hover:text-[#7A00FF] dark:hover:text-white transition-colors"
-              >
-                {isAr ? 'التطبيق والإشعارات' : 'App & Alerts'}
-              </button>
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setShowcaseOpen(true)}
-                  className="text-[#7A00FF] dark:text-[#C9A8FF] hover:underline"
-                >
-                  {isAr ? 'صور العرض X' : 'X Media Kit'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setChannelRequestModalOpen(true)}
-                className="text-[#7A00FF] dark:text-[#C9A8FF] hover:underline"
-              >
-                {isAr ? 'طلب إضافة قناة' : 'Request Channel'}
               </button>
             </div>
           </div>
@@ -3872,20 +3801,6 @@ function RespectFansApp() {
                   </button>
                 )}
 
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      setShowcaseOpen(true);
-                    }}
-                    className="w-full min-h-[46px] px-4 rounded-2xl rf-btn-primary flex items-center justify-between gap-2 shadow-md"
-                  >
-                    <span>{isAr ? 'صور ومنشور X (معاينة وتنزيل)' : 'X Showcase Images (Download)'}</span>
-                    <span>↓</span>
-                  </button>
-                )}
-
                 <div className="flex items-center gap-2">
                   {siteConfig.enableAboutPage !== false && (
                     <button
@@ -4023,22 +3938,6 @@ function RespectFansApp() {
           />
         )}
 
-        {isAdmin && showcaseOpen && (
-          <ShowcaseGalleryModal
-            open={showcaseOpen}
-            lang={lang}
-            onClose={() => setShowcaseOpen(false)}
-          />
-        )}
-
-        {tourOpen && (
-          <OnboardingTourModal
-            open={tourOpen}
-            lang={lang}
-            onClose={() => setTourOpen(false)}
-          />
-        )}
-
         {user && user.emailVerified && needsOnboardingSetup && (
           <ProfileSetupModal
             open
@@ -4072,17 +3971,6 @@ function RespectFansApp() {
             open={legalOpen}
             lang={lang}
             onClose={() => setLegalOpen(false)}
-          />
-        )}
-
-        {viewerCardOpen && (
-          <ViewerCardModal
-            open={viewerCardOpen}
-            lang={lang}
-            displayName={effectiveUserProfile?.displayName || user?.displayName || (isAr ? 'مشاهد ريسبكت' : 'Respect Viewer')}
-            watchMinutes={userProfile?.watchMinutes || 0}
-            favorites={favorites}
-            onClose={() => setViewerCardOpen(false)}
           />
         )}
       </Suspense>

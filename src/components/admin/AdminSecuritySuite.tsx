@@ -20,6 +20,7 @@ import {
   limit,
   orderBy,
   query,
+  serverTimestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { auth, db } from '../../lib/firebase';
@@ -177,7 +178,7 @@ export const AdminSecuritySuite: React.FC<AdminSecuritySuiteProps> = ({
             description: String(x.description || ''),
             category: String(x.category || 'feature'),
             authorName: String(x.authorName || 'عضو'),
-            status: String(x.status || 'open'),
+            status: String(x.status || 'قيد المراجعة'),
             images,
             cleanBody,
           };
@@ -244,7 +245,11 @@ export const AdminSecuritySuite: React.FC<AdminSecuritySuiteProps> = ({
 
   const updateFeedbackStatus = async (id: string, status: string) => {
     try {
-      await updateDoc(doc(db, 'featureRequests', id), { status });
+      await updateDoc(doc(db, 'featureRequests', id), {
+        status,
+        adminNote: '',
+        updatedAt: serverTimestamp(),
+      });
       setFeedbackItems((prev) => prev.map((it) => (it.id === id ? { ...it, status } : it)));
     } catch {
       // ignore
@@ -631,10 +636,11 @@ export const AdminSecuritySuite: React.FC<AdminSecuritySuiteProps> = ({
                     onChange={(e) => updateFeedbackStatus(item.id, e.target.value)}
                     className="min-h-[30px] px-2 rounded-lg bg-[#161321] border border-white/15 text-[11px] text-white"
                   >
-                    <option value="open">{isAr ? 'جديد' : 'Open'}</option>
-                    <option value="planned">{isAr ? 'قيد التنفيذ' : 'Planned'}</option>
-                    <option value="done">{isAr ? 'مكتمل' : 'Done'}</option>
-                    <option value="declined">{isAr ? 'مؤرشف' : 'Archived'}</option>
+                    <option value="قيد المراجعة">{isAr ? 'قيد المراجعة' : 'Under Review'}</option>
+                    <option value="مقبول">{isAr ? 'مقبول' : 'Accepted'}</option>
+                    <option value="قيد التنفيذ">{isAr ? 'قيد التنفيذ' : 'In Progress'}</option>
+                    <option value="مكتمل">{isAr ? 'مكتمل' : 'Done'}</option>
+                    <option value="غير مقبول / غير ممكن">{isAr ? 'مؤرشف / غير ممكن' : 'Declined'}</option>
                   </select>
                 </div>
                 <p className="text-xs opacity-85 whitespace-pre-wrap break-words">{item.cleanBody}</p>

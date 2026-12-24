@@ -27,6 +27,7 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import { SmartPlayer } from './SmartPlayer';
 import { ChannelChat } from './ChannelChat';
+import { FloatingChatOverlay } from './FloatingChatOverlay';
 import { CustomPlacedImageSlot } from './CustomPlacedImageSlot';
 import { mediaUnlocker } from '../lib/mediaUnlocker';
 import {
@@ -141,6 +142,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   const [syncLiveNonce, setSyncLiveNonce] = useState(0);
   const [theaterMode, setTheaterMode] = useState(false);
   const [cinemaDimmer, setCinemaDimmer] = useState(false);
+  const [overlayChatOpen, setOverlayChatOpen] = useState(false);
   const [unmutedSlug, setUnmutedSlug] = useState<string>(activeChannel?.slug || '');
   const [spotlightSlug, setSpotlightSlug] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<'platform' | 'kick' | null>(null);
@@ -706,6 +708,33 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
 
           {!isMultiMode && (
             <>
+              {chatEnabled && (
+                <motion.button
+                  whileTap={{ scale: 0.94 }}
+                  type="button"
+                  onClick={() => setOverlayChatOpen((v) => !v)}
+                  title={
+                    lang === 'ar'
+                      ? 'إظهار شات البث عائماً وشفافاً فوق الفيديو'
+                      : 'Show translucent floating chat over video'
+                  }
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    overlayChatOpen ? 'rf-btn-primary shadow-md' : 'rf-surface-soft hover:border-purple-400/50'
+                  }`}
+                >
+                  <ChatIcon className="w-4 h-4" />
+                  <span>
+                    {overlayChatOpen
+                      ? lang === 'ar'
+                        ? 'إخفاء الشات العائم'
+                        : 'Hide Overlay Chat'
+                      : lang === 'ar'
+                        ? 'شات عائم شفاف'
+                        : 'Overlay Chat'}
+                  </span>
+                </motion.button>
+              )}
+
               <motion.button
                 whileTap={{ scale: 0.94 }}
                 type="button"
@@ -789,7 +818,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
             <CustomPlacedImageSlot placement="above_player" siteConfig={siteConfig} />
 
             {/* مسرح بث كامل العرض على الهواتف بدون حواف مهدرة */}
-            <div className="-mx-3.5 sm:mx-0 sm:rounded-3xl overflow-hidden shadow-[0_24px_60px_-22px_rgba(122,0,255,0.42)]">
+            <div className="relative -mx-3.5 sm:mx-0 sm:rounded-3xl overflow-hidden shadow-[0_24px_60px_-22px_rgba(122,0,255,0.42)]">
               <SmartPlayer
                 channel={activeChannel}
                 activeReplay={activeReplay}
@@ -810,6 +839,13 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 liveChannels={streams}
                 onSwitchChannel={onSelectActive}
               />
+              {overlayChatOpen && chatEnabled && (
+                <FloatingChatOverlay
+                  channel={activeChannel}
+                  lang={lang}
+                  onClose={() => setOverlayChatOpen(false)}
+                />
+              )}
             </div>
 
             <CustomPlacedImageSlot placement="below_player" siteConfig={siteConfig} />
@@ -820,8 +856,29 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
               </p>
             )}
 
-            {/* شريط إجراءات الإبهام أسفل المشغّل للهواتف: نسخ الروابط، ملف القناة، وغرفة المشاهدة */}
+            {/* شريط إجراءات الإبهام أسفل المشغّل للهواتف: الشات العائم، نسخ الروابط، ملف القناة */}
             <div className="flex sm:hidden items-center gap-2 overflow-x-auto rf-scroll-clean pb-0.5">
+              {chatEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setOverlayChatOpen((v) => !v)}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                    overlayChatOpen ? 'rf-btn-primary' : 'rf-surface-soft'
+                  }`}
+                >
+                  <ChatIcon className="w-4 h-4" />
+                  <span>
+                    {overlayChatOpen
+                      ? lang === 'ar'
+                        ? 'إخفاء الشات'
+                        : 'Hide Chat'
+                      : lang === 'ar'
+                        ? 'شات عائم'
+                        : 'Overlay Chat'}
+                  </span>
+                </button>
+              )}
+
               {onOpenProfile && (
                 <button
                   type="button"

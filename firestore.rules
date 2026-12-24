@@ -1619,7 +1619,7 @@ service cloud.firestore {
     // User Requests to Add Channels to Respect Community
     match /channel_requests/{requestId} {
       allow get: if isValidId(requestId) && isSignedIn() && (
-        existing().requesterUid == request.auth.uid || isAdmin()
+        resource == null || existing().requesterUid == request.auth.uid || isAdmin()
       );
       allow list: if isSignedIn() && (
         resource.data.requesterUid == request.auth.uid || isAdmin()
@@ -1785,7 +1785,7 @@ service cloud.firestore {
 
     // 9. Unified Community Group Chat Messages
     match /groupMessages/{messageId} {
-      allow get: if isValidId(messageId) && (existing().isHidden == false || hasPermission('deleteOrHideContent'));
+      allow get: if isValidId(messageId) && (resource == null || existing().isHidden == false || hasPermission('deleteOrHideContent'));
       allow list: if resource.data.isHidden == false || hasPermission('deleteOrHideContent');
       allow create: if isVerified() && isValidId(messageId) && isNotMutedOrBanned() &&
         (!chatIsLocked() || isAdmin() || isModerator()) &&
@@ -1848,7 +1848,7 @@ service cloud.firestore {
 
     // 12. Community Posts
     match /posts/{postId} {
-      allow get: if isValidId(postId) && (existing().status == 'published' || hasPermission('manageNewsAndStreams') || hasPermission('deleteOrHideContent'));
+      allow get: if isValidId(postId) && (resource == null || existing().status == 'published' || hasPermission('manageNewsAndStreams') || hasPermission('deleteOrHideContent'));
       allow list: if resource.data.status == 'published' || hasPermission('manageNewsAndStreams') || hasPermission('deleteOrHideContent');
       allow create: if isVerified() && isValidId(postId) && isNotMutedOrBanned() && isValidPost(incoming(), postId) &&
         incoming().authorId == request.auth.uid &&
@@ -1909,7 +1909,7 @@ service cloud.firestore {
 
     // 13. Real-Time Smart Notifications
     match /notifications/{notificationId} {
-      allow get: if isValidId(notificationId) && (existing().audience == 'all' || hasPermission('sendGlobalNotifications'));
+      allow get: if isValidId(notificationId) && (resource == null || existing().audience == 'all' || hasPermission('sendGlobalNotifications'));
       allow list: if resource.data.audience == 'all' || hasPermission('sendGlobalNotifications');
       allow create: if (hasPermission('sendGlobalNotifications') || hasPermission('manageNewsAndStreams') || hasPermission('publishAnnouncements')) && isValidId(notificationId) && isValidCommunityNotification(incoming(), notificationId) &&
         incoming().createdBy == request.auth.uid &&
@@ -1920,7 +1920,7 @@ service cloud.firestore {
 
     // 14. Smart Moderation Reports
     match /smartReports/{reportId} {
-      allow get: if isValidId(reportId) && isSignedIn() && (existing().reporterId == request.auth.uid || hasPermission('reviewReports'));
+      allow get: if isValidId(reportId) && isSignedIn() && (resource == null || existing().reporterId == request.auth.uid || hasPermission('reviewReports'));
       allow list: if hasPermission('reviewReports');
       allow create: if isVerified() && isValidId(reportId) && isNotMutedOrBanned() && isValidSmartReport(incoming(), reportId) &&
         incoming().reporterId == request.auth.uid &&
@@ -2050,7 +2050,13 @@ service cloud.firestore {
 
     // 19. Direct Messages (Strict 2-Participant Privacy)
     match /dmThreads/{threadId} {
-      allow get: if isVerified() && isValidId(threadId) && request.auth.uid in existing().participants;
+      allow get: if isVerified() && isValidId(threadId) && (
+        (resource == null && (
+          threadId.matches('^' + request.auth.uid + '__[a-zA-Z0-9_\\-]+$') ||
+          threadId.matches('^[a-zA-Z0-9_\\-]+__' + request.auth.uid + '$')
+        )) ||
+        (resource != null && request.auth.uid in existing().participants)
+      );
       allow list: if isVerified() && request.auth.uid in resource.data.participants;
       allow create: if isVerified() && isValidId(threadId) && isNotMutedOrBanned() &&
         incoming().keys().hasAll(['id', 'participants', 'participantNames', 'participantAvatars', 'lastMessageText', 'lastSenderId', 'createdAt', 'updatedAt']) &&
@@ -2358,7 +2364,7 @@ service cloud.firestore {
 
     // 26. Member-Submitted Memes (Moderation Approval Queue)
     match /communityMemes/{memeId} {
-      allow get: if isValidId(memeId) && (existing().status == 'approved' || isOwner(existing().authorId) || hasPermission('deleteOrHideContent'));
+      allow get: if isValidId(memeId) && (resource == null || existing().status == 'approved' || isOwner(existing().authorId) || hasPermission('deleteOrHideContent'));
       allow list: if resource.data.status == 'approved' || resource.data.authorId == request.auth.uid || hasPermission('deleteOrHideContent');
       allow create: if isVerified() && isValidId(memeId) && isNotMutedOrBanned() &&
         incoming().keys().hasAll(['id', 'label', 'imageUrl', 'authorId', 'authorName', 'status', 'reviewedBy', 'createdAt', 'updatedAt']) &&
@@ -2441,7 +2447,7 @@ service cloud.firestore {
 
     // 29. Respect Point Gifts (Atomic Sender Deduction & Receiver Claim)
     match /pointGifts/{giftId} {
-      allow get: if isVerified() && isValidId(giftId) && (isOwner(existing().fromUid) || isOwner(existing().toUid) || isAdmin());
+      allow get: if isVerified() && isValidId(giftId) && (resource == null || isOwner(existing().fromUid) || isOwner(existing().toUid) || isAdmin());
       allow list: if isVerified() && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid || isAdmin());
       allow create: if isVerified() && isValidId(giftId) && isNotMutedOrBanned() &&
         incoming().keys().hasAll(['id', 'fromUid', 'fromName', 'toUid', 'toName', 'amount', 'note', 'claimed', 'createdAt']) &&
@@ -2471,7 +2477,7 @@ service cloud.firestore {
 
     // 30. Friend Referrals Attribution & Claiming
     match /referrals/{referredUid} {
-      allow get: if isVerified() && isValidId(referredUid) && (isOwner(referredUid) || isOwner(existing().referrerUid) || isAdmin());
+      allow get: if isVerified() && isValidId(referredUid) && (resource == null || isOwner(referredUid) || isOwner(existing().referrerUid) || isAdmin());
       allow list: if isVerified() && (resource.data.referrerUid == request.auth.uid || isAdmin());
       allow create: if isVerified() && isValidId(referredUid) && isOwner(referredUid) &&
         incoming().keys().hasAll(['referredUid', 'referrerUid', 'referredName', 'rewardPoints', 'referrerClaimed', 'createdAt']) &&
@@ -2491,6 +2497,47 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['referrerClaimed']) &&
         getAfter(/databases/$(database)/documents/usersPublic/$(request.auth.uid)).data.respectPoints == get(/databases/$(database)/documents/usersPublic/$(request.auth.uid)).data.get('respectPoints', 0) + existing().rewardPoints;
       allow delete: if false;
+    }
+
+    // 31. Kick Channels Sync Directory
+    match /kickChannels/{slug} {
+      allow get: if isValidId(slug);
+      allow list: if true;
+      allow create, update: if isVerified() && isValidId(slug) && hasPermission('manageNewsAndStreams') &&
+        incoming().keys().hasAll(['slug', 'displayName', 'channelUrl', 'isLive', 'enabled', 'updatedBy', 'updatedAt']) &&
+        incoming().slug == slug &&
+        incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80 &&
+        incoming().channelUrl is string && incoming().channelUrl.size() <= 300 &&
+        incoming().isLive is bool &&
+        incoming().enabled is bool &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(slug);
+    }
+
+    // 32. Dedicated Per-Streamer Community Live Chats
+    match /streamChats/{slug} {
+      allow get: if isValidId(slug);
+      allow list: if false;
+      allow write: if false;
+
+      match /messages/{msgId} {
+        allow get, list: if isValidId(slug);
+        allow create: if isVerified() && isValidId(slug) && isValidId(msgId) && isNotMutedOrBanned() &&
+          incoming().keys().hasAll(['id', 'streamSlug', 'authorId', 'authorName', 'authorAvatar', 'authorRole', 'text', 'createdAt']) &&
+          incoming().keys().hasOnly(['id', 'streamSlug', 'authorId', 'authorName', 'authorAvatar', 'authorRole', 'authorFrame', 'authorColor', 'text', 'createdAt']) &&
+          incoming().id == msgId &&
+          incoming().streamSlug == slug &&
+          incoming().authorId == request.auth.uid &&
+          incoming().authorName is string && incoming().authorName.size() >= 1 && incoming().authorName.size() <= 60 &&
+          incoming().authorAvatar is string && incoming().authorAvatar.size() <= 500 &&
+          incoming().authorRole in ['member', 'moderator', 'admin'] &&
+          (incoming().authorRole == 'member' || isModerator()) &&
+          incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 600 &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(slug) && isValidId(msgId) && (hasPermission('deleteOrHideContent') || isOwner(existing().authorId));
+      }
     }
   }
 }

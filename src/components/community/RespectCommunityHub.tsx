@@ -1,13 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Award,
   BarChart3,
-  ChevronDown,
   Flame,
   HelpCircle,
   MessageCircle,
   MessagesSquare,
-  MoreHorizontal,
   Newspaper,
   Send,
   Sparkles,
@@ -62,85 +60,84 @@ const CommunityHubInner: React.FC<{
   const { liveToast, dismissToast } = useCommunity();
 
   const [activeTab, setActiveTab] = useState<CommunityTab>(initialTab);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [selectedMemberUid, setSelectedMemberUid] = useState<string | null>(null);
   const [dmOpen, setDmOpen] = useState(false);
   const [dmTargetUid, setDmTargetUid] = useState<string | null>(null);
   const [legalTab, setLegalTab] = useState<'rules' | 'privacy' | 'terms' | null>(null);
-  const moreRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!moreOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
-        setMoreOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
-  }, [moreOpen]);
-
-  const primaryTabs = useMemo<
-    { id: CommunityTab; label: string; shortLabel: string; icon: React.ReactNode }[]
+  const allTabs = useMemo<
+    { id: CommunityTab; label: string; hint: string; icon: React.ReactNode }[]
   >(
     () => [
       {
         id: 'chat',
-        label: isAr ? 'الدردشة' : 'Chat',
-        shortLabel: isAr ? 'الدردشة' : 'Chat',
+        label: isAr ? 'الدردشة العامة' : 'Group Chat',
+        hint: isAr
+          ? 'تحدث مباشرة مع جميع أعضاء ريسبكت، وأرسل صور ومقاطع صوتية وميمز.'
+          : 'Chat live with everyone, share images, voice notes, and GIFs.',
         icon: <MessagesSquare className="w-4 h-4 shrink-0" />,
       },
       {
         id: 'feed',
         label: isAr ? 'المنشورات' : 'Feed',
-        shortLabel: isAr ? 'المنشورات' : 'Feed',
+        hint: isAr
+          ? 'آخر منشورات الأعضاء والردود والصور واللحظات المميزة.'
+          : 'Latest community posts, replies, photos, and highlights.',
         icon: <Newspaper className="w-4 h-4 shrink-0" />,
       },
       {
         id: 'polls',
         label: isAr ? 'التصويتات' : 'Polls',
-        shortLabel: isAr ? 'تصويت' : 'Polls',
+        hint: isAr
+          ? 'شارك برأيك في تصويتات المجتمع المباشرة وشاهد النتائج فوراً.'
+          : 'Vote in live community polls and view real-time results.',
         icon: <BarChart3 className="w-4 h-4 shrink-0" />,
       },
       {
         id: 'events',
         label: isAr ? 'الفعاليات' : 'Events',
-        shortLabel: isAr ? 'فعاليات' : 'Events',
+        hint: isAr
+          ? 'مسابقات، سحوبات رسمية، ألغاز يومية وتوقعات البثوث بنقاط مجانية.'
+          : 'Challenges, giveaways, daily riddles, and free predictions.',
         icon: <Sparkles className="w-4 h-4 shrink-0" />,
       },
-    ],
-    [isAr]
-  );
-
-  const moreTabs = useMemo<
-    { id: CommunityTab; label: string; icon: React.ReactNode }[]
-  >(
-    () => [
       {
         id: 'qa',
         label: isAr ? 'سؤال وجواب' : 'Q&A',
+        hint: isAr
+          ? 'اطرح أسئلتك وتصفح أكثر الأسئلة وإجابات الأعضاء والإدارة.'
+          : 'Ask questions and browse helpful answers from the community.',
         icon: <HelpCircle className="w-4 h-4 shrink-0" />,
       },
       {
         id: 'topfans',
         label: isAr ? 'المتصدرين' : 'Top Fans',
+        hint: isAr
+          ? 'لوحة شرف أكثر الأعضاء تفاعلاً ونقاطاً ومستوى في المجتمع.'
+          : 'Leaderboard of the most active members by points and level.',
         icon: <Trophy className="w-4 h-4 shrink-0" />,
       },
       {
         id: 'threads',
-        label: isAr ? 'الثريدات والمقاطع' : 'Threads & Clips',
+        label: isAr ? 'المقاطع والثريدات' : 'Clips & Threads',
+        hint: isAr
+          ? 'أبرز الثريدات والمواضيع الطويلة ومقاطع البثوث المتداولة.'
+          : 'Featured long-form threads and trending stream clips.',
         icon: <Flame className="w-4 h-4 shrink-0" />,
       },
       {
         id: 'account',
-        label: isAr ? 'حسابي والمكافآت' : 'Rewards',
+        label: isAr ? 'حسابي والمكافآت' : 'My Rewards',
+        hint: isAr
+          ? 'إدارة الاسم واليوزر والصورة والبانر، الحضور اليومي، ومتجر الإطارات.'
+          : 'Manage your profile, daily check-in, quests, and frame shop.',
         icon: <UserCircle2 className="w-4 h-4 shrink-0" />,
       },
     ],
     [isAr]
   );
 
-  const activeMoreItem = moreTabs.find((m) => m.id === activeTab);
+  const activeTabInfo = allTabs.find((t) => t.id === activeTab) || allTabs[0];
 
   const handleOpenDm = (uid?: string) => {
     if (!firebaseUser) {
@@ -157,21 +154,24 @@ const CommunityHubInner: React.FC<{
   return (
     <section
       dir={isAr ? 'rtl' : 'ltr'}
-      className="max-w-5xl mx-auto space-y-3 sm:space-y-4 pb-8"
+      className="w-full space-y-3.5 sm:space-y-4 pb-8"
     >
-      {/* Clean Single-Row Community Header */}
-      <div className="rf-surface rounded-2xl p-3 sm:p-4 border border-purple-200/40 dark:border-[#C9A8FF]/15 space-y-3">
-        <div className="flex items-center justify-between gap-2.5">
+      {/* Full-Width Clear Community Header */}
+      <div className="rf-surface rounded-2xl p-3.5 sm:p-4 border border-purple-200/40 dark:border-[#C9A8FF]/15 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <RespectLogo size="sm" showText={false} />
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-black text-[#170A2E] dark:text-white tracking-tight truncate">
-                {isAr ? 'مجتمع ريسبكت' : 'RESPECT ZONE'}
-              </h1>
-              <p className="hidden sm:block text-xs text-[#5A4B78] dark:text-[#C9A8FF]/75 truncate">
-                {isAr
-                  ? 'الدردشة، التصويتات، الفعاليات، المتصدرين والمكافآت'
-                  : 'Chat, polls, events, leaderboard & rewards'}
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-base sm:text-xl font-black text-[#170A2E] dark:text-white tracking-tight">
+                  {isAr ? 'مجتمع ريسبكت' : 'RESPECT ZONE'}
+                </h1>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-[#8C00FF]/15 text-[#7A00FF] dark:text-[#C9A8FF] border border-[#8C00FF]/25">
+                  {activeTabInfo.label}
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-[#5A4B78] dark:text-[#C9A8FF]/80 mt-0.5">
+                {activeTabInfo.hint}
               </p>
             </div>
           </div>
@@ -181,7 +181,7 @@ const CommunityHubInner: React.FC<{
               <button
                 type="button"
                 onClick={() => setActiveTab('account')}
-                className="rf-surface-soft rounded-xl h-9 px-2.5 flex items-center gap-1.5 text-xs font-bold text-[#170A2E] dark:text-white hover:border-[#8C00FF]/50 transition-colors cursor-pointer"
+                className="rf-surface-soft rounded-xl h-9 px-3 flex items-center gap-1.5 text-xs font-bold text-[#170A2E] dark:text-white hover:border-[#8C00FF]/50 transition-colors cursor-pointer"
                 title={isAr ? 'نقاطي ومستواي' : 'My points & level'}
               >
                 <Award className="w-4 h-4 text-[#2EE6A6] shrink-0" />
@@ -196,110 +196,49 @@ const CommunityHubInner: React.FC<{
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="rf-btn-primary rounded-xl h-9 px-3 text-xs font-bold cursor-pointer whitespace-nowrap"
+                className="rf-btn-primary rounded-xl h-9 px-3.5 text-xs font-bold cursor-pointer whitespace-nowrap"
               >
-                {isAr ? 'دخول' : 'Sign in'}
+                {isAr ? 'تسجيل الدخول' : 'Sign in'}
               </button>
             )}
 
             <button
               type="button"
               onClick={() => handleOpenDm()}
-              className="rf-surface-soft rounded-xl h-9 px-2.5 flex items-center gap-1.5 text-xs font-bold text-[#170A2E] dark:text-white hover:border-[#8C00FF]/50 transition-colors cursor-pointer"
+              className="rf-surface-soft rounded-xl h-9 px-3 flex items-center gap-1.5 text-xs font-bold text-[#170A2E] dark:text-white hover:border-[#8C00FF]/50 transition-colors cursor-pointer"
               aria-label={isAr ? 'الرسائل الخاصة' : 'Direct Messages'}
               title={isAr ? 'الرسائل الخاصة' : 'Direct Messages'}
             >
               <Send className="w-4 h-4 text-[#8C00FF] dark:text-[#C9A8FF] shrink-0" />
-              <span className="hidden sm:inline">
-                {isAr ? 'الرسائل' : 'DMs'}
-              </span>
+              <span>{isAr ? 'الرسائل الخاصة' : 'DMs'}</span>
             </button>
           </div>
         </div>
 
-        {/* Calm Single-Row 5-Slot Navigation (Fits Desktop & Mobile with zero wrapping/clutter) */}
-        <div className="flex items-center gap-1.5">
-          <nav
-            aria-label={isAr ? 'أقسام مجتمع ريسبكت' : 'Community Sections'}
-            className="grid grid-cols-4 flex-1 gap-1 sm:gap-1.5"
-          >
-            {primaryTabs.map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    setMoreOpen(false);
-                  }}
-                  className={`h-10 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'rf-btn-primary shadow-sm'
-                      : 'rf-surface-soft text-[#3D226B] dark:text-[#D5C9EB] hover:text-[#170A2E] dark:hover:text-white'
-                  }`}
-                >
-                  {tab.icon}
-                  <span className="sm:hidden truncate">{tab.shortLabel}</span>
-                  <span className="hidden sm:inline truncate">{tab.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Compact "More" Dropdown for Secondary Sections */}
-          <div className="relative shrink-0" ref={moreRef}>
-            <button
-              type="button"
-              onClick={() => setMoreOpen((v) => !v)}
-              aria-expanded={moreOpen}
-              className={`h-10 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
-                activeMoreItem
-                  ? 'rf-btn-primary shadow-sm'
-                  : 'rf-surface-soft text-[#3D226B] dark:text-[#D5C9EB] hover:text-[#170A2E] dark:hover:text-white'
-              }`}
-            >
-              {activeMoreItem ? (
-                <>
-                  {activeMoreItem.icon}
-                  <span className="hidden sm:inline">{activeMoreItem.label}</span>
-                </>
-              ) : (
-                <>
-                  <MoreHorizontal className="w-4 h-4 shrink-0" />
-                  <span className="hidden sm:inline">{isAr ? 'المزيد' : 'More'}</span>
-                </>
-              )}
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
-            </button>
-
-            {moreOpen && (
-              <div className="absolute end-0 top-12 z-40 w-48 rounded-2xl rf-surface border border-purple-200/50 dark:border-[#C9A8FF]/20 shadow-2xl p-1.5 space-y-0.5">
-                {moreTabs.map((item) => {
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setMoreOpen(false);
-                      }}
-                      className={`w-full h-10 px-3 rounded-xl text-xs font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
-                        active
-                          ? 'rf-btn-primary'
-                          : 'text-[#2E1654] dark:text-[#E2D6FA] hover:bg-purple-500/10'
-                      }`}
-                    >
-                      {item.icon}
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
+        {/* All 8 Community Sections — Directly Visible & Clear (Zero hidden menus) */}
+        <nav
+          aria-label={isAr ? 'أقسام مجتمع ريسبكت' : 'Community Sections'}
+          className="flex lg:grid lg:grid-cols-8 items-center gap-1.5 overflow-x-auto rf-scroll-clean pb-0.5"
+        >
+          {allTabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`h-10 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 lg:shrink ${
+                  active
+                    ? 'rf-btn-primary shadow-sm'
+                    : 'rf-surface-soft text-[#3D226B] dark:text-[#D5C9EB] hover:text-[#170A2E] dark:hover:text-white hover:border-[#8C00FF]/40'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Inline Toast for Community Events */}
@@ -327,8 +266,8 @@ const CommunityHubInner: React.FC<{
         </div>
       )}
 
-      {/* Active Sub-View */}
-      <div className="min-h-[420px]">
+      {/* Full-Width Active Sub-View */}
+      <div className="w-full min-h-[460px]">
         {activeTab === 'chat' && (
           <GroupChatView
             embedded
@@ -442,7 +381,6 @@ const CommunityHubInner: React.FC<{
           </div>
         </div>
       )}
-
     </section>
   );
 };

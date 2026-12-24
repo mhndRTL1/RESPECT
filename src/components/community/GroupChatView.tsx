@@ -1176,7 +1176,7 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
 
       {/* SUBTAB 1: OBSIDIAN GROUP CHAT + GLOBAL GIFs & ARABIC MEMES */}
       {activeHubTab === 'chat' && (
-        <div className="flex flex-col h-[calc(100dvh-235px)] min-h-[450px] md:h-[690px] rounded-2xl bg-[#0D0C12] border border-white/10 overflow-hidden shadow-xl">
+        <div className="flex flex-col h-[calc(100dvh-215px)] min-h-[480px] lg:h-[calc(100dvh-205px)] rounded-2xl bg-[#0D0C12] border border-white/10 overflow-hidden shadow-xl">
           {/* Compact Group Chat Header */}
           <div className="px-3.5 sm:px-4 py-2.5 border-b border-white/10 bg-[#121118] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1618,7 +1618,12 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                         onClick={() => {
                           const target = document.getElementById(`rf-msg-${msg.replyToId}`);
                           if (target) {
-                            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            const scrollBox = target.closest('.overflow-y-auto') as HTMLElement | null;
+                            if (scrollBox) {
+                              const offsetTop =
+                                target.offsetTop - scrollBox.clientHeight / 2 + target.clientHeight / 2;
+                              scrollBox.scrollTo({ top: Math.max(0, offsetTop), behavior: 'smooth' });
+                            }
                             setHighlightedMsgId(msg.replyToId || null);
                             window.setTimeout(() => setHighlightedMsgId(null), 1600);
                           }

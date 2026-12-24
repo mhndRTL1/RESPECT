@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Bug, CheckCircle2, ImagePlus, Lightbulb, Loader2, MessageSquarePlus, X } from 'lucide-react';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { uploadCommunityMedia } from '../lib/communityMediaUpload';
 import { Language } from '../types';
@@ -78,16 +78,18 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
       const imgsSuffix = images.length > 0 ? `\n\n[IMAGES]: ${images.join(',')}` : '';
       const maxBodyLen = Math.max(200, 1490 - imgsSuffix.length);
       const description = `${cleanMsg.slice(0, maxBodyLen)}${imgsSuffix}`;
-      await addDoc(collection(db, 'featureRequests'), {
-        title: `${kindTag} ${cleanTitle}`.slice(0, 100),
+      const reqId = `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      await setDoc(doc(db, 'featureRequests', reqId), {
+        id: reqId,
+        title: `${kindTag} ${cleanTitle}`.slice(0, 140),
         description,
-        category: kind === 'bug' ? 'bug' : kind === 'note' ? 'general' : 'feature',
         authorId: user.uid,
-        authorName: (user.displayName || user.email?.split('@')[0] || 'عضو ريسبكت').slice(0, 40),
-        status: 'open',
-        votesCount: 1,
+        authorName: (user.displayName || user.email?.split('@')[0] || 'عضو ريسبكت').slice(0, 60),
+        status: 'قيد المراجعة',
         adminNote: '',
+        upvotesCount: 0,
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
       setSubmitted(true);
       setTitle('');

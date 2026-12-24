@@ -72,6 +72,7 @@ interface InsightsPayload {
 interface AnalyticsInsightsPanelProps {
   streams: KickStreamItem[];
   lang: Language;
+  isAdmin?: boolean;
   onWatchSlug?: (slug: string) => void;
   onOpenCompare?: () => void;
 }
@@ -107,6 +108,7 @@ function downloadBlob(content: string, filename: string, mime: string) {
 export const AnalyticsInsightsPanel: React.FC<AnalyticsInsightsPanelProps> = ({
   streams,
   lang,
+  isAdmin = false,
   onWatchSlug,
   onOpenCompare,
 }) => {
@@ -313,22 +315,26 @@ export const AnalyticsInsightsPanel: React.FC<AnalyticsInsightsPanelProps> = ({
               {isAr ? 'مقارنة ستريمرين' : 'Compare 2'}
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="min-h-[34px] px-3 rounded-xl rf-surface-soft text-[11px] font-bold inline-flex items-center gap-1.5 hover:border-[#8C00FF]/50 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-[#2EE6A6]" />
-            <span>CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="min-h-[34px] px-3 rounded-xl rf-surface-soft text-[11px] font-bold inline-flex items-center gap-1.5 hover:border-[#8C00FF]/50 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-[#C9A8FF]" />
-            <span>JSON</span>
-          </button>
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="min-h-[34px] px-3 rounded-xl rf-surface-soft text-[11px] font-bold inline-flex items-center gap-1.5 hover:border-[#8C00FF]/50 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#2EE6A6]" />
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="min-h-[34px] px-3 rounded-xl rf-surface-soft text-[11px] font-bold inline-flex items-center gap-1.5 hover:border-[#8C00FF]/50 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#C9A8FF]" />
+                <span>JSON</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 

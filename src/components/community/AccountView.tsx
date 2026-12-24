@@ -422,7 +422,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
       : '';
 
   return (
-    <section className="max-w-3xl mx-auto space-y-5">
+    <section className="w-full max-w-6xl mx-auto space-y-5">
       {/* Centered Profile Header with Custom Banner (#71) */}
       <div className="rounded-2xl bg-[#19181F] border border-white/10 overflow-hidden">
         <div

@@ -39,7 +39,7 @@ interface ChannelChatProps {
 const QUICK_REACTIONS = ['🔥', '❤️', '👑', '👏', '😂'];
 const EMOTE_PATTERN = /\[emote:(\d+):([^\]]+)\]/g;
 
-function renderChatTextWithEmotes(rawText: string): React.ReactNode {
+export function renderChatTextWithEmotes(rawText: string): React.ReactNode {
   const parts: React.ReactNode[] = [];
   let lastIdx = 0;
   let match: RegExpExecArray | null;
@@ -96,8 +96,10 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
   const [slowCooldown, setSlowCooldown] = useState(0);
   const [pinnedNotice, setPinnedNotice] = useState<ChannelPin | null>(null);
   const [userScrolledUp, setUserScrolledUp] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
+  const lastMsgIdRef = useRef<string>('');
   const resolvedKickChannelIdRef = useRef<number | null>(channel.kickChannelId ?? null);
 
   const allowKickWs = siteConfig?.enableKickWsChat !== false;
@@ -250,6 +252,10 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
     setKickMessages([]);
     setKickPinned(null);
     setKickConnected(false);
+    lastMsgIdRef.current = '';
+    setUnreadCount(0);
+    setUserScrolledUp(false);
+    isNearBottomRef.current = true;
 
     if (!chatEnabled || !allowKickWs) return;
 
@@ -267,17 +273,47 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
     };
   }, [channel.slug, chatEnabled, allowKickWs, syncKickLiveChat]);
 
+  const combined = useMemo(
+    () =>
+      [...kickMessages, ...messages]
+        .filter((m) => sourceFilter === 'all' || m.source === sourceFilter)
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
+    [kickMessages, messages, sourceFilter]
+  );
+
+  // تمرير داخلي داخل حاوية الشات فقط (لا يسحب صفحة المتصفح أبداً أثناء مشاهدة البث)
   useEffect(() => {
-    if (!userScrolledUp) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const newestId = combined.length > 0 ? combined[combined.length - 1].id : '';
+    if (!newestId || newestId === lastMsgIdRef.current) return;
+
+    const prevId = lastMsgIdRef.current;
+    lastMsgIdRef.current = newestId;
+
+    if (isNearBottomRef.current) {
+      const el = listRef.current;
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
+      setUnreadCount(0);
+    } else if (prevId) {
+      const prevIdx = combined.findIndex((m) => m.id === prevId);
+      const delta = prevIdx >= 0 ? combined.length - 1 - prevIdx : 1;
+      if (delta > 0) {
+        setUnreadCount((c) => Math.min(99, c + delta));
+      }
     }
-  }, [messages.length, kickMessages.length, userScrolledUp]);
+  }, [combined]);
 
   const handleScroll = () => {
     const el = listRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setUserScrolledUp(distanceFromBottom > 90);
+    const nearBottom = distanceFromBottom <= 80;
+    isNearBottomRef.current = nearBottom;
+    setUserScrolledUp(!nearBottom);
+    if (nearBottom) {
+      setUnreadCount(0);
+    }
   };
 
   const handleSend = async (e: React.FormEvent) => {
@@ -357,13 +393,7 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
     }
   };
 
-  const combined = useMemo(
-    () =>
-      [...kickMessages, ...messages]
-        .filter((m) => sourceFilter === 'all' || m.source === sourceFilter)
-        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
-    [kickMessages, messages, sourceFilter]
-  );
+  // combined memo moved above scroll effect to track newest message id accurately
 
   return (
     <aside className="rf-surface rounded-3xl flex flex-col h-[430px] sm:h-[480px] lg:h-[610px] overflow-hidden relative">
@@ -474,7 +504,7 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
           <div
             ref={listRef}
             onScroll={handleScroll}
-            className="flex-1 overflow-y-auto p-3.5 space-y-2 text-sm relative"
+            className="flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-2 text-sm relative"
           >
             {combined.length === 0 ? (
               <div className="text-xs text-center text-purple-700/70 dark:text-purple-200/70 py-10 space-y-2">
@@ -540,20 +570,30 @@ export const ChannelChat: React.FC<ChannelChatProps> = ({
                 </div>
               ))
             )}
-            <div ref={bottomRef} />
           </div>
 
           {userScrolledUp && (
             <button
               type="button"
               onClick={() => {
+                const el = listRef.current;
+                if (el) el.scrollTop = el.scrollHeight;
+                isNearBottomRef.current = true;
                 setUserScrolledUp(false);
-                bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+                setUnreadCount(0);
               }}
-              className="mx-auto mb-1 px-3 py-1.5 rounded-full rf-btn-primary text-[11px] font-bold flex items-center gap-1 shadow-lg"
+              className="mx-auto mb-1.5 px-3.5 py-1.5 rounded-full rf-btn-primary text-[11px] font-bold flex items-center gap-1.5 shadow-lg cursor-pointer"
             >
               <ArrowDownIcon className="w-3.5 h-3.5" />
-              <span>{isAr ? 'أحدث الرسائل' : 'Latest Messages'}</span>
+              <span>
+                {unreadCount > 0
+                  ? isAr
+                    ? `أحدث الرسائل (${unreadCount})`
+                    : `Latest Messages (${unreadCount})`
+                  : isAr
+                  ? 'أحدث الرسائل'
+                  : 'Latest Messages'}
+              </span>
             </button>
           )}
 

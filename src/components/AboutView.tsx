@@ -1,32 +1,17 @@
 import React from 'react';
 import { Language } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
-import { DownloadIcon, InfoIcon, RespectHexBadge, RespectLiveLockup, ShieldIcon } from './icons/CustomIcons';
+import { InfoIcon, RespectHexBadge, RespectLiveLockup, ShieldIcon } from './icons/CustomIcons';
 
-export const AboutView: React.FC<{ lang: Language; onOpenShowcase?: () => void }> = ({
-  lang,
-  onOpenShowcase,
-}) => {
+export const AboutView: React.FC<{ lang: Language }> = ({ lang }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto rf-enter">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <InfoIcon className="w-7 h-7 text-[#7A00FF] dark:text-[#C9A8FF]" />
-          <h1 className="font-display-rf text-2xl font-bold">{t.aboutTitle}</h1>
-        </div>
-        {onOpenShowcase && (
-          <button
-            type="button"
-            onClick={onOpenShowcase}
-            className="min-h-[42px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-extrabold flex items-center gap-2"
-          >
-            <DownloadIcon className="w-4 h-4" />
-            <span>{isAr ? 'صور ومنشور X (معاينة وتنزيل)' : 'X Showcase Images'}</span>
-          </button>
-        )}
+      <div className="flex items-center gap-2.5">
+        <InfoIcon className="w-7 h-7 text-[#7A00FF] dark:text-[#C9A8FF]" />
+        <h1 className="font-display-rf text-2xl font-bold">{t.aboutTitle}</h1>
       </div>
 
       <section className="rf-surface rf-glass rounded-[18px] p-6 md:p-8 space-y-5">
@@ -82,18 +67,18 @@ export const AboutView: React.FC<{ lang: Language; onOpenShowcase?: () => void }
         <ul className="space-y-2 text-sm text-purple-900/80 dark:text-[#A9A3C2] list-disc list-inside leading-[1.8]">
           <li>
             {isAr
-              ? 'يتم عزل بيانات الهوية الحساسة (مثل البريد الإلكتروني) في مسار خاص محمي بقواعد أمان Firestore الصارمة ولا يمكن لأي مستخدم آخر الاطلاع عليها.'
-              : 'Sensitive identity fields (such as email addresses) are isolated in a private Firestore subcollection accessible strictly to you and verified administrators.'}
+              ? 'يتم حفظ بيانات حسابك الشخصية (مثل البريد الإلكتروني) بشكل خاص ومحمي ولا تظهر لأي عضو آخر.'
+              : 'Your private account details (such as your email address) are kept protected and never visible to other members.'}
           </li>
           <li>
             {isAr
-              ? 'تتم معالجة طلبات البث والبحث عبر خادم المنصة الآمن دون كشف أي مفاتيح API في متصفح المستخدم.'
-              : 'All live stream and search requests run securely through the platform server without exposing any API tokens in client code.'}
+              ? 'تعمل خدمات البث والبحث بشكل آمن ومباشر دون الحاجة لمشاركة أي بيانات حساسة.'
+              : 'Live streams and search operate securely without exposing sensitive account details.'}
           </li>
           <li>
             {isAr
-              ? 'يمكنك حذف أي قناة من مفضلتك أو مسح سجل المشاهدة أو تسجيل الخروج في أي وقت بنقرة واحدة.'
-              : 'You can remove favorites, clear history, or sign out at any time with a single click.'}
+              ? 'يمكنك تعديل مفضلتك أو مسح سجل المشاهدة أو تسجيل الخروج في أي وقت.'
+              : 'You can edit favorites, clear watch history, or sign out at any time.'}
           </li>
         </ul>
       </section>

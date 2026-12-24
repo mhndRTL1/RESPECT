@@ -494,7 +494,7 @@ export const EventsView: React.FC = () => {
   const currentQuestion = RESPECT_TRIVIA_BANK[quizIdx];
 
   return (
-    <section className="max-w-4xl mx-auto space-y-5">
+    <section className="w-full space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

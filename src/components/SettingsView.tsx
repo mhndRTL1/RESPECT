@@ -32,15 +32,11 @@ interface SettingsViewProps {
   onSignOut: () => void;
   onOpenAuth: () => void;
   onOpenProfile: () => void;
-  onOpenTour?: () => void;
   onOpenFeedback?: () => void;
   onOpenLegal?: () => void;
-  onOpenViewerCard?: () => void;
 }
 
-const HOME_ORDER_KEY = 'rf_home_order_v1';
 const EXTREME_SAVER_KEY = 'rf_extreme_saver_v1';
-const DEFAULT_HOME_ORDER = ['live', 'featured', 'favorites', 'community'];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
@@ -56,10 +52,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSignOut,
   onOpenAuth,
   onOpenProfile,
-  onOpenTour,
   onOpenFeedback,
   onOpenLegal,
-  onOpenViewerCard,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
@@ -755,13 +749,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* التخصيص والأدوات الإضافية (#70, #73, #74, #85, #88, #96, #97, #100) */}
+      {/* الأدوات والتخصيص */}
       <ExtraSettingsTools
         lang={lang}
-        onOpenTour={onOpenTour}
         onOpenFeedback={onOpenFeedback}
         onOpenLegal={onOpenLegal}
-        onOpenViewerCard={onOpenViewerCard}
       />
     </div>
   );
@@ -769,18 +761,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
 interface ExtraSettingsToolsProps {
   lang: Language;
-  onOpenTour?: () => void;
   onOpenFeedback?: () => void;
   onOpenLegal?: () => void;
-  onOpenViewerCard?: () => void;
 }
 
 const ExtraSettingsTools: React.FC<ExtraSettingsToolsProps> = ({
   lang,
-  onOpenTour,
   onOpenFeedback,
   onOpenLegal,
-  onOpenViewerCard,
 }) => {
   const isAr = lang === 'ar';
   const [extremeSaver, setExtremeSaver] = useState<boolean>(() => {
@@ -790,33 +778,7 @@ const ExtraSettingsTools: React.FC<ExtraSettingsToolsProps> = ({
       return false;
     }
   });
-  const [homeOrder, setHomeOrder] = useState<string[]>(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem(HOME_ORDER_KEY) || '[]') as string[];
-      if (Array.isArray(raw) && raw.length === DEFAULT_HOME_ORDER.length) {
-        const valid = raw.filter((k) => DEFAULT_HOME_ORDER.includes(k));
-        if (valid.length === DEFAULT_HOME_ORDER.length) return valid;
-      }
-    } catch {
-      // ignore
-    }
-    return DEFAULT_HOME_ORDER;
-  });
   const [cacheNotice, setCacheNotice] = useState('');
-
-  const sectionLabels: Record<string, string> = isAr
-    ? {
-        live: 'المباشرون الآن',
-        featured: 'الأقسام السريعة',
-        favorites: 'تابع المشاهدة',
-        community: 'غير متصل · آخر بث',
-      }
-    : {
-        live: 'Live Now',
-        featured: 'Quick Sections',
-        favorites: 'Continue Watching',
-        community: 'Offline Directory',
-      };
 
   const toggleExtremeSaver = () => {
     const next = !extremeSaver;
@@ -824,22 +786,6 @@ const ExtraSettingsTools: React.FC<ExtraSettingsToolsProps> = ({
     try {
       localStorage.setItem(EXTREME_SAVER_KEY, next ? '1' : '0');
       window.dispatchEvent(new Event('rf-extreme-saver-updated'));
-    } catch {
-      // ignore
-    }
-  };
-
-  const moveOrder = (index: number, delta: -1 | 1) => {
-    const target = index + delta;
-    if (target < 0 || target >= homeOrder.length) return;
-    const next = [...homeOrder];
-    const tmp = next[index];
-    next[index] = next[target];
-    next[target] = tmp;
-    setHomeOrder(next);
-    try {
-      localStorage.setItem(HOME_ORDER_KEY, JSON.stringify(next));
-      window.dispatchEvent(new Event('rf-home-order-updated'));
     } catch {
       // ignore
     }
@@ -901,47 +847,6 @@ const ExtraSettingsTools: React.FC<ExtraSettingsToolsProps> = ({
 
       <div className="h-px bg-purple-200/70 dark:bg-purple-300/15" />
 
-      {/* #97 ترتيب أقسام الصفحة الرئيسية */}
-      <div className="space-y-2.5">
-        <div className="text-sm font-bold">
-          {isAr ? 'ترتيب أقسام الرئيسية' : 'Home Section Order'}
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {homeOrder.map((key, idx) => (
-            <div
-              key={key}
-              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl rf-surface-soft text-xs font-bold"
-            >
-              <span className="truncate">
-                {idx + 1}. {sectionLabels[key] || key}
-              </span>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  disabled={idx === 0}
-                  onClick={() => moveOrder(idx, -1)}
-                  aria-label={isAr ? 'تحريك لأعلى' : 'Move up'}
-                  className="min-w-[30px] min-h-[30px] rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 cursor-pointer"
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  disabled={idx === homeOrder.length - 1}
-                  onClick={() => moveOrder(idx, 1)}
-                  aria-label={isAr ? 'تحريك لأسفل' : 'Move down'}
-                  className="min-w-[30px] min-h-[30px] rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 cursor-pointer"
-                >
-                  ↓
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="h-px bg-purple-200/70 dark:bg-purple-300/15" />
-
       {/* #74 دليل التثبيت المخصص للآيفون والأندرويد */}
       <div className="space-y-2.5">
         <div className="text-sm font-bold">
@@ -982,31 +887,13 @@ const ExtraSettingsTools: React.FC<ExtraSettingsToolsProps> = ({
         >
           {isAr ? 'مسح الكاش المؤقت' : 'Clear Local Cache'}
         </button>
-        {onOpenViewerCard && (
-          <button
-            type="button"
-            onClick={onOpenViewerCard}
-            className="min-h-[42px] px-4 py-2 rounded-xl rf-surface-soft hover:bg-purple-500/15 text-xs font-bold cursor-pointer"
-          >
-            {isAr ? 'بطاقة المشاهد للمشاركة' : 'Shareable Viewer Card'}
-          </button>
-        )}
-        {onOpenTour && (
-          <button
-            type="button"
-            onClick={onOpenTour}
-            className="min-h-[42px] px-4 py-2 rounded-xl rf-surface-soft hover:bg-purple-500/15 text-xs font-bold cursor-pointer"
-          >
-            {isAr ? 'إعادة الجولة التعريفية' : 'Replay Welcome Tour'}
-          </button>
-        )}
         {onOpenFeedback && (
           <button
             type="button"
             onClick={onOpenFeedback}
             className="min-h-[42px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold cursor-pointer"
           >
-            {isAr ? 'اقتراح أو بلاغ مع صور' : 'Feedback / Bug Report'}
+            {isAr ? 'اقتراح أو بلاغ' : 'Feedback / Bug Report'}
           </button>
         )}
         {onOpenLegal && (
