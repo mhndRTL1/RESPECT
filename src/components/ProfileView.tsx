@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { updateProfile, User } from 'firebase/auth';
-import { deleteField, doc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
+import { deleteField, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db, logFirestoreError, OperationType } from '../lib/firebase';
 import {
   AvatarPreset,
@@ -20,6 +20,15 @@ import {
   UserAvatar,
   UserEditIcon,
 } from './icons/CustomIcons';
+import { ImageDropUpload } from './ImageDropUpload';
+import {
+  formatCooldownDuration,
+  getHandleCooldownState,
+  isAllowedProfileImageUrl,
+  isFounderEmail,
+  USERNAME_COOLDOWN_MS,
+  USERNAME_MAX_CHANGES,
+} from '../lib/identityPolicy';
 
 interface ProfileViewProps {
   user: User | null;
@@ -33,16 +42,7 @@ interface ProfileViewProps {
   onOpenCommunity?: () => void;
 }
 
-const WINDOW_DURATION_MS = 24 * 60 * 60 * 1000;
 const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,24}$/;
-
-function formatCountdown(msRemaining: number): string {
-  const totalSec = Math.max(0, Math.floor(msRemaining / 1000));
-  const hrs = Math.floor(totalSec / 3600);
-  const mins = Math.floor((totalSec % 3600) / 60);
-  const secs = totalSec % 60;
-  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
@@ -81,23 +81,41 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     return () => clearInterval(timer);
   }, []);
 
+  const isFounder = isFounderEmail(user?.email);
+
   const rateLimitState = useMemo(() => {
-    if (!profile?.usernameWindowStart) {
-      return { used: 0, remaining: 2, msLeft: 0, expired: true };
+    const startMs = profile?.usernameWindowStart
+      ? profile.usernameWindowStart.getTime()
+      : null;
+    const used = Math.max(0, profile?.usernameChangesInWindow || 0);
+    if (isFounder) {
+      return {
+        isExempt: true,
+        used: 0,
+        remaining: USERNAME_MAX_CHANGES,
+        msLeft: 0,
+        expired: true,
+      };
     }
-    const startMs = profile.usernameWindowStart.getTime();
-    const expiresAt = startMs + WINDOW_DURATION_MS;
-    if (nowMs >= expiresAt) {
-      return { used: 0, remaining: 2, msLeft: 0, expired: true };
+    if (!startMs || used === 0) {
+      return {
+        isExempt: false,
+        used: 0,
+        remaining: USERNAME_MAX_CHANGES,
+        msLeft: 0,
+        expired: true,
+      };
     }
-    const used = Math.min(2, Math.max(0, profile.usernameChangesInWindow || 0));
+    const base = getHandleCooldownState(startMs, user?.email, nowMs);
     return {
-      used,
-      remaining: Math.max(0, 2 - used),
-      msLeft: expiresAt - nowMs,
-      expired: false,
+      isExempt: base.isExempt,
+      used: base.expired ? 0 : Math.min(USERNAME_MAX_CHANGES, used),
+      remaining: base.remaining,
+      msLeft: base.msLeft,
+      expired: base.expired,
     };
-  }, [profile?.usernameWindowStart, profile?.usernameChangesInWindow, nowMs]);
+  }, [profile?.usernameWindowStart, profile?.usernameChangesInWindow, user?.email, isFounder, nowMs]);
+  void USERNAME_COOLDOWN_MS;
 
   const watchHours = useMemo(() => {
     const mins = profile?.watchMinutes || 0;
@@ -188,11 +206,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
 
     const cleanPhoto = photoURL.trim();
-    if (cleanPhoto && (!cleanPhoto.startsWith('https://') || cleanPhoto.length > 500)) {
+    if (cleanPhoto && !isAllowedProfileImageUrl(cleanPhoto)) {
       setErrorMsg(
         lang === 'ar'
-          ? 'رابط الصورة يجب أن يبدأ بـ https:// ولا يتجاوز 500 حرف.'
-          : 'Avatar URL must start with https:// and be under 500 characters.'
+          ? 'رابط الصورة يجب أن يبدأ بـ https:// أو يكون صورة مرفوعة من جهازك.'
+          : 'Avatar URL must start with https:// or be an uploaded image.'
       );
       return;
     }
@@ -243,7 +261,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       return;
     }
 
-    if (rateLimitState.remaining <= 0) {
+    if (!rateLimitState.isExempt && rateLimitState.remaining <= 0) {
       setErrorMsg(t.usernameLimitReached);
       return;
     }
@@ -256,22 +274,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         updatedAt: serverTimestamp(),
       };
 
-      if (rateLimitState.expired || !profile.usernameWindowStart) {
+      if (rateLimitState.isExempt) {
+        payload.usernameWindowStart = serverTimestamp();
+        payload.usernameChangesInWindow = 0;
+      } else {
         payload.usernameWindowStart = serverTimestamp();
         payload.usernameChangesInWindow = 1;
-      } else {
-        payload.usernameWindowStart = Timestamp.fromDate(profile.usernameWindowStart);
-        payload.usernameChangesInWindow = rateLimitState.used + 1;
       }
 
       await updateDoc(doc(db, 'users', user.uid), payload);
+      // Best-effort sync to community public profile
+      await updateDoc(doc(db, 'usersPublic', user.uid), {
+        handle: cleanUsername.toLowerCase(),
+        ...(rateLimitState.isExempt ? {} : { handleChangedAt: serverTimestamp() }),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
       onNotify(`@${cleanUsername}`, t.usernameSaved);
     } catch (err) {
       logFirestoreError(err, OperationType.UPDATE, path);
       setErrorMsg(
         lang === 'ar'
-          ? 'تعذر تحديث اسم المستخدم — قد تكون تجاوزت الحد المسموح (مرتين كل 24 ساعة).'
-          : 'Could not update username — daily quota (2 updates / 24h) or permission restriction.'
+          ? 'تعذر تحديث اليوزر — يُسمح بالتغيير مرة واحدة كل يومين (48 ساعة) لجميع الأعضاء.'
+          : 'Could not update username — limited to 1 change every 48 hours.'
       );
     } finally {
       setSavingUsername(false);
@@ -481,13 +505,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             })}
           </div>
 
+          <ImageDropUpload
+            uid={user.uid}
+            folder="avatars"
+            isAr={lang === 'ar'}
+            label={lang === 'ar' ? 'رفع صورة حساب من الجوال أو سحب وإفلات' : 'Upload Avatar or Drag & Drop'}
+            hint={lang === 'ar' ? 'اضغط لاختيار صورة من جهازك أو اسحبها وأفلتها هنا (JPG/PNG/WebP)' : 'Tap to choose or drag & drop JPG/PNG/WebP'}
+            value={photoURL.trim()}
+            onUploaded={(url) => setPhotoURL(url)}
+            onClear={() => setPhotoURL('')}
+            previewShape="circle"
+          />
+
           <div className="space-y-2">
             <label className="block text-xs font-bold text-purple-800/80 dark:text-purple-200/80">
               {t.avatarUrlPlaceholder}
             </label>
             <div className="flex gap-2">
               <input
-                type="url"
+                type="text"
                 dir="ltr"
                 value={photoURL}
                 onChange={(e) => setPhotoURL(e.target.value)}
@@ -529,7 +565,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </button>
         </form>
 
-        {/* تعديل اسم المستخدم بقيد مرتين كل 24 ساعة في Firestore */}
+        {/* تعديل اسم المستخدم بقيد مرة واحدة كل يومين (48 ساعة) مع استثناء المؤسس فقط */}
         <form
           onSubmit={handleUpdateUsername}
           className="lg:col-span-5 rf-surface rf-glass rounded-3xl p-6 space-y-5"
@@ -538,24 +574,38 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <h2 className="font-display-rf text-lg font-bold">{t.usernameSection}</h2>
             <span
               className={`px-2.5 py-1 rounded-xl text-xs font-tabular font-bold ${
-                rateLimitState.remaining > 0
-                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                rateLimitState.isExempt
+                  ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                  : rateLimitState.remaining > 0
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
               }`}
             >
-              {rateLimitState.remaining}/2
+              {rateLimitState.isExempt
+                ? lang === 'ar'
+                  ? 'المؤسس'
+                  : 'Founder'
+                : `${rateLimitState.remaining}/${USERNAME_MAX_CHANGES}`}
             </span>
           </div>
 
           <div className="rounded-2xl rf-surface-soft p-3.5 space-y-1.5 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-purple-800/75 dark:text-purple-200/75">{t.usernameQuotaRemaining}</span>
-              <span className="font-tabular font-bold">{rateLimitState.remaining} / 2</span>
+              <span className="font-tabular font-bold">
+                {rateLimitState.isExempt
+                  ? lang === 'ar'
+                    ? 'مفتوح للمؤسس'
+                    : 'Exempt'
+                  : `${rateLimitState.remaining} / ${USERNAME_MAX_CHANGES}`}
+              </span>
             </div>
-            {!rateLimitState.expired && rateLimitState.msLeft > 0 && (
+            {!rateLimitState.isExempt && !rateLimitState.expired && rateLimitState.msLeft > 0 && (
               <div className="flex items-center justify-between text-amber-700 dark:text-amber-300">
                 <span>{t.usernameQuotaResetIn}</span>
-                <span className="font-tabular font-bold">{formatCountdown(rateLimitState.msLeft)}</span>
+                <span className="font-tabular font-bold">
+                  {formatCooldownDuration(rateLimitState.msLeft, lang)}
+                </span>
               </div>
             )}
           </div>
@@ -568,7 +618,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 dir="ltr"
                 minLength={3}
                 maxLength={24}
-                disabled={rateLimitState.remaining === 0}
+                disabled={!rateLimitState.isExempt && rateLimitState.remaining === 0}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="respect_fan"
@@ -576,11 +626,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               />
             </div>
             <p className="text-[11px] text-purple-700/70 dark:text-purple-200/70 leading-relaxed">
-              {rateLimitState.remaining === 0
-                ? t.usernameLimitReached
-                : lang === 'ar'
-                  ? 'يُسمح بتعديل اسم المستخدم مرتين كحد أقصى كل 24 ساعة (محمي بقواعد Firestore).'
-                  : 'Username can be changed up to 2 times every 24 hours (enforced by Firestore rules).'}
+              {rateLimitState.isExempt
+                ? lang === 'ar'
+                  ? 'حساب المؤسس مستثنى من فترة الانتظار ويمكنك التغيير في أي وقت.'
+                  : 'Founder account is exempt from the 48-hour cooldown.'
+                : rateLimitState.remaining === 0
+                  ? t.usernameLimitReached
+                  : lang === 'ar'
+                    ? 'يُسمح بتعديل اليوزر مرة واحدة فقط كل يومين (48 ساعة).'
+                    : 'Username can be changed once every 48 hours.'}
             </p>
           </div>
 
@@ -588,7 +642,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             type="submit"
             disabled={
               savingUsername ||
-              rateLimitState.remaining === 0 ||
+              (!rateLimitState.isExempt && rateLimitState.remaining === 0) ||
               username.trim().replace(/^@/, '') === (profile?.username || '')
             }
             className="w-full min-h-[44px] px-5 py-2.5 rounded-2xl rf-btn-primary text-xs font-bold disabled:opacity-50"

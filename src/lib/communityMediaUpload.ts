@@ -178,15 +178,43 @@ async function uploadToFirestoreMedia(
   return `/api/media/${mediaId}`;
 }
 
+function resolveMediaMime(file: File): string {
+  const raw = (file.type || '').toLowerCase().trim();
+  if (raw === 'image/jpg') return 'image/jpeg';
+  if (raw && (ALLOWED_IMAGE_TYPES.includes(raw) || ALLOWED_VIDEO_TYPES.includes(raw))) {
+    return raw;
+  }
+  const name = (file.name || '').toLowerCase();
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+  if (name.endsWith('.png')) return 'image/png';
+  if (name.endsWith('.webp')) return 'image/webp';
+  if (name.endsWith('.gif')) return 'image/gif';
+  if (name.endsWith('.mp4')) return 'video/mp4';
+  if (name.endsWith('.webm')) return 'video/webm';
+  return raw;
+}
+
 export async function uploadCommunityMedia(
   file: File,
   uid: string,
   folder: Exclude<MediaFolder, 'voice'> = 'uploads'
 ): Promise<{ url: string; mediaType: 'image' | 'video' }> {
-  const isImage = ALLOWED_IMAGE_TYPES.includes(file.type);
-  const isVideo = ALLOWED_VIDEO_TYPES.includes(file.type);
+  const resolvedMime = resolveMediaMime(file);
+  const isHeic =
+    resolvedMime === 'image/heic' ||
+    resolvedMime === 'image/heif' ||
+    /\.(heic|heif)$/i.test(file.name || '');
 
-  if ((folder === 'avatars' || folder === 'banners') && (!isImage || file.type === 'image/gif')) {
+  if (isHeic) {
+    throw new Error(
+      'صيغة HEIC غير مدعومة مباشرة. اختر الصورة بصيغة JPG أو PNG أو WebP أو التقطها من الإعدادات المتوافقة.'
+    );
+  }
+
+  const isImage = ALLOWED_IMAGE_TYPES.includes(resolvedMime);
+  const isVideo = ALLOWED_VIDEO_TYPES.includes(resolvedMime);
+
+  if ((folder === 'avatars' || folder === 'banners') && (!isImage || resolvedMime === 'image/gif')) {
     throw new Error('الصورة يجب أن تكون بصيغة JPG أو PNG أو WebP.');
   }
 
@@ -207,7 +235,7 @@ export async function uploadCommunityMedia(
   const targetBytes = folder === 'avatars' ? 280 * 1024 : 500 * 1024;
   const prepared = isImage
     ? await compressImageFast(file, targetBytes)
-    : { blob: file, contentType: file.type };
+    : { blob: file, contentType: resolvedMime };
 
   const ext = isVideo
     ? file.type === 'video/webm'

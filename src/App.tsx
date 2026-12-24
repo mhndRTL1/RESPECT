@@ -147,6 +147,9 @@ const RespectCommunityHub = lazy(() =>
 const OnboardingTourModal = lazy(() =>
   import('./components/OnboardingTourModal').then((m) => ({ default: m.OnboardingTourModal }))
 );
+const ProfileSetupModal = lazy(() =>
+  import('./components/ProfileSetupModal').then((m) => ({ default: m.ProfileSetupModal }))
+);
 const FeedbackModal = lazy(() =>
   import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
 );
@@ -485,6 +488,8 @@ function RespectFansApp() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [needsOnboardingSetup, setNeedsOnboardingSetup] = useState(false);
+  const [onboardingPublicDoc, setOnboardingPublicDoc] = useState<import('./types/community').UserPublic | null>(null);
 
   const [adminRosterEntries, setAdminRosterEntries] = useState<RespectStreamerEntry[]>([]);
   const [streams, setStreams] = useState<KickStreamItem[]>(() =>
@@ -1057,6 +1062,44 @@ function RespectFansApp() {
     });
     return unsub;
   }, [ensureUserDoc]);
+
+  useEffect(() => {
+    if (!user || !user.emailVerified) {
+      setNeedsOnboardingSetup(false);
+      setOnboardingPublicDoc(null);
+      return;
+    }
+    const pubRef = doc(db, 'usersPublic', user.uid);
+    const unsub = onSnapshot(
+      pubRef,
+      (snap) => {
+        if (!snap.exists()) {
+          setOnboardingPublicDoc(null);
+          setNeedsOnboardingSetup(true);
+          return;
+        }
+        const data = snap.data() as import('./types/community').UserPublic;
+        setOnboardingPublicDoc(data);
+        setNeedsOnboardingSetup(data.profileSetupDone === false);
+      },
+      () => {
+        // Non-blocking fallback
+      }
+    );
+    return unsub;
+  }, [user]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; url?: string } | null;
+      if (!msg || msg.type !== 'RZ_NAVIGATE' || typeof msg.url !== 'string') return;
+      if (!msg.url.startsWith('/') || msg.url.startsWith('//')) return;
+      window.location.assign(msg.url);
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
 
   // جلب الإعدادات العامة للموقع كاملة لحظياً عبر وثائق الأقسام المدمجة (مُجمّعة لمنع أي وميض عند التحديث)
   useEffect(() => {
@@ -3918,6 +3961,22 @@ function RespectFansApp() {
             open={tourOpen}
             lang={lang}
             onClose={() => setTourOpen(false)}
+          />
+        )}
+
+        {user && user.emailVerified && needsOnboardingSetup && (
+          <ProfileSetupModal
+            open
+            user={user}
+            userPublic={onboardingPublicDoc}
+            lang={lang}
+            onComplete={() => {
+              setNeedsOnboardingSetup(false);
+              showToast(
+                isAr ? 'أهلاً بك في RESPECT ZONE!' : 'Welcome to RESPECT ZONE!',
+                isAr ? 'تم تجهيز ملفك الشخصي بنجاح.' : 'Your profile is ready.'
+              );
+            }}
           />
         )}
 

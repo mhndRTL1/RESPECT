@@ -1810,6 +1810,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         <AdminMediaTab
           isAr={isAr}
           lang={lang}
+          uid={user.uid}
           cfgForm={cfgForm}
           setCfgForm={setCfgForm}
           savingConfig={savingConfig}

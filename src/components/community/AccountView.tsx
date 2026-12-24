@@ -40,6 +40,10 @@ import {
   RESPECT_SHOP_ITEMS,
 } from '../../lib/communityGamification';
 import { uploadCommunityMedia } from '../../lib/communityMediaUpload';
+import {
+  formatCooldownDuration,
+  getHandleCooldownState,
+} from '../../lib/identityPolicy';
 import { useAuth } from '../../context/AuthContext';
 import { useCommunity } from '../../context/CommunityContext';
 import {
@@ -131,6 +135,21 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const handleCooldown = useMemo(() => {
+    const changedMs =
+      userPublic?.handleChangedAt &&
+      typeof userPublic.handleChangedAt.toMillis === 'function'
+        ? userPublic.handleChangedAt.toMillis()
+        : null;
+    return getHandleCooldownState(changedMs, firebaseUser?.email, nowMs);
+  }, [userPublic?.handleChangedAt, firebaseUser?.email, nowMs]);
 
   useEffect(() => {
     if (userPublic) {
@@ -443,8 +462,24 @@ export const AccountView: React.FC<AccountViewProps> = ({
         </div>
 
         <div className="px-5 sm:px-7 pb-6 -mt-12 flex flex-col items-center text-center space-y-3.5 relative z-10">
-          <div className="relative">
+          <div
+            className="relative"
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const dropped = e.dataTransfer.files?.[0];
+              if (!dropped) return;
+              const synthetic = {
+                target: { files: [dropped], value: '' },
+              } as unknown as React.ChangeEvent<HTMLInputElement>;
+              void handleAvatarUpload(synthetic);
+            }}
+          >
             <div
+              title="انقر أو اسحب صورة وأفلتها هنا لتغيير صورة الحساب"
               className={`w-24 h-24 rounded-full bg-[#08080B] border-2 border-[#9730FF] respect-logo-glow overflow-hidden flex items-center justify-center ${frameClass}`}
             >
               {avatarUrl ? (
@@ -469,7 +504,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               type="button"
               disabled={uploadingAvatar}
               onClick={() => fileInputRef.current?.click()}
-              title="تغيير صورة الحساب"
+              title="تغيير صورة الحساب من جهازك أو بالسحب والإفلات"
               className="absolute -bottom-1 -left-1 w-9 h-9 rounded-full bg-[#9730FF] hover:bg-[#8220E8] border-2 border-[#19181F] text-white flex items-center justify-center shadow-lg transition-colors cursor-pointer"
             >
               {uploadingAvatar ? (
@@ -1212,16 +1247,28 @@ export const AccountView: React.FC<AccountViewProps> = ({
               />
             </div>
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-zinc-300">المعرّف (@handle)</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-zinc-300">المعرّف (@handle)</label>
+                {handleCooldown.isExempt ? (
+                  <span className="text-[10px] font-bold text-amber-300">مستثنى (المؤسس)</span>
+                ) : !handleCooldown.canChange ? (
+                  <span className="text-[10px] font-bold text-amber-300 font-tabular">
+                    يتاح خلال {formatCooldownDuration(handleCooldown.msLeft, 'ar')}
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-zinc-400">مرة كل يومين (48 ساعة)</span>
+                )}
+              </div>
               <input
                 type="text"
                 required
                 dir="ltr"
                 minLength={SCHEMA_LIMITS.HANDLE_MIN}
                 maxLength={SCHEMA_LIMITS.HANDLE_MAX}
+                disabled={!handleCooldown.canChange}
                 value={handle}
                 onChange={(e) => setHandle(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl bg-[#08080B] border border-white/10 focus:border-[#9730FF] focus:outline-none px-3.5 text-sm text-white text-left"
+                className="w-full min-h-[44px] rounded-xl bg-[#08080B] border border-white/10 focus:border-[#9730FF] focus:outline-none px-3.5 text-sm text-white text-left disabled:opacity-50"
               />
             </div>
           </div>
@@ -1258,13 +1305,28 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-zinc-300">خلفية الغلاف (Banner)</label>
-              <div className="flex gap-2">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'copy';
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const dropped = e.dataTransfer.files?.[0];
+                  if (!dropped) return;
+                  const synthetic = {
+                    target: { files: [dropped], value: '' },
+                  } as unknown as React.ChangeEvent<HTMLInputElement>;
+                  void handleBannerUpload(synthetic);
+                }}
+                className="flex gap-2 rounded-xl border border-dashed border-[#9730FF]/35 p-1"
+              >
                 <select
                   value={BANNER_PRESETS.some((p) => p.id === bannerUrl) ? bannerUrl : 'custom'}
                   onChange={(e) => {
                     if (e.target.value !== 'custom') setBannerUrl(e.target.value);
                   }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-[#08080B] border border-white/10 px-3 text-xs text-white"
+                  className="flex-1 min-h-[42px] rounded-xl bg-[#08080B] border border-white/10 px-3 text-xs text-white"
                 >
                   {BANNER_PRESETS.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -1286,14 +1348,15 @@ export const AccountView: React.FC<AccountViewProps> = ({
                   type="button"
                   disabled={uploadingBanner}
                   onClick={() => bannerInputRef.current?.click()}
-                  className="min-h-[44px] px-3 rounded-xl bg-[#08080B] hover:bg-white/5 border border-white/15 text-xs text-zinc-200 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  title="رفع بانر من جهازك أو اسحب صورة وأفلتها هنا"
+                  className="min-h-[42px] px-3 rounded-xl bg-[#08080B] hover:bg-white/5 border border-white/15 text-xs text-zinc-200 inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   {uploadingBanner ? (
                     <Loader2 className="w-4 h-4 animate-spin text-[#9730FF]" />
                   ) : (
                     <ImagePlus className="w-4 h-4 text-[#9730FF]" />
                   )}
-                  <span>رفع</span>
+                  <span>رفع / إفلات</span>
                 </button>
               </div>
             </div>

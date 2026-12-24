@@ -48,6 +48,14 @@ service cloud.firestore {
       );
     }
 
+    // Founder-only exemption helper (strictly respect.mhnd@gmail.com)
+    function isFounder() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        (request.auth.token.email == 'respect.mhnd@gmail.com' ||
+         request.auth.token.email.lower() == 'respect.mhnd@gmail.com');
+    }
+
     function isNotBanned(userId) {
       return exists(/databases/$(database)/documents/users/$(userId)) &&
         get(/databases/$(database)/documents/users/$(userId)).data.isBanned == false;
@@ -60,7 +68,7 @@ service cloud.firestore {
         data.username is string && data.username.size() >= 3 && data.username.size() <= 24 &&
         data.username.matches('^[a-zA-Z0-9_]+$') &&
         data.usernameWindowStart is timestamp &&
-        data.usernameChangesInWindow is number && data.usernameChangesInWindow >= 0 && data.usernameChangesInWindow <= 2 &&
+        data.usernameChangesInWindow is number && data.usernameChangesInWindow >= 0 && data.usernameChangesInWindow <= 1 &&
         data.watchMinutes is number && data.watchMinutes >= 0 && data.watchMinutes <= 1000000 &&
         (!('avatarPreset' in data) || (data.avatarPreset is string && data.avatarPreset.size() <= 40)) &&
         (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
@@ -70,7 +78,7 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    // تقييد تغيير اسم المستخدم بمرتين فقط كل 24 ساعة
+    // تقييد تغيير اسم المستخدم بمرة واحدة فقط كل 48 ساعة (يومين) باستثناء المؤسس فقط
     function isValidUsernameRateLimit(inc, ex) {
       return (
         // الحالة 1: لم يتغير اسم المستخدم
@@ -86,27 +94,17 @@ service cloud.firestore {
           inc.usernameWindowStart == request.time &&
           inc.usernameChangesInWindow == 0
         ) ||
-        // الحالة 3: تغيير اسم المستخدم ضمن نافذة 24 ساعة جديدة أو منتهية
+        // الحالة 3: تغيير اسم المستخدم مرة واحدة بعد انقضاء 48 ساعة (أو أول تغيير)
         (
           ('username' in ex) &&
           inc.username != ex.username &&
           (
             !('usernameWindowStart' in ex) ||
-            request.time >= ex.usernameWindowStart + duration.value(24, 'h')
+            ex.get('usernameChangesInWindow', 0) == 0 ||
+            request.time >= ex.usernameWindowStart + duration.value(48, 'h')
           ) &&
           inc.usernameWindowStart == request.time &&
           inc.usernameChangesInWindow == 1
-        ) ||
-        // الحالة 4: تغيير اسم المستخدم للمرة الثانية خلال نفس نافذة الـ 24 ساعة
-        (
-          ('username' in ex) &&
-          inc.username != ex.username &&
-          ('usernameWindowStart' in ex) &&
-          request.time < ex.usernameWindowStart + duration.value(24, 'h') &&
-          ('usernameChangesInWindow' in ex) &&
-          ex.usernameChangesInWindow < 2 &&
-          inc.usernameWindowStart == ex.usernameWindowStart &&
-          inc.usernameChangesInWindow == ex.usernameChangesInWindow + 1
         )
       );
     }
@@ -955,6 +953,7 @@ service cloud.firestore {
         'favoriteStreamerSlug', 'bannerUrl', 'equippedFrame', 'equippedColor',
         'unlockedShopIds', 'badges', 'socialLinks', 'allowDMs',
         'warningsCount', 'followersCount', 'referralCount', 'claimedDailyQuests',
+        'handleChangedAt', 'profileSetupDone',
         'joinedAt', 'updatedAt'
       ]) &&
       isValidId(data.uid) && data.uid == uid &&
@@ -983,8 +982,36 @@ service cloud.firestore {
       (!data.keys().hasAny(['followersCount']) || (data.followersCount is int && data.followersCount >= 0)) &&
       (!data.keys().hasAny(['referralCount']) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
       (!data.keys().hasAny(['claimedDailyQuests']) || (data.claimedDailyQuests is list && data.claimedDailyQuests.size() <= 20)) &&
+      (!data.keys().hasAny(['handleChangedAt']) || data.handleChangedAt is timestamp) &&
+      (!data.keys().hasAny(['profileSetupDone']) || data.profileSetupDone is bool) &&
       data.joinedAt is timestamp &&
       data.updatedAt is timestamp;
+    }
+
+    // 48-hour handle change cooldown on usersPublic (founder email exempt, initial setup allowed once)
+    function isValidUserPublicHandleRateLimit(inc, ex) {
+      return (
+        // Handle unchanged
+        (
+          inc.handle == ex.handle &&
+          (!('handleChangedAt' in inc) || inc.handleChangedAt == ex.get('handleChangedAt', inc.handleChangedAt))
+        ) ||
+        // Initial one-time onboarding setup completion (profileSetupDone: false -> true)
+        (
+          ex.get('profileSetupDone', false) == false &&
+          inc.get('profileSetupDone', false) == true
+        ) ||
+        // Regular handle change allowed once every 48 hours
+        (
+          inc.handle != ex.handle &&
+          (
+            !('handleChangedAt' in ex) ||
+            request.time >= ex.handleChangedAt + duration.value(48, 'h')
+          ) &&
+          ('handleChangedAt' in inc) &&
+          inc.handleChangedAt == request.time
+        )
+      );
     }
 
     function isValidUserPrivate(data, uid) {
@@ -1314,7 +1341,7 @@ service cloud.firestore {
         (!('uid' in existing()) ? incoming().uid == userId : incoming().uid == existing().uid) &&
         (!('createdAt' in existing()) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt) &&
         incoming().updatedAt == request.time &&
-        (isAdmin() || isValidUsernameRateLimit(incoming(), existing())) &&
+        (isFounder() || isValidUsernameRateLimit(incoming(), existing())) &&
         (isAdmin() || isValidWatchIncrement(incoming(), existing())) && (
           isAdmin() ||
           (isOwner(userId) &&
@@ -1655,6 +1682,7 @@ service cloud.firestore {
       allow update: if isVerified() && isValidId(uid) && isValidUserPublic(incoming(), uid) &&
         incoming().uid == uid &&
         (!existing().keys().hasAny(['joinedAt']) || incoming().joinedAt == existing().joinedAt) &&
+        (isFounder() || isValidUserPublicHandleRateLimit(incoming(), existing())) &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
           (hasPermission('muteOrBan') && incoming().role == existing().get('role', 'member') && incoming().diff(existing()).affectedKeys().hasOnly(['isBanned', 'muteUntil', 'warningsCount', 'updatedAt'])) ||
@@ -1670,12 +1698,14 @@ service cloud.firestore {
             incoming().get('respectPoints', 0) <= existing().get('respectPoints', 0) + 1000 &&
             incoming().get('streakDays', 0) <= existing().get('streakDays', 0) + 1 &&
             incoming().get('referralCount', 0) <= existing().get('referralCount', 0) + 1 &&
+            (existing().get('profileSetupDone', false) == false || incoming().get('profileSetupDone', true) == true) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'handle', 'bio', 'avatarUrl', 'showPublicActivity',
               'xp', 'level', 'respectPoints', 'streakDays', 'lastCheckInDay',
               'favoriteStreamerSlug', 'bannerUrl', 'equippedFrame', 'equippedColor',
               'unlockedShopIds', 'badges', 'socialLinks', 'allowDMs',
-              'referralCount', 'claimedDailyQuests', 'updatedAt'
+              'referralCount', 'claimedDailyQuests',
+              'handleChangedAt', 'profileSetupDone', 'updatedAt'
             ])
           ) ||
           (

@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as webpush from 'web-push';
 import type { KickStreamItem } from '../../src/types.ts';
+import {
+  adminDeleteFirestoreDoc,
+  adminListFirestoreCollection,
+  adminUpsertFirestoreDoc,
+  hasFirestoreAdminCredentials,
+} from './firestoreAdminRest.ts';
 
 export type ServerNotificationMode = 'all' | 'selected' | 'off';
 
@@ -568,7 +574,11 @@ export function upsertPushSubscription(input: {
     updatedAt: new Date().toISOString(),
   };
 
+  const saved = pushStore.subscriptions[id];
   schedulePushFlush();
+  if (hasFirestoreAdminCredentials()) {
+    void adminUpsertFirestoreDoc('push_subscriptions', id, { ...saved }).catch(() => {});
+  }
   return { ok: true, id };
 }
 
@@ -610,7 +620,11 @@ export function updatePushPreferencesByEndpoint(input: {
     lang: input.lang === 'en' || input.lang === 'ar' ? input.lang : existing.lang,
     updatedAt: new Date().toISOString(),
   };
+  const updated = pushStore.subscriptions[id];
   schedulePushFlush();
+  if (hasFirestoreAdminCredentials()) {
+    void adminUpsertFirestoreDoc('push_subscriptions', id, { ...updated }).catch(() => {});
+  }
   return { ok: true, found: true };
 }
 
@@ -621,6 +635,9 @@ export function removePushSubscription(endpoint: string): boolean {
   if (pushStore.subscriptions[id]) {
     delete pushStore.subscriptions[id];
     schedulePushFlush();
+    if (hasFirestoreAdminCredentials()) {
+      void adminDeleteFirestoreDoc('push_subscriptions', id).catch(() => {});
+    }
     return true;
   }
   return false;
@@ -681,6 +698,9 @@ async function dispatchWebPush(
           if (statusCode === 404 || statusCode === 410) {
             delete pushStore.subscriptions[sub.id];
             removed += 1;
+            if (hasFirestoreAdminCredentials()) {
+              void adminDeleteFirestoreDoc('push_subscriptions', sub.id).catch(() => {});
+            }
           }
         }
       })
@@ -693,6 +713,7 @@ async function dispatchWebPush(
 
 export async function sendTestPushToEndpoint(endpoint: string, lang: 'ar' | 'en' = 'ar') {
   loadStoresFromDisk();
+  await hydratePushSubscriptionsFromFirestore(false);
   if (!isValidPushEndpointUrl(endpoint)) {
     return { ok: false, error: 'Invalid endpoint' };
   }
@@ -716,6 +737,7 @@ export async function sendTestPushToEndpoint(endpoint: string, lang: 'ar' | 'en'
 
 export async function dispatchBroadcastPush(title: string, body: string, broadcastId?: string) {
   loadStoresFromDisk();
+  await hydratePushSubscriptionsFromFirestore(false);
   const cleanTitle = title.trim().slice(0, 120);
   const cleanBody = body.trim().slice(0, 400);
   if (cleanTitle && cleanBody) {
@@ -765,6 +787,9 @@ async function dispatchLiveTransitionPush(events: LiveTransitionEvent[]) {
       tag: `rf-live-${ev.slug}`,
       type: 'live',
       channelSlug: ev.slug,
+      ...(ev.thumbnailUrl && ev.thumbnailUrl.startsWith('https://')
+        ? { image: ev.thumbnailUrl }
+        : {}),
     }));
   }
 }
@@ -2463,3 +2488,133 @@ export function importAnalyticsBackupMergeOnly(payload: unknown): {
     totalDaysTracked: Object.keys(analyticsStore.daily).length,
   };
 }
+
+let lastPushHydrateAt = 0;
+let lastFirestoreFlushAt = 0;
+
+export async function hydratePushSubscriptionsFromFirestore(
+  force = false
+): Promise<{ ok: boolean; loaded: number }> {
+  loadStoresFromDisk();
+  if (!hasFirestoreAdminCredentials()) {
+    return { ok: false, loaded: Object.keys(pushStore.subscriptions).length };
+  }
+  const now = Date.now();
+  if (!force && now - lastPushHydrateAt < 60_000) {
+    return { ok: true, loaded: Object.keys(pushStore.subscriptions).length };
+  }
+  lastPushHydrateAt = now;
+
+  try {
+    const docs = await adminListFirestoreCollection('push_subscriptions', 500);
+    let loaded = 0;
+    for (const item of docs) {
+      const d = item.data;
+      const endpoint = typeof d.endpoint === 'string' ? d.endpoint : '';
+      const keys = d.keys as { p256dh?: unknown; auth?: unknown } | undefined;
+      if (
+        !endpoint ||
+        !isValidPushEndpointUrl(endpoint) ||
+        !keys ||
+        typeof keys.p256dh !== 'string' ||
+        typeof keys.auth !== 'string'
+      ) {
+        continue;
+      }
+      const id = getSubscriptionId(endpoint);
+      const incomingUpdated = typeof d.updatedAt === 'string' ? d.updatedAt : '';
+      const existing = pushStore.subscriptions[id];
+      if (!existing || (incomingUpdated && incomingUpdated > existing.updatedAt)) {
+        pushStore.subscriptions[id] = {
+          id,
+          endpoint,
+          keys: { p256dh: keys.p256dh, auth: keys.auth },
+          mode:
+            d.mode === 'selected' || d.mode === 'off' ? d.mode : 'all',
+          selectedSlugs: sanitizeSlugList(d.selectedSlugs),
+          adminBroadcasts: d.adminBroadcasts !== false,
+          dailyReport24h: d.dailyReport24h !== false,
+          lang: d.lang === 'en' ? 'en' : 'ar',
+          updatedAt: incomingUpdated || new Date().toISOString(),
+        };
+        loaded += 1;
+      }
+    }
+    if (loaded > 0) schedulePushFlush();
+    return { ok: true, loaded };
+  } catch {
+    return { ok: false, loaded: 0 };
+  }
+}
+
+export async function flushAnalyticsToFirestore(
+  force = false
+): Promise<{ ok: boolean; dailySaved: boolean; hourlySaved: boolean }> {
+  loadStoresFromDisk();
+  if (!hasFirestoreAdminCredentials()) {
+    return { ok: false, dailySaved: false, hourlySaved: false };
+  }
+  const now = Date.now();
+  if (!force && now - lastFirestoreFlushAt < 55_000) {
+    return { ok: false, dailySaved: false, hourlySaved: false };
+  }
+  lastFirestoreFlushAt = now;
+
+  const todayKey = getRiyadhDateKey(now);
+  const dayBucket = analyticsStore.daily[todayKey];
+  const latestHourly =
+    analyticsStore.hourly.length > 0
+      ? analyticsStore.hourly[analyticsStore.hourly.length - 1]
+      : null;
+
+  let dailySaved = false;
+  let hourlySaved = false;
+
+  if (dayBucket) {
+    const sortedTop = Object.values(dayBucket.streamers || {})
+      .sort((a, b) => b.peakViewers - a.peakViewers)
+      .slice(0, 3);
+    const dailyPayload: Record<string, unknown> = {
+      dayKey: todayKey,
+      peakViewers: Math.max(0, Math.round(dayBucket.peakViewers || 0)),
+      avgViewers: Math.max(0, Math.round(dayBucket.avgViewers || 0)),
+      activeChannelsMax: Math.max(0, Math.round(dayBucket.activeChannelsMax || 0)),
+      samplesCount: Math.max(1, Math.round(dayBucket.samplesCount || 1)),
+      totalLiveMinutes: Math.max(0, Math.round(dayBucket.totalLiveMinutes || 0)),
+      top1Slug: sortedTop[0]?.slug || '',
+      top1Name: sortedTop[0]?.displayName || '',
+      top1Peak: Math.max(0, Math.round(sortedTop[0]?.peakViewers || 0)),
+      top2Slug: sortedTop[1]?.slug || '',
+      top2Name: sortedTop[1]?.displayName || '',
+      top2Peak: Math.max(0, Math.round(sortedTop[1]?.peakViewers || 0)),
+      top3Slug: sortedTop[2]?.slug || '',
+      top3Name: sortedTop[2]?.displayName || '',
+      top3Peak: Math.max(0, Math.round(sortedTop[2]?.peakViewers || 0)),
+      updatedAt: new Date(now),
+      source: 'server-cron',
+    };
+    dailySaved = await adminUpsertFirestoreDoc('daily_stats', todayKey, dailyPayload);
+  }
+
+  if (latestHourly) {
+    const utcNow = new Date(now);
+    const utcHourKey = `${utcNow.getUTCFullYear()}-${String(utcNow.getUTCMonth() + 1).padStart(2, '0')}-${String(utcNow.getUTCDate()).padStart(2, '0')}T${String(utcNow.getUTCHours()).padStart(2, '0')}`;
+    const topHourly = Object.values(latestHourly.streamers || {}).sort(
+      (a, b) => b.peakViewers - a.peakViewers
+    )[0];
+    const snapPayload: Record<string, unknown> = {
+      hourKey: utcHourKey,
+      totalViewers: Math.max(0, Math.round(latestHourly.peakViewers || 0)),
+      activeCount: Math.max(0, Math.round(latestHourly.activeChannelsMax || 0)),
+      peakChannelSlug: topHourly?.slug || '',
+      peakChannelName: topHourly?.displayName || '',
+      peakChannelViewers: Math.max(0, Math.round(topHourly?.peakViewers || 0)),
+      capturedAt: new Date(now),
+      source: 'server-cron',
+    };
+    hourlySaved = await adminUpsertFirestoreDoc('stats_snapshots', utcHourKey, snapPayload);
+  }
+
+  return { ok: dailySaved || hourlySaved, dailySaved, hourlySaved };
+}
+

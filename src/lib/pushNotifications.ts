@@ -176,13 +176,34 @@ export async function subscribeDeviceToWebPush(prefs: ServerPushPreferencesPaylo
     return { ok: false, permission, reason: 'vapid-missing' };
   }
 
+  const appServerKey = urlBase64ToUint8Array(keyData.publicKey);
   let sub = await reg.pushManager.getSubscription();
+
+  // Check if existing subscription uses an outdated/mismatched VAPID key
+  if (sub && sub.options && sub.options.applicationServerKey) {
+    const existingBytes = new Uint8Array(sub.options.applicationServerKey);
+    const sameLength = existingBytes.length === appServerKey.length;
+    const sameKey =
+      sameLength && existingBytes.every((b, idx) => b === appServerKey[idx]);
+    if (!sameKey) {
+      try {
+        await sub.unsubscribe();
+      } catch {
+        // ignore unsubscribe errors before resubscribing
+      }
+      sub = null;
+    }
+  }
+
   if (!sub) {
-    const appServerKey = urlBase64ToUint8Array(keyData.publicKey);
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: appServerKey.buffer as ArrayBuffer,
-    });
+    try {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: appServerKey.buffer as ArrayBuffer,
+      });
+    } catch {
+      return { ok: false, permission, reason: 'push-subscribe-failed' };
+    }
   }
 
   const json = sub.toJSON();

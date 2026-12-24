@@ -1,16 +1,17 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { TRANSLATIONS } from '../../i18n/translations';
 import { CustomImagePlacement, Language, SiteConfig } from '../../types';
+import { ImageDropUpload } from '../ImageDropUpload';
 import {
-  compressImageFileToDataUrl,
+  AdminToggleRow,
   IMAGE_PLACEMENT_OPTIONS,
   sanitizeMediaUrl,
 } from './adminShared';
-import { AdminToggleRow } from './adminShared';
 
 interface AdminMediaTabProps {
   isAr: boolean;
   lang: Language;
+  uid?: string;
   cfgForm: SiteConfig;
   setCfgForm: React.Dispatch<React.SetStateAction<SiteConfig>>;
   savingConfig: boolean;
@@ -92,6 +93,7 @@ const FocalPointPad: React.FC<{
 
 const ImageUploadControl: React.FC<{
   isAr: boolean;
+  uid?: string;
   labelAr: string;
   labelEn: string;
   hintAr: string;
@@ -99,85 +101,31 @@ const ImageUploadControl: React.FC<{
   value: string;
   onChange: (nextUrl: string) => void;
   previewAspect?: string;
-}> = ({ isAr, labelAr, labelEn, hintAr, hintEn, value, onChange, previewAspect = 'h-28' }) => {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
+}> = ({ isAr, uid, labelAr, labelEn, hintAr, hintEn, value, onChange }) => {
   const cleanPreview = sanitizeMediaUrl(value);
-
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      const compressed = await compressImageFileToDataUrl(file);
-      onChange(compressed);
-    } catch (error) {
-      setErr(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="space-y-2.5 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="font-bold">{isAr ? labelAr : labelEn}</div>
-          <div className="text-[11px] opacity-70">{isAr ? hintAr : hintEn}</div>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            onChange={handleFile}
-            className="hidden"
-          />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => fileRef.current?.click()}
-            className="px-3 py-1.5 rounded-xl rf-btn-primary text-[11px] font-bold whitespace-nowrap"
-          >
-            {busy ? (isAr ? 'جاري الضغط...' : 'Compressing...') : isAr ? 'رفع صورة من جهازي' : 'Upload Image'}
-          </button>
-          {value && (
-            <button
-              type="button"
-              onClick={() => {
-                setErr(null);
-                onChange('');
-              }}
-              className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 text-rose-500 text-[11px] font-bold"
-            >
-              {isAr ? 'حذف' : 'Clear'}
-            </button>
-          )}
-        </div>
-      </div>
-
+      <ImageDropUpload
+        uid={uid}
+        folder="banners"
+        allowGif={false}
+        isAr={isAr}
+        label={isAr ? labelAr : labelEn}
+        hint={isAr ? `${hintAr} — اضغط للاختيار أو اسحب الصورة وأفلتها هنا` : `${hintEn} — tap to upload or drag & drop`}
+        value={cleanPreview}
+        onUploaded={(nextUrl) => onChange(nextUrl)}
+        onClear={() => onChange('')}
+        previewShape="contain"
+      />
       <input
         type="url"
         dir="ltr"
         value={value}
-        onChange={(e) => {
-          setErr(null);
-          onChange(e.target.value);
-        }}
-        placeholder="https://... or upload an image file above"
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={isAr ? 'أو الصق رابط صورة مباشر https://...' : 'Or paste direct https:// image URL'}
         className="w-full px-3 py-2 rounded-xl bg-purple-50/90 dark:bg-[#190836]/80 border border-purple-200/80 dark:border-purple-300/20 font-tabular text-[11px]"
       />
-
-      {err && <div className="text-[11px] font-bold text-rose-400">{err}</div>}
-
-      {cleanPreview && (
-        <div className={`w-full ${previewAspect} rounded-2xl overflow-hidden border border-purple-300/25 bg-[#0D0D0F]`}>
-          <img src={cleanPreview} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-        </div>
-      )}
     </div>
   );
 };
@@ -185,6 +133,7 @@ const ImageUploadControl: React.FC<{
 export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
   isAr,
   lang,
+  uid,
   cfgForm,
   setCfgForm,
   savingConfig,
@@ -251,6 +200,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
 
         <ImageUploadControl
           isAr={isAr}
+          uid={uid}
           labelAr={`صورة الخانة #${slot}`}
           labelEn={`Slot #${slot} Image`}
           hintAr="ارفع صورة من جهازك (تُضغط تلقائياً) أو الصق رابط https://"
@@ -455,6 +405,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
         </h3>
         <ImageUploadControl
           isAr={isAr}
+          uid={uid}
           labelAr="صورة الشعار المخصص"
           labelEn="Logo Image"
           hintAr="اتركه فارغاً لاستخدام شعار RESPECT السداسي الافتراضي"
@@ -513,6 +464,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
         </h3>
         <ImageUploadControl
           isAr={isAr}
+          uid={uid}
           labelAr="صورة خلفية الهيرو"
           labelEn="Hero Backdrop Image"
           hintAr="استبدل صورة المسرح أو اجعلها احتياطية عند عدم توفر صورة بث"

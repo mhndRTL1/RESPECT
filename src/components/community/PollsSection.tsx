@@ -241,16 +241,37 @@ export const PollsSection: React.FC<PollsSectionProps> = ({ onOpenAuth, onSelect
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <label className="px-3 py-2 rounded-xl bg-[#08080B] border border-white/10 hover:border-[#9730FF]/50 text-xs text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer">
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const dropped = e.dataTransfer.files?.[0];
+                if (!dropped) return;
+                const synthetic = {
+                  target: { files: [dropped], value: '' },
+                } as unknown as React.ChangeEvent<HTMLInputElement>;
+                void handleCoverUpload(synthetic);
+              }}
+              className="px-3.5 py-2.5 rounded-xl bg-[#08080B] border border-dashed border-[#9730FF]/45 hover:border-[#9730FF] text-xs text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
               <ImageIcon className="w-3.5 h-3.5 text-[#C084FC]" />
-              <span>{uploadingCover ? 'جاري الرفع...' : coverUrl ? 'تغيير صورة الغلاف' : 'إرفاق غلاف (اختياري)'}</span>
+              <span>
+                {uploadingCover
+                  ? 'جاري الرفع...'
+                  : coverUrl
+                    ? 'تغيير صورة الغلاف (أو اسحب وأفلت)'
+                    : 'اختر صورة غلاف أو اسحبها هنا (اختياري)'}
+              </span>
               <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={handleCoverUpload} />
             </label>
             {coverUrl && (
               <button
                 type="button"
                 onClick={() => setCoverUrl('')}
-                className="text-xs text-rose-400 hover:underline"
+                className="text-xs text-rose-400 hover:underline cursor-pointer"
               >
                 إزالة الغلاف
               </button>

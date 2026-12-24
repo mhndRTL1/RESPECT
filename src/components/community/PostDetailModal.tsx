@@ -558,8 +558,26 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
                     </button>
                   </div>
                 )}
-                <div className="flex gap-2">
-                  <label className="min-h-[44px] min-w-[44px] rounded-xl bg-[#08080B] border border-white/10 hover:border-[#9730FF]/50 flex items-center justify-center text-zinc-300 cursor-pointer shrink-0">
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'copy';
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const dropped = e.dataTransfer.files?.[0];
+                    if (!dropped) return;
+                    const synthetic = {
+                      target: { files: [dropped], value: '' },
+                    } as unknown as React.ChangeEvent<HTMLInputElement>;
+                    void handleUploadCommentImage(synthetic);
+                  }}
+                  className="flex gap-2 rounded-xl border border-dashed border-transparent focus-within:border-[#9730FF]/40"
+                >
+                  <label
+                    title="اختر صورة أو اسحبها وأفلتها هنا"
+                    className="min-h-[44px] min-w-[44px] rounded-xl bg-[#08080B] border border-white/10 hover:border-[#9730FF]/50 flex items-center justify-center text-zinc-300 cursor-pointer shrink-0"
+                  >
                     {uploadingCommentMedia ? (
                       <Loader2 className="w-4 h-4 animate-spin text-[#9730FF]" />
                     ) : (
@@ -577,7 +595,24 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
                     maxLength={SCHEMA_LIMITS.COMMENT_MAX}
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
-                    placeholder="أضف تعليقك هنا..."
+                    onPaste={(e) => {
+                      const items = e.clipboardData?.items;
+                      if (!items) return;
+                      for (let i = 0; i < items.length; i += 1) {
+                        if (items[i].kind === 'file' && items[i].type.startsWith('image/')) {
+                          const file = items[i].getAsFile();
+                          if (file) {
+                            e.preventDefault();
+                            const synthetic = {
+                              target: { files: [file], value: '' },
+                            } as unknown as React.ChangeEvent<HTMLInputElement>;
+                            void handleUploadCommentImage(synthetic);
+                            break;
+                          }
+                        }
+                      }
+                    }}
+                    placeholder="أضف تعليقك أو اسحب صورة وأفلتها هنا..."
                     className="flex-1 min-h-[44px] rounded-xl bg-[#08080B] border border-white/10 focus:border-[#9730FF] focus:outline-none px-3.5 text-sm text-white placeholder:text-zinc-600"
                   />
                   <button

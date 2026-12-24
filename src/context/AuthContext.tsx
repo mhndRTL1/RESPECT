@@ -38,6 +38,11 @@ import {
   logFirestoreError,
 } from '../lib/firebase';
 import {
+  formatCooldownDuration,
+  getHandleCooldownState,
+  isFounderEmail,
+} from '../lib/identityPolicy';
+import {
   AdminRecord,
   FULL_ADMIN_PERMISSIONS,
   MemberSocialLinks,
@@ -307,6 +312,9 @@ function buildNormalizedUserPublic(
     ...(typeof base.followersCount === 'number' ? { followersCount: base.followersCount } : {}),
     ...(typeof base.referralCount === 'number' ? { referralCount: base.referralCount } : {}),
     ...(Array.isArray(base.claimedDailyQuests) ? { claimedDailyQuests: base.claimedDailyQuests } : {}),
+    ...(isFirestoreTimestamp(base.handleChangedAt) ? { handleChangedAt: base.handleChangedAt } : {}),
+    profileSetupDone:
+      typeof base.profileSetupDone === 'boolean' ? base.profileSetupDone : false,
     joinedAt: isFirestoreTimestamp(base.joinedAt) ? base.joinedAt : serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -807,6 +815,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? (snap.data() as Record<string, unknown>)
           : null;
 
+        const prevHandle =
+          typeof existingData?.handle === 'string' ? existingData.handle.toLowerCase() : '';
+        const isChangingHandle = Boolean(prevHandle && cleanHandle !== prevHandle);
+        const isExempt = isFounderEmail(firebaseUser.email);
+
+        if (isChangingHandle) {
+          if (!isExempt) {
+            const changedAtRaw = existingData?.handleChangedAt;
+            const changedAtMs = isFirestoreTimestamp(changedAtRaw)
+              ? changedAtRaw.toMillis()
+              : null;
+            const cooldown = getHandleCooldownState(changedAtMs, firebaseUser.email);
+            if (!cooldown.canChange) {
+              throw new Error(
+                `يمكن تغيير اليوزر مرة واحدة فقط كل يومين (48 ساعة). المتبقي: ${formatCooldownDuration(cooldown.msLeft, 'ar')}`
+              );
+            }
+          }
+
+          const dupSnap = await getDocs(
+            query(collection(db, 'usersPublic'), where('handle', '==', cleanHandle))
+          );
+          if (dupSnap.docs.some((d) => d.id !== firebaseUser.uid)) {
+            throw new Error(`اليوزر @${cleanHandle} مستخدم بالفعل من عضو آخر.`);
+          }
+        }
+
         if (!existingData || needsUserPublicMigration(existingData, firebaseUser, isAdmin)) {
           await setDoc(
             publicRef,
@@ -823,8 +858,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
+        if (isChangingHandle && !isExempt) {
+          updates.handleChangedAt = serverTimestamp();
+        }
         await updateDoc(publicRef, updates);
+
+        // Best-effort sync to users/{uid} when present
+        const userDocRef = doc(db, 'users', firebaseUser.uid);
+        const uSnap = await getDoc(userDocRef).catch(() => null);
+        if (uSnap && uSnap.exists()) {
+          const uPatch: Record<string, unknown> = {
+            displayName: cleanName,
+            updatedAt: serverTimestamp(),
+          };
+          if (isChangingHandle && /^[a-zA-Z0-9_]{3,24}$/.test(cleanHandle)) {
+            uPatch.username = cleanHandle;
+            uPatch.usernameWindowStart = serverTimestamp();
+            uPatch.usernameChangesInWindow = isExempt ? 0 : 1;
+          }
+          if (avatarUrl !== undefined && avatarUrl.length <= 500) {
+            uPatch.photoURL = avatarUrl;
+          }
+          await updateDoc(userDocRef, uPatch).catch(() => {});
+        }
       } catch (error) {
+        if (error instanceof Error && (error.message.includes('48 ساعة') || error.message.includes('مستخدم بالفعل'))) {
+          throw error;
+        }
         handleFirestoreError(error, OperationType.UPDATE, `usersPublic/${firebaseUser.uid}`);
       }
     },

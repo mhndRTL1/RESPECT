@@ -8,6 +8,10 @@ import {
   renderDailyReportDataUrl,
 } from '../lib/dailyReportCard';
 import {
+  detectPushEnvironment,
+  sendSelfTestPush,
+} from '../lib/pushNotifications';
+import {
   BellIcon,
   CheckIcon,
   CloseIcon,
@@ -51,9 +55,12 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   const [lightboxReport, setLightboxReport] = useState<DailyReportData | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [logoReady, setLogoReady] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const pushSupported = typeof window !== 'undefined' && 'Notification' in window;
-  const pushPermission = pushSupported ? Notification.permission : 'denied';
+  const pushEnv = detectPushEnvironment();
+  const pushSupported = pushEnv.notificationSupported;
+  const pushPermission = pushEnv.permission;
   const pushActive = pushEnabled && (!pushSupported || pushPermission === 'granted');
 
   useEffect(() => {
@@ -235,40 +242,115 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {!pushActive && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!pushActive ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setPushFeedback(null);
+                    const ok = await onRequestBrowserPush();
+                    if (ok) {
+                      setPushFeedback({
+                        ok: true,
+                        text: isAr
+                          ? 'تم تفعيل إشعارات الجهاز بنجاح! يمكنك الضغط على اختبار للتأكد.'
+                          : 'Device notifications enabled!',
+                      });
+                    } else {
+                      setPushFeedback({
+                        ok: false,
+                        text: pushEnv.isIOS && !pushEnv.isStandalone
+                          ? isAr
+                            ? 'على آيفون: ثبّت الموقع أولاً على الشاشة الرئيسية (مشاركة ← إضافة إلى الشاشة الرئيسية) لتعمل الإشعارات.'
+                            : 'On iOS: Add this app to your Home Screen first to enable push notifications.'
+                          : pushEnv.isIframe
+                            ? isAr
+                              ? 'الإشعارات لا تعمل داخل نافذة المعاينة؛ افتح الموقع مباشرة في متصفحك.'
+                              : 'Notifications require opening the app directly outside preview iframe.'
+                            : pushEnv.permission === 'denied'
+                              ? isAr
+                                ? 'تم رفض إذن الإشعارات من المتصفح. فعّله من أيقونة القفل بجانب الرابط ثم أعد المحاولة.'
+                                : 'Notification permission is blocked in your browser settings.'
+                              : isAr
+                                ? 'تعذر تفعيل الإشعارات الآن. تأكد من السماح بها في المتصفح وحاول مجدداً.'
+                                : 'Could not enable notifications right now.',
+                      });
+                    }
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 shadow-md shadow-purple-700/25 cursor-pointer"
+                >
+                  <BellIcon className="w-4 h-4" />
+                  <span>{t.notifPushEnable}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={testingPush}
+                  onClick={async () => {
+                    setTestingPush(true);
+                    setPushFeedback(null);
+                    const res = await sendSelfTestPush(lang);
+                    setTestingPush(false);
+                    setPushFeedback({
+                      ok: res.ok,
+                      text: res.ok
+                        ? isAr
+                          ? 'تم إرسال إشعار تجريبي لجهازك! يجب أن يظهر خلال ثوانٍ.'
+                          : 'Test notification sent to your device!'
+                        : isAr
+                          ? 'تعذر إرسال الإشعار التجريبي — أعد تفعيل الإشعارات لتحديث الربط مع الخادم.'
+                          : 'Could not send test push — try re-enabling notifications.',
+                    });
+                  }}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl rf-surface-soft hover:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <SparkIcon className="w-4 h-4" />
+                  <span>
+                    {testingPush
+                      ? isAr
+                        ? 'جاري الاختبار...'
+                        : 'Testing...'
+                      : isAr
+                        ? 'اختبار الإشعار'
+                        : 'Test Push'}
+                  </span>
+                </button>
+              )}
+
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={onMarkAllRead}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl rf-surface-soft text-xs font-bold hover:bg-emerald-500/15 hover:text-emerald-500 transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckIcon className="w-4 h-4" />
+                  <span>{t.markAllRead}</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => void onRequestBrowserPush()}
-                className="min-h-[40px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 shadow-md shadow-purple-700/25"
+                onClick={onOpenNotificationSettings}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl rf-surface-soft hover:bg-purple-500/15 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <BellIcon className="w-4 h-4" />
-                <span>{t.notifPushEnable}</span>
+                <SettingsIcon className="w-4 h-4 text-[#7A00FF] dark:text-[#C9A8FF]" />
+                <span>{isAr ? 'الإعدادات' : 'Settings'}</span>
               </button>
-            )}
-
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={onMarkAllRead}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl rf-surface-soft text-xs font-bold hover:bg-emerald-500/15 hover:text-emerald-500 transition-colors flex items-center gap-1.5"
-              >
-                <CheckIcon className="w-4 h-4" />
-                <span>{t.markAllRead}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onOpenNotificationSettings}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl rf-surface-soft hover:bg-purple-500/15 text-xs font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <SettingsIcon className="w-4 h-4 text-[#7A00FF] dark:text-[#C9A8FF]" />
-              <span>{isAr ? 'الإعدادات' : 'Settings'}</span>
-            </button>
+            </div>
           </div>
+
+          {pushFeedback && (
+            <div
+              className={`relative mt-3.5 px-3.5 py-2.5 rounded-2xl border text-xs font-semibold ${
+                pushFeedback.ok
+                  ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-amber-500/15 border-amber-400/35 text-amber-800 dark:text-amber-200'
+              }`}
+            >
+              {pushFeedback.text}
+            </div>
+          )}
         </div>
-      </div>
 
       {/* شريط الفلترة الانسيابي */}
       <div className="flex items-center gap-1.5 p-1.5 rounded-2xl rf-surface-soft overflow-x-auto no-scrollbar">
@@ -342,8 +424,8 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 key={n.id}
                 className={`relative overflow-hidden rounded-2xl border p-4 sm:p-5 space-y-3.5 transition-all ${
                   n.isRead
-                    ? 'rf-surface border-white/10 opacity-90 hover:opacity-100'
-                    : 'bg-gradient-to-br from-[#231043]/90 via-[#181029]/95 to-[#12101D]/95 border-purple-400/45 shadow-lg shadow-purple-950/30'
+                    ? 'rf-surface border-purple-200/50 dark:border-white/10 opacity-90 hover:opacity-100'
+                    : 'bg-gradient-to-br from-purple-100/95 via-white/95 to-purple-50/90 dark:from-[#231043]/90 dark:via-[#181029]/95 dark:to-[#12101D]/95 border-purple-400/50 shadow-lg shadow-purple-900/10 dark:shadow-purple-950/30'
                 }`}
               >
                 {/* شريط التمييز الجانبي للإشعارات غير المقروءة */}
@@ -371,7 +453,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
 
                     <h2
                       className={`text-sm sm:text-[15px] font-extrabold leading-snug ${
-                        n.isRead ? 'text-[#28124D] dark:text-[#EDE8F7]' : 'text-white'
+                        n.isRead
+                          ? 'text-[#28124D] dark:text-[#EDE8F7]'
+                          : 'text-[#1E0E3B] dark:text-white'
                       }`}
                     >
                       {n.title}
@@ -380,7 +464,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                     {n.body && (
                       <p
                         className={`text-xs sm:text-[13px] leading-relaxed ${
-                          n.isRead ? 'text-[#5A4280] dark:text-[#BDB4D6]' : 'text-[#DED5F5]'
+                          n.isRead
+                            ? 'text-[#5A4280] dark:text-[#BDB4D6]'
+                            : 'text-[#3F2868] dark:text-[#DED5F5]'
                         }`}
                       >
                         {n.body}

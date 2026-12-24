@@ -714,8 +714,26 @@ export const QASection: React.FC<QASectionProps> = ({
                             </button>
                           </div>
                         )}
-                        <div className="flex items-center gap-2">
-                          <label className="min-h-[42px] min-w-[42px] rounded-xl bg-[#19181F] border border-white/10 flex items-center justify-center text-zinc-300 cursor-pointer shrink-0">
+                        <div
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'copy';
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const dropped = e.dataTransfer.files?.[0];
+                            if (!dropped) return;
+                            const synthetic = {
+                              target: { files: [dropped], value: '' },
+                            } as unknown as React.ChangeEvent<HTMLInputElement>;
+                            void handleUploadReplyImage(q.id, synthetic);
+                          }}
+                          className="flex items-center gap-2"
+                        >
+                          <label
+                            title="اختر صورة أو اسحبها وأفلتها هنا"
+                            className="min-h-[42px] min-w-[42px] rounded-xl bg-[#19181F] border border-white/10 hover:border-[#9730FF]/50 flex items-center justify-center text-zinc-300 cursor-pointer shrink-0"
+                          >
                             {uploadingReplyMediaId === q.id ? (
                               <Loader2 className="w-4 h-4 animate-spin text-[#9730FF]" />
                             ) : (
@@ -735,7 +753,24 @@ export const QASection: React.FC<QASectionProps> = ({
                             onChange={(e) =>
                               setReplyDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))
                             }
-                            placeholder="اكتب ردك على السؤال..."
+                            onPaste={(e) => {
+                              const items = e.clipboardData?.items;
+                              if (!items) return;
+                              for (let i = 0; i < items.length; i += 1) {
+                                if (items[i].kind === 'file' && items[i].type.startsWith('image/')) {
+                                  const file = items[i].getAsFile();
+                                  if (file) {
+                                    e.preventDefault();
+                                    const synthetic = {
+                                      target: { files: [file], value: '' },
+                                    } as unknown as React.ChangeEvent<HTMLInputElement>;
+                                    void handleUploadReplyImage(q.id, synthetic);
+                                    break;
+                                  }
+                                }
+                              }
+                            }}
+                            placeholder="اكتب ردك أو اسحب صورة وأفلتها هنا..."
                             className="flex-1 min-h-[42px] rounded-xl bg-[#19181F] border border-white/10 focus:border-[#9730FF] focus:outline-none px-3.5 text-xs sm:text-sm text-white placeholder:text-zinc-500"
                           />
                           <button

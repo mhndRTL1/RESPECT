@@ -229,7 +229,20 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                   type="button"
                   disabled={uploading || images.length >= 3}
                   onClick={() => fileRef.current?.click()}
-                  className="min-h-[36px] px-3 rounded-xl bg-[#0C0A14] hover:bg-white/5 border border-white/15 text-xs font-semibold text-[#C9A8FF] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'copy';
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const dropped = e.dataTransfer.files?.[0];
+                    if (!dropped) return;
+                    const synthetic = {
+                      target: { files: [dropped], value: '' },
+                    } as unknown as React.ChangeEvent<HTMLInputElement>;
+                    void handleUpload(synthetic);
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-[#0C0A14] hover:bg-white/5 border border-dashed border-purple-400/35 hover:border-[#9730FF] text-xs font-semibold text-[#C9A8FF] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors"
                 >
                   {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImagePlus className="w-3.5 h-3.5" />}
                   <span>

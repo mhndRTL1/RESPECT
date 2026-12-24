@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { KickStreamItem, Language } from '../../types';
 import { AuthProvider, useAuth } from '../../context/AuthContext';
+import { ProfileSetupModal } from '../ProfileSetupModal';
 import { CommunityProvider, useCommunity } from '../../context/CommunityContext';
 import { RespectLogo } from './RespectLogo';
 import { GroupChatView } from './GroupChatView';
@@ -441,6 +442,16 @@ const CommunityHubInner: React.FC<{
             </p>
           </div>
         </div>
+      )}
+
+      {firebaseUser && isVerified && userPublic && userPublic.profileSetupDone === false && (
+        <ProfileSetupModal
+          open
+          user={firebaseUser}
+          userPublic={userPublic}
+          lang={lang}
+          onComplete={() => {}}
+        />
       )}
     </section>
   );

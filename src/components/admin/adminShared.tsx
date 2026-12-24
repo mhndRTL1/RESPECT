@@ -157,6 +157,7 @@ export function sanitizeMediaUrl(val: unknown, maxLen = 55000): string {
   if (!trimmed || trimmed.length > maxLen) return '';
   if (trimmed.startsWith('https://')) return trimmed;
   if (trimmed.startsWith('/assets/')) return trimmed;
+  if (/^\/api\/media\/[a-zA-Z0-9_-]{3,80}$/.test(trimmed)) return trimmed;
   if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
     return trimmed;
   }

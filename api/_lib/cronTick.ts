@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  flushAnalyticsToFirestore,
   hydrateAnalyticsFromFirestore,
+  hydratePushSubscriptionsFromFirestore,
   triggerDailyReportCheck,
 } from './analyticsAndPush.ts';
 import { refreshFullRosterSnapshot, setSecurityHeaders } from './kickShared.ts';
@@ -37,14 +39,16 @@ function extractProvidedSecret(req: IncomingMessage): string {
     return headerSecret.trim();
   }
 
-  try {
-    const parsedUrl = new URL(req.url || '/api/cron/tick', 'http://localhost');
-    const querySecret = parsedUrl.searchParams.get('secret');
-    if (querySecret && querySecret.trim()) {
-      return querySecret.trim();
+  if (process.env.ALLOW_CRON_QUERY_SECRET === 'true') {
+    try {
+      const parsedUrl = new URL(req.url || '/api/cron/tick', 'http://localhost');
+      const querySecret = parsedUrl.searchParams.get('secret');
+      if (querySecret && querySecret.trim()) {
+        return querySecret.trim();
+      }
+    } catch {
+      // ignore malformed URL
     }
-  } catch {
-    // ignore malformed URL
   }
 
   return '';
@@ -117,11 +121,17 @@ export async function handleCronTickRequest(
   lastTickAt = now;
 
   try {
-    await withTimeout(hydrateAnalyticsFromFirestore(false), 2_500, {
-      ok: false,
-      daysMerged: 0,
-      snapshotsMerged: 0,
-    });
+    await Promise.all([
+      withTimeout(hydrateAnalyticsFromFirestore(false), 2_500, {
+        ok: false,
+        daysMerged: 0,
+        snapshotsMerged: 0,
+      }),
+      withTimeout(hydratePushSubscriptionsFromFirestore(false), 2_000, {
+        ok: false,
+        loaded: 0,
+      }),
+    ]);
 
     const streams = await withTimeout(refreshFullRosterSnapshot(true), ROSTER_TIMEOUT_MS, []);
     const liveCount = streams.filter((s) => s.isLive).length;
@@ -130,6 +140,12 @@ export async function handleCronTickRequest(
     const dailyResult = await withTimeout(triggerDailyReportCheck(false, true), 4_000, {
       triggered: false,
       report: null as unknown as Awaited<ReturnType<typeof triggerDailyReportCheck>>['report'],
+    });
+
+    const persistResult = await withTimeout(flushAnalyticsToFirestore(true), 3_000, {
+      ok: false,
+      dailySaved: false,
+      hourlySaved: false,
     });
 
     const completedAt = new Date().toISOString();
@@ -148,6 +164,7 @@ export async function handleCronTickRequest(
         authProtected,
         liveCount,
         totalChannels,
+        persistedToFirestore: persistResult.ok,
         dailyReportTriggered: Boolean(dailyResult.triggered),
         pushSent: dailyResult.pushResult?.sent ?? 0,
         timestamp: completedAt,

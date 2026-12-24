@@ -1,4 +1,26 @@
-// RESPECT ZONE — Modern Background Web Push & Deep-Link Notification Handler
+// RESPECT ZONE — Reliable Background Web Push & Deep-Link Notification Handler
+
+const ALLOWED_IMAGE_HOSTS = [
+  'images.kick.com',
+  'files.kick.com',
+  'web.kick.com',
+  'kick.com',
+];
+
+function isSafePushImageUrl(raw) {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_IMAGE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+}
 
 self.addEventListener('push', (event) => {
   let payload = {
@@ -27,9 +49,12 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const slug = typeof payload.channelSlug === 'string' ? payload.channelSlug.trim().toLowerCase() : '';
+  const slug =
+    typeof payload.channelSlug === 'string'
+      ? payload.channelSlug.trim().toLowerCase()
+      : '';
   const targetUrl =
-    typeof payload.url === 'string' && payload.url.startsWith('/')
+    typeof payload.url === 'string' && payload.url.startsWith('/') && !payload.url.startsWith('//')
       ? payload.url
       : slug
         ? `/${encodeURIComponent(slug)}`
@@ -61,11 +86,13 @@ self.addEventListener('push', (event) => {
     },
   };
 
-  if (typeof payload.image === 'string' && payload.image.startsWith('/')) {
-    options.image = payload.image;
+  if (isSafePushImageUrl(payload.image)) {
+    options.image = payload.image.trim();
   }
 
-  event.waitUntil(self.registration.showNotification(payload.title || 'RESPECT ZONE', options));
+  event.waitUntil(
+    self.registration.showNotification(payload.title || 'RESPECT ZONE', options)
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -76,15 +103,31 @@ self.addEventListener('notificationclick', (event) => {
 
   const rawUrl =
     (event.notification.data && event.notification.data.url) || '/?view=notifications';
-  const targetUrl = typeof rawUrl === 'string' && rawUrl.startsWith('/') ? rawUrl : '/';
+  const targetUrl =
+    typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')
+      ? rawUrl
+      : '/?view=notifications';
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients) => {
       const origin = self.location.origin;
       const fullUrl = new URL(targetUrl, origin).href;
       for (const client of windowClients) {
         if (client.url.startsWith(origin) && 'focus' in client) {
-          return client.navigate(fullUrl).then((navigated) => (navigated || client).focus());
+          try {
+            const navigated = 'navigate' in client ? await client.navigate(fullUrl) : client;
+            if (navigated && 'focus' in navigated) {
+              return navigated.focus();
+            }
+          } catch {
+            // Fallback to postMessage + focus
+            try {
+              client.postMessage({ type: 'RZ_NAVIGATE', url: targetUrl });
+            } catch {
+              // ignore
+            }
+          }
+          return client.focus();
         }
       }
       if (self.clients.openWindow) {
@@ -92,5 +135,34 @@ self.addEventListener('notificationclick', (event) => {
       }
       return undefined;
     })
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const keyRes = await fetch('/api/push/vapid-public-key', { cache: 'no-store' });
+        if (!keyRes.ok) return;
+        const keyData = await keyRes.json();
+        if (!keyData || !keyData.publicKey) return;
+        const padding = '='.repeat((4 - (keyData.publicKey.length % 4)) % 4);
+        const base64 = (keyData.publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const raw = atob(base64);
+        const keyBytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i += 1) keyBytes[i] = raw.charCodeAt(i);
+        const newSub = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: keyBytes.buffer,
+        });
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subscription: newSub.toJSON(), preferences: { mode: 'all', adminBroadcasts: true, dailyReport24h: true, lang: 'ar' } }),
+        });
+      } catch {
+        // Silent recovery attempt
+      }
+    })()
   );
 });

@@ -2061,7 +2061,20 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
               {showMemeSubmitForm && (
                 <form
                   onSubmit={handleSubmitCommunityMeme}
-                  className="rounded-xl bg-[#13121A] border border-white/10 p-2.5 space-y-2"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'copy';
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const dropped = e.dataTransfer.files?.[0];
+                    if (!dropped) return;
+                    const synthetic = {
+                      target: { files: [dropped], value: '' },
+                    } as unknown as React.ChangeEvent<HTMLInputElement>;
+                    void handleMemeFileUpload(synthetic);
+                  }}
+                  className="rounded-xl bg-[#13121A] border border-dashed border-[#9730FF]/35 p-2.5 space-y-2"
                 >
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
@@ -2326,7 +2339,39 @@ export const GroupChatView: React.FC<GroupChatViewProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-end gap-1.5 rounded-2xl bg-[#13121A] border border-white/12 focus-within:border-[#9730FF]/70 px-2 py-1.5 transition-colors">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'copy';
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const dropped = e.dataTransfer.files?.[0];
+                      if (!dropped) return;
+                      const synthetic = {
+                        target: { files: [dropped], value: '' },
+                      } as unknown as React.ChangeEvent<HTMLInputElement>;
+                      void handleFileChange(synthetic);
+                    }}
+                    onPaste={(e) => {
+                      const items = e.clipboardData?.items;
+                      if (!items) return;
+                      for (let i = 0; i < items.length; i += 1) {
+                        if (items[i].kind === 'file' && items[i].type.startsWith('image/')) {
+                          const file = items[i].getAsFile();
+                          if (file) {
+                            e.preventDefault();
+                            const synthetic = {
+                              target: { files: [file], value: '' },
+                            } as unknown as React.ChangeEvent<HTMLInputElement>;
+                            void handleFileChange(synthetic);
+                            break;
+                          }
+                        }
+                      }
+                    }}
+                    className="flex items-end gap-1.5 rounded-2xl bg-[#13121A] border border-white/12 focus-within:border-[#9730FF]/70 px-2 py-1.5 transition-colors"
+                  >
                     <input
                       ref={fileInputRef}
                       type="file"

@@ -159,6 +159,8 @@ export interface UserPublic {
   followersCount?: number;
   referralCount?: number;
   claimedDailyQuests?: string[];
+  handleChangedAt?: Timestamp;
+  profileSetupDone?: boolean;
   joinedAt?: Timestamp;
   updatedAt?: Timestamp;
 }
