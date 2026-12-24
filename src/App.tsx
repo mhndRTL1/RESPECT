@@ -25,6 +25,11 @@ import {
   logFirestoreError,
   OperationType,
 } from './lib/firebase';
+import {
+  isAllowedProfileImageUrl,
+  isFounderEmail,
+  USERNAME_COOLDOWN_MS,
+} from './lib/identityPolicy';
 import { sortRespectStreams } from './data/respectRoster';
 import { playUISound } from './lib/audio';
 import {
@@ -490,6 +495,7 @@ function RespectFansApp() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [needsOnboardingSetup, setNeedsOnboardingSetup] = useState(false);
   const [onboardingPublicDoc, setOnboardingPublicDoc] = useState<import('./types/community').UserPublic | null>(null);
+  const healedProfileUidRef = useRef<string | null>(null);
 
   const [adminRosterEntries, setAdminRosterEntries] = useState<RespectStreamerEntry[]>([]);
   const [streams, setStreams] = useState<KickStreamItem[]>(() =>
@@ -1088,6 +1094,75 @@ function RespectFansApp() {
     );
     return unsub;
   }, [user]);
+
+  const effectiveUserProfile = useMemo<UserProfile | null>(() => {
+    if (!userProfile) return null;
+    if (!onboardingPublicDoc || onboardingPublicDoc.profileSetupDone === false) {
+      return userProfile;
+    }
+    const pubName = (onboardingPublicDoc.displayName || '').trim();
+    const pubHandle = (onboardingPublicDoc.handle || '').trim().toLowerCase();
+    const pubAvatar = (onboardingPublicDoc.avatarUrl || '').trim();
+    return {
+      ...userProfile,
+      displayName: pubName || userProfile.displayName,
+      username: /^[a-zA-Z0-9_]{3,24}$/.test(pubHandle)
+        ? pubHandle
+        : userProfile.username,
+      photoURL:
+        pubAvatar && isAllowedProfileImageUrl(pubAvatar)
+          ? pubAvatar
+          : userProfile.photoURL,
+    };
+  }, [userProfile, onboardingPublicDoc]);
+
+  // One-time auto-heal for existing accounts where users/{uid} drifted from completed usersPublic/{uid}
+  useEffect(() => {
+    if (!user || !user.emailVerified || !userProfile || !onboardingPublicDoc) return;
+    if (onboardingPublicDoc.profileSetupDone !== true) return;
+    if (healedProfileUidRef.current === user.uid) return;
+
+    const pubName = (onboardingPublicDoc.displayName || '').trim().slice(0, 80);
+    const pubHandle = (onboardingPublicDoc.handle || '').trim().toLowerCase();
+    const pubAvatar = (onboardingPublicDoc.avatarUrl || '').trim();
+
+    const currentName = (userProfile.displayName || '').trim();
+    const currentHandle = (userProfile.username || '').trim().toLowerCase();
+    const currentAvatar = (userProfile.photoURL || '').trim();
+
+    const patch: Record<string, unknown> = {};
+    if (pubName && pubName !== currentName) {
+      patch.displayName = pubName;
+    }
+    if (pubAvatar && isAllowedProfileImageUrl(pubAvatar) && pubAvatar !== currentAvatar) {
+      patch.photoURL = pubAvatar;
+    }
+
+    if (/^[a-zA-Z0-9_]{3,24}$/.test(pubHandle) && pubHandle !== currentHandle) {
+      const isFounder = isFounderEmail(user.email);
+      const ws = userProfile.usernameWindowStart as unknown;
+      const wsMs =
+        ws instanceof Date
+          ? ws.getTime()
+          : ws && typeof (ws as { toMillis?: () => number }).toMillis === 'function'
+            ? (ws as { toMillis: () => number }).toMillis()
+            : 0;
+      const cooldownExpired = !wsMs || Date.now() >= wsMs + USERNAME_COOLDOWN_MS;
+      if (isFounder || (userProfile.usernameChangesInWindow ?? 0) === 0 || cooldownExpired) {
+        patch.username = pubHandle;
+        patch.usernameWindowStart = serverTimestamp();
+        patch.usernameChangesInWindow = isFounder ? 0 : 1;
+      }
+    }
+
+    healedProfileUidRef.current = user.uid;
+    if (Object.keys(patch).length === 0) return;
+
+    patch.updatedAt = serverTimestamp();
+    updateDoc(doc(db, 'users', user.uid), patch).catch((err) => {
+      logFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+    });
+  }, [user, userProfile, onboardingPublicDoc]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -2965,8 +3040,8 @@ function RespectFansApp() {
               >
                 {user ? (
                   <UserAvatar
-                    photoURL={userProfile?.photoURL || user.photoURL || undefined}
-                    preset={userProfile?.avatarPreset || 'royal'}
+                    photoURL={effectiveUserProfile?.photoURL || user.photoURL || undefined}
+                    preset={effectiveUserProfile?.avatarPreset || 'royal'}
                     className="w-7 h-7 rounded-lg"
                   />
                 ) : (
@@ -3068,12 +3143,12 @@ function RespectFansApp() {
                   }`}
                 >
                   <UserAvatar
-                    photoURL={userProfile?.photoURL || user.photoURL || undefined}
-                    preset={userProfile?.avatarPreset || 'royal'}
+                    photoURL={effectiveUserProfile?.photoURL || user.photoURL || undefined}
+                    preset={effectiveUserProfile?.avatarPreset || 'royal'}
                     className="w-6 h-6 rounded-lg"
                   />
                   <span className="text-xs font-bold max-w-[96px] truncate">
-                    {userProfile?.displayName?.split(' ')[0] ||
+                    {effectiveUserProfile?.displayName?.split(' ')[0] ||
                       user.displayName?.split(' ')[0] ||
                       t.navProfile}
                   </span>
@@ -3333,7 +3408,7 @@ function RespectFansApp() {
               {view === 'profile' && (
                 <ProfileView
                   user={user}
-                  profile={userProfile}
+                  profile={effectiveUserProfile}
                   favorites={favorites}
                   history={history}
                   lang={lang}
@@ -3350,7 +3425,7 @@ function RespectFansApp() {
                   siteConfig={siteConfig}
                   streams={streams}
                   user={user}
-                  profile={userProfile}
+                  profile={effectiveUserProfile}
                   lang={lang}
                   onUpdateSettings={handleUpdateSettings}
                   onEnableWebPush={handleRequestBrowserPush}
@@ -3646,13 +3721,13 @@ function RespectFansApp() {
                     className="flex items-center gap-3 min-w-0 text-start flex-1 p-2 rounded-2xl rf-surface-soft"
                   >
                     <UserAvatar
-                      photoURL={userProfile?.photoURL || user.photoURL || undefined}
-                      preset={userProfile?.avatarPreset || 'royal'}
+                      photoURL={effectiveUserProfile?.photoURL || user.photoURL || undefined}
+                      preset={effectiveUserProfile?.avatarPreset || 'royal'}
                       className="w-10 h-10 rounded-xl shrink-0"
                     />
                     <div className="min-w-0">
                       <div className="font-display-rf text-sm font-extrabold truncate">
-                        {userProfile?.displayName || user.displayName || t.navProfile}
+                        {effectiveUserProfile?.displayName || user.displayName || t.navProfile}
                       </div>
                       <div className="text-[11px] opacity-70 truncate">
                         {user.email || (isAr ? 'عضو ريسبكت' : 'Respect Member')}
@@ -3940,7 +4015,7 @@ function RespectFansApp() {
             open={channelRequestModalOpen}
             lang={lang}
             user={user}
-            userDisplayName={userProfile?.displayName || user?.displayName || ''}
+            userDisplayName={effectiveUserProfile?.displayName || user?.displayName || ''}
             isAdmin={isAdmin}
             onClose={() => setChannelRequestModalOpen(false)}
             onRequireSignIn={() => setAuthModalOpen(true)}
@@ -4004,7 +4079,7 @@ function RespectFansApp() {
           <ViewerCardModal
             open={viewerCardOpen}
             lang={lang}
-            displayName={userProfile?.displayName || user?.displayName || (isAr ? 'مشاهد ريسبكت' : 'Respect Viewer')}
+            displayName={effectiveUserProfile?.displayName || user?.displayName || (isAr ? 'مشاهد ريسبكت' : 'Respect Viewer')}
             watchMinutes={userProfile?.watchMinutes || 0}
             favorites={favorites}
             onClose={() => setViewerCardOpen(false)}

@@ -855,23 +855,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 : {}),
             })
           );
-          return;
+        } else {
+          if (isChangingHandle && !isExempt) {
+            updates.handleChangedAt = serverTimestamp();
+          }
+          await updateDoc(publicRef, updates);
         }
 
-        if (isChangingHandle && !isExempt) {
-          updates.handleChangedAt = serverTimestamp();
-        }
-        await updateDoc(publicRef, updates);
-
-        // Best-effort sync to users/{uid} when present
+        // Always keep users/{uid} synchronized with usersPublic/{uid}
         const userDocRef = doc(db, 'users', firebaseUser.uid);
         const uSnap = await getDoc(userDocRef).catch(() => null);
         if (uSnap && uSnap.exists()) {
+          const uData = uSnap.data();
           const uPatch: Record<string, unknown> = {
             displayName: cleanName,
             updatedAt: serverTimestamp(),
           };
-          if (isChangingHandle && /^[a-zA-Z0-9_]{3,24}$/.test(cleanHandle)) {
+          if (
+            uData.username !== cleanHandle &&
+            /^[a-zA-Z0-9_]{3,24}$/.test(cleanHandle)
+          ) {
             uPatch.username = cleanHandle;
             uPatch.usernameWindowStart = serverTimestamp();
             uPatch.usernameChangesInWindow = isExempt ? 0 : 1;
@@ -879,13 +882,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (avatarUrl !== undefined && avatarUrl.length <= 500) {
             uPatch.photoURL = avatarUrl;
           }
-          await updateDoc(userDocRef, uPatch).catch(() => {});
+          await updateDoc(userDocRef, uPatch).catch((syncErr) => {
+            logFirestoreError(syncErr, OperationType.UPDATE, `users/${firebaseUser.uid}`);
+          });
         }
       } catch (error) {
-        if (error instanceof Error && (error.message.includes('48 ساعة') || error.message.includes('مستخدم بالفعل'))) {
+        if (
+          error instanceof Error &&
+          (error.message.includes('48 ساعة') || error.message.includes('مستخدم بالفعل'))
+        ) {
           throw error;
         }
-        handleFirestoreError(error, OperationType.UPDATE, `usersPublic/${firebaseUser.uid}`);
+        logFirestoreError(error, OperationType.UPDATE, `usersPublic/${firebaseUser.uid}`);
+        throw new Error('تعذر حفظ بيانات الحساب الآن. تأكد من تأكيد بريدك الإلكتروني وصلاحية حسابك.');
       }
     },
     [firebaseUser, isAdmin]
@@ -1062,7 +1071,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         await updateDoc(doc(db, 'usersPublic', firebaseUser.uid), payload);
       } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, `usersPublic/${firebaseUser.uid}`);
+        logFirestoreError(error, OperationType.UPDATE, `usersPublic/${firebaseUser.uid}`);
+        throw new Error('تعذر حفظ التخصيصات الإضافية. تأكد من تأكيد بريدك الإلكتروني وأعد المحاولة.');
       }
     },
     [firebaseUser]
@@ -1131,8 +1141,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const earnedXp = 25 + Math.min(35, nextStreak * 3);
     const earnedPoints = 25 + Math.min(30, nextStreak * 2);
 
-    const nextXp = (userPublic?.xp ?? 0) + earnedXp;
+    const nextXp = Math.max(0, Math.round((userPublic?.xp ?? 0) + earnedXp));
     const { level } = computeLevelFromXp(nextXp);
+    const nextPoints = Math.max(0, Math.round((userPublic?.respectPoints ?? 0) + earnedPoints));
     const badges = Array.from(
       new Set([
         ...(userPublic?.badges || []),
@@ -1148,16 +1159,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ])
     ).slice(0, 10);
 
-    await updateDoc(doc(db, 'usersPublic', firebaseUser.uid), {
-      xp: nextXp,
-      level,
-      respectPoints: (userPublic?.respectPoints ?? 0) + earnedPoints,
-      streakDays: nextStreak,
-      lastCheckInDay: today,
-      badges,
-      claimedDailyQuests,
-      updatedAt: serverTimestamp(),
-    });
+    try {
+      await updateDoc(doc(db, 'usersPublic', firebaseUser.uid), {
+        xp: nextXp,
+        level: Math.max(1, Math.round(level)),
+        respectPoints: nextPoints,
+        streakDays: Math.max(1, Math.round(nextStreak)),
+        lastCheckInDay: today,
+        badges,
+        claimedDailyQuests,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      logFirestoreError(error, OperationType.UPDATE, `usersPublic/${firebaseUser.uid}`);
+      throw new Error('تعذر تسجيل الحضور اليومي حالياً. تأكد من تأكيد بريدك الإلكتروني وعدم تقييد الحساب.');
+    }
 
     return { streakDays: nextStreak, earnedXp, earnedPoints };
   }, [firebaseUser, userPublic]);
@@ -1183,12 +1199,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (balance < item.cost) {
         throw new Error(`تحتاج إلى ${item.cost} نقطة Respect (رصيدك الحالي ${balance}).`);
       }
-      await updateDoc(doc(db, 'usersPublic', firebaseUser.uid), {
-        respectPoints: balance - item.cost,
-        unlockedShopIds: [...unlocked, itemId].slice(0, 40),
-        ...(item.kind === 'frame' ? { equippedFrame: itemId } : { equippedColor: itemId }),
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await updateDoc(doc(db, 'usersPublic', firebaseUser.uid), {
+          respectPoints: Math.max(0, Math.round(balance - item.cost)),
+          unlockedShopIds: [...unlocked, itemId].slice(0, 40),
+          ...(item.kind === 'frame' ? { equippedFrame: itemId } : { equippedColor: itemId }),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        logFirestoreError(error, OperationType.UPDATE, `usersPublic/${firebaseUser.uid}`);
+        throw new Error('تعذر إتمام الشراء من المتجر الآن. تحقق من صلاحيات الحساب وأعد المحاولة.');
+      }
     },
     [firebaseUser, userPublic, updateProfileExtras]
   );
@@ -1251,7 +1272,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         claimed: false,
         createdAt: serverTimestamp(),
       });
-      await batch.commit();
+      try {
+        await batch.commit();
+      } catch (error) {
+        logFirestoreError(error, OperationType.WRITE, `pointGifts/${giftId}`);
+        throw new Error('تعذر إرسال هدية النقاط حالياً. تأكد من صلاحية حسابك وأعد المحاولة.');
+      }
       return { toName: targetUser.displayName, amount: cleanAmt };
     },
     [firebaseUser, userPublic, isBanned, isMuted]

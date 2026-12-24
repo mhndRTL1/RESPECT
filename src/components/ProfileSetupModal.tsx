@@ -13,7 +13,8 @@ import {
   where,
 } from 'firebase/firestore';
 import { CheckCircle2, Loader2, Sparkles, User as UserIcon } from 'lucide-react';
-import { db } from '../lib/firebase';
+import { db, logFirestoreError, OperationType } from '../lib/firebase';
+import { isFounderEmail } from '../lib/identityPolicy';
 import { ImageDropUpload } from './ImageDropUpload';
 import { SCHEMA_LIMITS, UserPublic } from '../types/community';
 
@@ -140,24 +141,34 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
         await updateDoc(publicRef, publicPatch);
       }
 
-      // Sync to users/{uid} if that doc already exists
+      // Sync to users/{uid} with valid rate-limit metadata so both profiles stay identical
       const userDocRef = doc(db, 'users', user.uid);
       const userSnap = await getDoc(userDocRef).catch(() => null);
       if (userSnap && userSnap.exists()) {
+        const uData = userSnap.data();
+        const isFounder = isFounderEmail(user.email);
         const userPatch: Record<string, unknown> = {
           displayName: cleanName,
-          username: cleanHandle,
           updatedAt: serverTimestamp(),
         };
+        if (uData.username !== cleanHandle) {
+          userPatch.username = cleanHandle;
+          userPatch.usernameWindowStart = serverTimestamp();
+          userPatch.usernameChangesInWindow = isFounder ? 0 : 1;
+        }
         if (avatarUrl.trim() && avatarUrl.trim().length <= 500) {
           userPatch.photoURL = avatarUrl.trim();
         }
-        await updateDoc(userDocRef, userPatch).catch(() => {});
+        await updateDoc(userDocRef, userPatch).catch((syncErr) => {
+          logFirestoreError(syncErr, OperationType.UPDATE, `users/${user.uid}`);
+        });
       }
 
       await updateProfile(user, {
         displayName: cleanName,
-        photoURL: avatarUrl.trim() && avatarUrl.trim().startsWith('https://') ? avatarUrl.trim() : undefined,
+        ...(avatarUrl.trim() && avatarUrl.trim().startsWith('https://')
+          ? { photoURL: avatarUrl.trim() }
+          : {}),
       }).catch(() => {});
 
       await onComplete();

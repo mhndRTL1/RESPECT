@@ -135,6 +135,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -166,6 +167,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
       setAllowDMs(userPublic.allowDMs !== false);
     }
   }, [userPublic]);
+
+  useEffect(() => {
+    setAvatarImgFailed(false);
+  }, [avatarUrl]);
 
   const savedPosts = useMemo(
     () => posts.filter((p) => bookmarkedIds.has(p.id)),
@@ -482,11 +487,12 @@ export const AccountView: React.FC<AccountViewProps> = ({
               title="انقر أو اسحب صورة وأفلتها هنا لتغيير صورة الحساب"
               className={`w-24 h-24 rounded-full bg-[#08080B] border-2 border-[#9730FF] respect-logo-glow overflow-hidden flex items-center justify-center ${frameClass}`}
             >
-              {avatarUrl ? (
+              {avatarUrl && !avatarImgFailed ? (
                 <img
                   src={avatarUrl}
                   alt={displayName}
                   referrerPolicy="no-referrer"
+                  onError={() => setAvatarImgFailed(true)}
                   className="w-full h-full object-cover"
                 />
               ) : (

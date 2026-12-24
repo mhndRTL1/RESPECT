@@ -474,12 +474,22 @@ export const UserAvatar: React.FC<{
   className?: string;
 }> = ({ photoURL, preset = 'royal', alt = 'User Avatar', className = 'w-10 h-10 rounded-xl' }) => {
   const [imgFailed, setImgFailed] = useState(false);
-  const validHttps = Boolean(photoURL && photoURL.startsWith('https://') && !imgFailed);
 
-  if (validHttps && photoURL) {
+  React.useEffect(() => {
+    setImgFailed(false);
+  }, [photoURL]);
+
+  const cleanUrl = (photoURL || '').trim();
+  const validSrc = Boolean(
+    cleanUrl &&
+      !imgFailed &&
+      (cleanUrl.startsWith('https://') || /^\/api\/media\/[a-zA-Z0-9_-]{3,80}$/.test(cleanUrl))
+  );
+
+  if (validSrc) {
     return (
       <img
-        src={photoURL}
+        src={cleanUrl}
         alt={alt}
         referrerPolicy="no-referrer"
         decoding="async"

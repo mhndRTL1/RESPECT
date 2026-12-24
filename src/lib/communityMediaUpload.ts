@@ -166,15 +166,25 @@ async function uploadToFirestoreMedia(
       : 'med';
   const mediaId = generateSafeId(prefix);
   const dataBase64 = await blobToBase64(blob);
-  await setDoc(doc(db, 'media', mediaId), {
-    id: mediaId,
-    ownerId: uid,
-    contentType,
-    dataBase64,
-    byteLength: blob.size,
-    folder,
-    createdAt: serverTimestamp(),
-  });
+  try {
+    await setDoc(doc(db, 'media', mediaId), {
+      id: mediaId,
+      ownerId: uid,
+      contentType,
+      dataBase64,
+      byteLength: Math.max(1, Math.round(blob.size)),
+      folder,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg.includes('permission') || msg.includes('Missing or insufficient')) {
+      throw new Error(
+        'تعذر حفظ الصورة: تأكد من تأكيد بريدك الإلكتروني وأن حسابك غير مقيد ثم أعد المحاولة.'
+      );
+    }
+    throw err;
+  }
   return `/api/media/${mediaId}`;
 }
 

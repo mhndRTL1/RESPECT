@@ -991,10 +991,14 @@ service cloud.firestore {
     // 48-hour handle change cooldown on usersPublic (founder email exempt, initial setup allowed once)
     function isValidUserPublicHandleRateLimit(inc, ex) {
       return (
-        // Handle unchanged
+        // Handle unchanged (preserve handleChangedAt if present, or omit if absent)
         (
           inc.handle == ex.handle &&
-          (!('handleChangedAt' in inc) || inc.handleChangedAt == ex.get('handleChangedAt', inc.handleChangedAt))
+          (
+            !('handleChangedAt' in ex)
+              ? !('handleChangedAt' in inc)
+              : (('handleChangedAt' in inc) && inc.handleChangedAt == ex.handleChangedAt)
+          )
         ) ||
         // Initial one-time onboarding setup completion (profileSetupDone: false -> true)
         (

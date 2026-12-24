@@ -53,7 +53,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,webp}'],
-          globIgnores: ['**/respect_*', '**/hero_royal_stage*', '**/real_rz_*', '**/rz_live_*', '**/rz_tiktok_*'],
+          globIgnores: ['**/respect_*', '**/hero_royal_stage*', '**/real_rz_*', '**/rz_live_*', '**/rz_tiktok_*', '**/rz_poster_*', '**/rz_final_*'],
           importScripts: ['/sw-push.js'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
@@ -113,7 +113,9 @@ export default defineConfig(() => {
                 return (
                   !name.startsWith('real_rz_') &&
                   !name.startsWith('rz_live_') &&
-                  !name.startsWith('rz_tiktok_')
+                  !name.startsWith('rz_tiktok_') &&
+                  !name.startsWith('rz_poster_') &&
+                  !name.startsWith('rz_final_')
                 );
               },
             });

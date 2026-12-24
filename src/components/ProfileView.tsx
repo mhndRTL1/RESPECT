@@ -1,6 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { updateProfile, User } from 'firebase/auth';
-import { deleteField, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  deleteField,
+  doc,
+  getDocs,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
 import { db, logFirestoreError, OperationType } from '../lib/firebase';
 import {
   AvatarPreset,
@@ -224,9 +233,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         photoURL: cleanPhoto ? cleanPhoto : deleteField(),
         updatedAt: serverTimestamp(),
       });
+      await updateDoc(doc(db, 'usersPublic', user.uid), {
+        displayName: cleanName.slice(0, 60),
+        avatarUrl: cleanPhoto,
+        updatedAt: serverTimestamp(),
+      }).catch((syncErr) => {
+        logFirestoreError(syncErr, OperationType.UPDATE, `usersPublic/${user.uid}`);
+      });
       await updateProfile(user, {
         displayName: cleanName,
-        photoURL: cleanPhoto || null,
+        ...(cleanPhoto.startsWith('https://') ? { photoURL: cleanPhoto } : {}),
       }).catch(() => {});
       onNotify(t.profileTitle, t.profileSaved);
     } catch (err) {
@@ -246,9 +262,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setErrorMsg('');
 
     if (!profile) return;
-    const cleanUsername = username.trim().replace(/^@/, '');
+    const cleanUsername = username.trim().replace(/^@/, '').toLowerCase();
 
-    if (cleanUsername === profile.username) {
+    if (cleanUsername === (profile.username || '').toLowerCase()) {
       return;
     }
 
@@ -269,26 +285,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setSavingUsername(true);
     const path = `users/${user.uid}`;
     try {
+      // Check uniqueness across community public profiles
+      const dupSnap = await getDocs(
+        query(collection(db, 'usersPublic'), where('handle', '==', cleanUsername))
+      ).catch(() => null);
+      if (dupSnap && dupSnap.docs.some((d) => d.id !== user.uid)) {
+        setErrorMsg(
+          lang === 'ar'
+            ? `اليوزر @${cleanUsername} مستخدم بالفعل من عضو آخر.`
+            : `@${cleanUsername} is already taken by another member.`
+        );
+        setSavingUsername(false);
+        return;
+      }
+
       const payload: Record<string, unknown> = {
         username: cleanUsername,
+        usernameWindowStart: serverTimestamp(),
+        usernameChangesInWindow: rateLimitState.isExempt ? 0 : 1,
         updatedAt: serverTimestamp(),
       };
 
-      if (rateLimitState.isExempt) {
-        payload.usernameWindowStart = serverTimestamp();
-        payload.usernameChangesInWindow = 0;
-      } else {
-        payload.usernameWindowStart = serverTimestamp();
-        payload.usernameChangesInWindow = 1;
-      }
-
       await updateDoc(doc(db, 'users', user.uid), payload);
-      // Best-effort sync to community public profile
       await updateDoc(doc(db, 'usersPublic', user.uid), {
-        handle: cleanUsername.toLowerCase(),
+        handle: cleanUsername,
         ...(rateLimitState.isExempt ? {} : { handleChangedAt: serverTimestamp() }),
         updatedAt: serverTimestamp(),
-      }).catch(() => {});
+      }).catch((syncErr) => {
+        logFirestoreError(syncErr, OperationType.UPDATE, `usersPublic/${user.uid}`);
+      });
       onNotify(`@${cleanUsername}`, t.usernameSaved);
     } catch (err) {
       logFirestoreError(err, OperationType.UPDATE, path);
@@ -510,7 +535,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             folder="avatars"
             isAr={lang === 'ar'}
             label={lang === 'ar' ? 'رفع صورة حساب من الجوال أو سحب وإفلات' : 'Upload Avatar or Drag & Drop'}
-            hint={lang === 'ar' ? 'اضغط لاختيار صورة من جهازك أو اسحبها وأفلتها هنا (JPG/PNG/WebP)' : 'Tap to choose or drag & drop JPG/PNG/WebP'}
+            hint={lang === 'ar' ? 'يدعم JPG / PNG / WebP (يُضغط تلقائياً)' : 'Supports JPG / PNG / WebP (auto-compressed)'}
             value={photoURL.trim()}
             onUploaded={(url) => setPhotoURL(url)}
             onClear={() => setPhotoURL('')}
