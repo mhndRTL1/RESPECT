@@ -3,8 +3,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   flushAnalyticsToFirestore,
   hydrateAnalyticsFromFirestore,
+  hydrateLivePushStateFromFirestore,
+  hydrateNotificationMetaFromFirestore,
   hydratePushSubscriptionsFromFirestore,
   triggerDailyReportCheck,
+  waitForPendingLivePushDispatch,
 } from './analyticsAndPush.ts';
 import { refreshFullRosterSnapshot, setSecurityHeaders } from './kickShared.ts';
 
@@ -16,6 +19,7 @@ let lastSummary: {
   liveCount: number;
   totalChannels: number;
   dailyReportTriggered: boolean;
+  livePushSent?: number;
   lastRunAt: string;
 } | null = null;
 
@@ -121,24 +125,37 @@ export async function handleCronTickRequest(
   lastTickAt = now;
 
   try {
+    // Hydrate persistent state BEFORE fetching roster so serverless cold starts
+    // immediately detect real offline->live transitions and never re-send daily reports.
     await Promise.all([
       withTimeout(hydrateAnalyticsFromFirestore(false), 2_500, {
         ok: false,
         daysMerged: 0,
         snapshotsMerged: 0,
       }),
-      withTimeout(hydratePushSubscriptionsFromFirestore(false), 2_000, {
+      withTimeout(hydratePushSubscriptionsFromFirestore(true), 2_500, {
         ok: false,
         loaded: 0,
       }),
+      withTimeout(hydrateLivePushStateFromFirestore(true), 2_500, undefined),
+      withTimeout(hydrateNotificationMetaFromFirestore(true), 2_500, undefined),
     ]);
 
     const streams = await withTimeout(refreshFullRosterSnapshot(true), ROSTER_TIMEOUT_MS, []);
     const liveCount = streams.filter((s) => s.isLive).length;
     const totalChannels = streams.length;
 
-    const dailyResult = await withTimeout(triggerDailyReportCheck(false, true), 4_000, {
+    // Await live push fanout before finishing response so Vercel serverless never kills it mid-flight
+    const livePushResult = await withTimeout(waitForPendingLivePushDispatch(), 6_000, {
+      sent: 0,
+      failed: 0,
+      removed: 0,
+      eventsSent: 0,
+    });
+
+    const dailyResult = await withTimeout(triggerDailyReportCheck(false, true), 5_000, {
       triggered: false,
+      deduplicated: false,
       report: null as unknown as Awaited<ReturnType<typeof triggerDailyReportCheck>>['report'],
     });
 
@@ -153,6 +170,7 @@ export async function handleCronTickRequest(
       liveCount,
       totalChannels,
       dailyReportTriggered: Boolean(dailyResult.triggered),
+      livePushSent: livePushResult.sent,
       lastRunAt: completedAt,
     };
 
@@ -166,7 +184,10 @@ export async function handleCronTickRequest(
         totalChannels,
         persistedToFirestore: persistResult.ok,
         dailyReportTriggered: Boolean(dailyResult.triggered),
-        pushSent: dailyResult.pushResult?.sent ?? 0,
+        dailyReportDeduplicated: Boolean(dailyResult.deduplicated),
+        liveEventsSent: livePushResult.eventsSent,
+        livePushSent: livePushResult.sent,
+        pushSent: (dailyResult.pushResult?.sent ?? 0) + livePushResult.sent,
         timestamp: completedAt,
       })
     );

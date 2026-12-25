@@ -4,7 +4,9 @@ import path from 'node:path';
 import * as webpush from 'web-push';
 import type { KickStreamItem } from '../../src/types.ts';
 import {
+  adminCreateFirestoreDocIfAbsent,
   adminDeleteFirestoreDoc,
+  adminGetFirestoreDoc,
   adminListFirestoreCollection,
   adminUpsertFirestoreDoc,
   hasFirestoreAdminCredentials,
@@ -105,6 +107,7 @@ export interface Daily24hReportPayload {
 
 export interface LiveTransitionEvent {
   id: string;
+  sessionKey?: string;
   slug: string;
   displayName: string;
   title: string;
@@ -142,9 +145,11 @@ const VAPID_FILE = path.join(DATA_DIR, 'vapid.json');
 const MAX_HOURLY_ENTRIES = 744; // ~31 days of hourly buckets
 const MAX_DAILY_ENTRIES = 400; // >1 full year
 const MAX_SUBSCRIPTIONS = 5000;
-const LIVE_RENOTIFY_COOLDOWN_MS = 180_000; // 3 minutes anti-flap cooldown
+const LIVE_RENOTIFY_COOLDOWN_MS = 20 * 60_000; // 20 minutes anti-flap cooldown
+const LIVE_OFFLINE_HYSTERESIS_MS = 8 * 60_000; // Must be offline 8m before re-notifying same session
 const MIN_SAMPLE_INTERVAL_MS = 18_000; // 18 seconds deduplication guard
 const MAX_REASONABLE_VIEWERS = 2_500_000;
+const MANUAL_REPORT_DEBOUNCE_MS = 5_000;
 
 const ALLOWED_PUSH_SUFFIXES = [
   'fcm.googleapis.com',
@@ -171,23 +176,40 @@ let pushStore: PersistedPushStore = {
 };
 
 let vapidConfig: VapidKeysConfig | null = null;
+let vapidEnvWarningLogged = false;
 let initialized = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let pushFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let schedulerTimer: ReturnType<typeof setInterval> | null = null;
 
-// Track per-channel live state to catch offline -> live transitions reliably
+// Track per-channel live state persistently (mirrored to Firestore live_push_state)
 let liveBaselineReady = false;
-const liveStateMap = new Map<string, { isLive: boolean; lastLiveAt: number; lastNotifiedAt: number }>();
+let liveStateHydratedFromFirestore = false;
+let lastLiveStateHydrateAt = 0;
+let lastManualReportAt = 0;
+interface ChannelLivePushState {
+  isLive: boolean;
+  lastLiveAt: number;
+  offlineSinceAt: number;
+  lastNotifiedAt: number;
+  lastSessionKey: string;
+}
+const liveStateMap = new Map<string, ChannelLivePushState>();
 const recentLiveEvents: LiveTransitionEvent[] = [];
+const dispatchedLockCache = new Set<string>();
 export interface BroadcastFeedItem {
   id: string;
   title: string;
   body: string;
+  url?: string;
+  type?: 'broadcast' | 'live' | 'system';
+  channelSlug?: string;
   createdAt: string;
 }
 const recentBroadcasts: BroadcastFeedItem[] = [];
 let latestRosterRef: KickStreamItem[] = [];
+let pendingLiveDispatchPromise: Promise<{ sent: number; failed: number; removed: number; eventsSent: number }> | null = null;
+let lastFeedHydrateAt = 0;
 
 function sanitizeViewerCount(raw: unknown): number {
   const num = Number(raw);
@@ -438,6 +460,12 @@ function initVapidKeys(): VapidKeysConfig {
   }
 
   if (!vapidConfig) {
+    if (!vapidEnvWarningLogged && process.env.NODE_ENV === 'production') {
+      vapidEnvWarningLogged = true;
+      console.warn(
+        '[Push] VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set in env. Configure them in Vercel to keep push subscriptions valid across cold starts.'
+      );
+    }
     const generated = webpush.generateVAPIDKeys();
     vapidConfig = {
       publicKey: generated.publicKey,
@@ -512,6 +540,7 @@ function sanitizeSlugList(raw: unknown): string[] {
 
 export function upsertPushSubscription(input: {
   endpoint: string;
+  previousEndpoint?: string;
   keys: { p256dh: string; auth: string };
   mode?: ServerNotificationMode;
   selectedSlugs?: string[];
@@ -537,6 +566,21 @@ export function upsertPushSubscription(input: {
   }
 
   const id = getSubscriptionId(input.endpoint);
+  // If browser rotated endpoint, immediately remove old dead endpoint so device never gets duplicate pushes
+  if (
+    input.previousEndpoint &&
+    input.previousEndpoint !== input.endpoint &&
+    isValidPushEndpointUrl(input.previousEndpoint)
+  ) {
+    const oldId = getSubscriptionId(input.previousEndpoint);
+    if (oldId !== id) {
+      delete pushStore.subscriptions[oldId];
+      if (hasFirestoreAdminCredentials()) {
+        void adminDeleteFirestoreDoc('push_subscriptions', oldId).catch(() => {});
+      }
+    }
+  }
+
   const existing = pushStore.subscriptions[id];
 
   const count = Object.keys(pushStore.subscriptions).length;
@@ -652,6 +696,7 @@ export function getPushStats(): { totalSubscriptions: number; vapidPublicKey: st
 }
 
 interface PushNotificationPayload {
+  id?: string;
   title: string;
   body: string;
   url: string;
@@ -659,6 +704,198 @@ interface PushNotificationPayload {
   type: 'live' | 'broadcast' | 'daily_report' | 'system';
   channelSlug?: string;
   image?: string;
+  suppressWhenVisible?: boolean;
+}
+
+function sanitizeSafePushDocId(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || `lock_${Date.now()}`;
+}
+
+function sanitizePushTopic(tag: string): string {
+  return crypto.createHash('sha256').update(tag || 'respect-zone').digest('base64url').slice(0, 32);
+}
+
+/**
+ * Computes a deterministic session key matching the frontend so live alerts
+ * never duplicate between client detection, server feed, and Web Push.
+ */
+function computeLiveSessionKey(ch: Pick<KickStreamItem, 'startedAt'>, nowMs: number): string {
+  if (ch.startedAt) {
+    const ms = Date.parse(ch.startedAt);
+    if (Number.isFinite(ms) && ms > 0) {
+      return `s${Math.floor(ms / 60_000)}`;
+    }
+  }
+  return `b${Math.floor(nowMs / (30 * 60_000))}`;
+}
+
+/**
+ * Claims an atomic cross-instance lock for a notification ID.
+ * Returns true ONLY for the first caller globally across all serverless instances.
+ */
+async function claimNotificationLock(
+  lockId: string,
+  meta: { type: string; ref?: string }
+): Promise<boolean> {
+  const safeId = sanitizeSafePushDocId(lockId);
+  if (dispatchedLockCache.has(safeId)) {
+    return false;
+  }
+
+  if (hasFirestoreAdminCredentials()) {
+    const result = await adminCreateFirestoreDocIfAbsent('notification_locks', safeId, {
+      id: safeId,
+      type: meta.type,
+      ref: (meta.ref || '').slice(0, 120),
+      createdAt: new Date().toISOString(),
+    });
+    if (result === 'exists') {
+      dispatchedLockCache.add(safeId);
+      return false;
+    }
+    if (result === 'created') {
+      dispatchedLockCache.add(safeId);
+      if (dispatchedLockCache.size > 1500) {
+        const first = dispatchedLockCache.values().next().value;
+        if (first) dispatchedLockCache.delete(first);
+      }
+      return true;
+    }
+  }
+
+  // Fallback when admin credentials are unavailable: local process memory guard
+  dispatchedLockCache.add(safeId);
+  if (dispatchedLockCache.size > 1500) {
+    const first = dispatchedLockCache.values().next().value;
+    if (first) dispatchedLockCache.delete(first);
+  }
+  return true;
+}
+
+export async function hydrateLivePushStateFromFirestore(force = false): Promise<void> {
+  if (!hasFirestoreAdminCredentials()) return;
+  const now = Date.now();
+  if (!force && liveStateHydratedFromFirestore && now - lastLiveStateHydrateAt < 45_000) {
+    return;
+  }
+  lastLiveStateHydrateAt = now;
+  try {
+    const docs = await adminListFirestoreCollection('live_push_state', 300);
+    for (const item of docs) {
+      const slug = item.id.toLowerCase();
+      const d = item.data;
+      const incomingUpdated = Number(d.lastLiveAt || 0) || Number(d.offlineSinceAt || 0) || 0;
+      const existing = liveStateMap.get(slug);
+      if (!existing || incomingUpdated >= Math.max(existing.lastLiveAt, existing.offlineSinceAt)) {
+        liveStateMap.set(slug, {
+          isLive: Boolean(d.isLive),
+          lastLiveAt: Number(d.lastLiveAt || 0),
+          offlineSinceAt: Number(d.offlineSinceAt || 0),
+          lastNotifiedAt: Number(d.lastNotifiedAt || 0),
+          lastSessionKey: typeof d.lastSessionKey === 'string' ? d.lastSessionKey : '',
+        });
+      }
+    }
+    if (docs.length > 0) {
+      liveBaselineReady = true;
+    }
+    liveStateHydratedFromFirestore = true;
+  } catch {
+    // Keep existing local state
+  }
+}
+
+export async function hydrateNotificationMetaFromFirestore(force = false): Promise<void> {
+  if (!hasFirestoreAdminCredentials()) return;
+  const now = Date.now();
+  if (!force && lastFeedHydrateAt > 0 && now - lastFeedHydrateAt < 45_000) {
+    return;
+  }
+  lastFeedHydrateAt = now;
+  try {
+    const [dailyDoc, liveDoc, bcDoc] = await Promise.all([
+      adminGetFirestoreDoc('notification_meta', 'daily_state'),
+      adminGetFirestoreDoc('notification_meta', 'recent_live_events'),
+      adminGetFirestoreDoc('notification_meta', 'recent_broadcasts'),
+    ]);
+
+    if (dailyDoc.exists && dailyDoc.data) {
+      const remoteDate =
+        typeof dailyDoc.data.lastDailyReportDate === 'string'
+          ? dailyDoc.data.lastDailyReportDate
+          : '';
+      if (remoteDate && remoteDate > analyticsStore.lastDailyReportDate) {
+        analyticsStore.lastDailyReportDate = remoteDate;
+      }
+      if (
+        dailyDoc.data.latestDailyReportJson &&
+        typeof dailyDoc.data.latestDailyReportJson === 'string'
+      ) {
+        try {
+          const parsed = JSON.parse(dailyDoc.data.latestDailyReportJson) as Daily24hReportPayload;
+          if (parsed?.date && (!analyticsStore.latestDailyReport || parsed.date >= analyticsStore.latestDailyReport.date)) {
+            analyticsStore.latestDailyReport = parsed;
+          }
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+    }
+
+    if (liveDoc.exists && liveDoc.data && typeof liveDoc.data.itemsJson === 'string') {
+      try {
+        const items = JSON.parse(liveDoc.data.itemsJson) as LiveTransitionEvent[];
+        if (Array.isArray(items)) {
+          const merged = new Map<string, LiveTransitionEvent>();
+          for (const ev of [...recentLiveEvents, ...items]) {
+            if (ev && ev.id && !merged.has(ev.id)) merged.set(ev.id, ev);
+          }
+          const sorted = Array.from(merged.values())
+            .sort((a, b) => b.detectedAt.localeCompare(a.detectedAt))
+            .slice(0, 60);
+          recentLiveEvents.splice(0, recentLiveEvents.length, ...sorted);
+        }
+      } catch {
+        // ignore invalid JSON
+      }
+    }
+
+    if (bcDoc.exists && bcDoc.data && typeof bcDoc.data.itemsJson === 'string') {
+      try {
+        const items = JSON.parse(bcDoc.data.itemsJson) as BroadcastFeedItem[];
+        if (Array.isArray(items)) {
+          const merged = new Map<string, BroadcastFeedItem>();
+          for (const bc of [...recentBroadcasts, ...items]) {
+            if (bc && bc.id && !merged.has(bc.id)) merged.set(bc.id, bc);
+          }
+          const sorted = Array.from(merged.values())
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, 20);
+          recentBroadcasts.splice(0, recentBroadcasts.length, ...sorted);
+        }
+      } catch {
+        // ignore invalid JSON
+      }
+    }
+  } catch {
+    // Non-blocking meta hydration
+  }
+}
+
+async function persistRecentLiveEvents(): Promise<void> {
+  if (!hasFirestoreAdminCredentials()) return;
+  await adminUpsertFirestoreDoc('notification_meta', 'recent_live_events', {
+    itemsJson: JSON.stringify(recentLiveEvents.slice(0, 40)),
+    updatedAt: new Date().toISOString(),
+  }).catch(() => {});
+}
+
+async function persistRecentBroadcasts(): Promise<void> {
+  if (!hasFirestoreAdminCredentials()) return;
+  await adminUpsertFirestoreDoc('notification_meta', 'recent_broadcasts', {
+    itemsJson: JSON.stringify(recentBroadcasts.slice(0, 20)),
+    updatedAt: new Date().toISOString(),
+  }).catch(() => {});
 }
 
 async function dispatchWebPush(
@@ -680,13 +917,25 @@ async function dispatchWebPush(
       slice.map(async (sub) => {
         try {
           const payload = buildPayload(sub);
+          const ttl =
+            payload.type === 'live'
+              ? 1800
+              : payload.type === 'daily_report'
+                ? 43_200
+                : 21_600;
+          const urgency: 'high' | 'normal' =
+            payload.type === 'live' || payload.type === 'broadcast' ? 'high' : 'normal';
           await webpush.sendNotification(
             {
               endpoint: sub.endpoint,
               keys: sub.keys,
             },
             JSON.stringify(payload),
-            { TTL: 3600 }
+            {
+              TTL: ttl,
+              urgency,
+              topic: sanitizePushTopic(payload.tag),
+            }
           );
           sent += 1;
         } catch (err) {
@@ -723,53 +972,157 @@ export async function sendTestPushToEndpoint(endpoint: string, lang: 'ar' | 'en'
     return { ok: false, error: 'Subscription not registered on server' };
   }
   const res = await dispatchWebPush([sub], () => ({
+    id: `test_${Date.now()}`,
     title: lang === 'ar' ? 'تجربة إشعارات RESPECT ZONE' : 'RESPECT ZONE Push Test',
     body:
       lang === 'ar'
-        ? 'تم الربط بنجاح! ستصلك تنبيهات البثوث حتى عند إغلاق المتصفح.'
-        : 'Connected! You will receive live stream alerts even when the browser is closed.',
+        ? 'تم الربط بنجاح! ستصلك تنبيهات البثوث والإعلانات والتقارير حتى عند إغلاق التطبيق.'
+        : 'Connected! You will receive live stream, broadcast, and report alerts even when closed.',
     url: '/?view=notifications',
     tag: 'rf-test-push',
     type: 'system',
+    suppressWhenVisible: false,
   }));
   return { ok: res.sent > 0, ...res };
 }
 
-export async function dispatchBroadcastPush(title: string, body: string, broadcastId?: string) {
+export async function dispatchBroadcastPush(
+  title: string,
+  body: string,
+  broadcastId?: string,
+  options?: {
+    url?: string;
+    type?: 'broadcast' | 'live' | 'system';
+    channelSlug?: string;
+    image?: string;
+    sessionKey?: string;
+  }
+): Promise<{ sent: number; failed: number; removed: number; deduplicated?: boolean; id?: string }> {
   loadStoresFromDisk();
   await hydratePushSubscriptionsFromFirestore(false);
   const cleanTitle = title.trim().slice(0, 120);
   const cleanBody = body.trim().slice(0, 400);
-  if (cleanTitle && cleanBody) {
-    const id = broadcastId && /^[a-zA-Z0-9_-]{3,80}$/.test(broadcastId) ? broadcastId : `bc_${Date.now()}`;
+  if (!cleanTitle || !cleanBody) {
+    return { sent: 0, failed: 0, removed: 0 };
+  }
+
+  const notifType = options?.type || 'broadcast';
+  const cleanSlug =
+    typeof options?.channelSlug === 'string'
+      ? options.channelSlug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 64)
+      : '';
+  const safeUrl =
+    typeof options?.url === 'string' && options.url.startsWith('/') && !options.url.startsWith('//')
+      ? options.url.slice(0, 260)
+      : cleanSlug
+        ? `/${encodeURIComponent(cleanSlug)}`
+        : '/?view=notifications';
+  const rawId =
+    broadcastId && /^[a-zA-Z0-9_-]{3,100}$/.test(broadcastId)
+      ? broadcastId
+      : `bc_${crypto.createHash('sha256').update(`${notifType}|${cleanTitle}|${cleanBody.slice(0, 120)}`).digest('hex').slice(0, 20)}`;
+
+  // Atomic cross-instance deduplication lock
+  const lockKey = notifType === 'live' && cleanSlug && options?.sessionKey
+    ? `live_${cleanSlug}_${options.sessionKey}`
+    : `bc_${rawId}`;
+  const acquired = await claimNotificationLock(lockKey, {
+    type: notifType,
+    ref: cleanSlug || rawId,
+  });
+  if (!acquired) {
+    return { sent: 0, failed: 0, removed: 0, deduplicated: true, id: rawId };
+  }
+
+  const createdAt = new Date().toISOString();
+  if (notifType !== 'live') {
     recentBroadcasts.unshift({
-      id,
+      id: rawId,
       title: cleanTitle,
       body: cleanBody,
-      createdAt: new Date().toISOString(),
+      url: safeUrl,
+      type: notifType,
+      ...(cleanSlug ? { channelSlug: cleanSlug } : {}),
+      createdAt,
     });
     if (recentBroadcasts.length > 20) recentBroadcasts.length = 20;
+    await persistRecentBroadcasts();
+  } else if (cleanSlug) {
+    const ev: LiveTransitionEvent = {
+      id: rawId,
+      sessionKey: options?.sessionKey,
+      slug: cleanSlug,
+      displayName: cleanTitle.slice(0, 60),
+      title: cleanBody.slice(0, 140),
+      category: 'Live',
+      viewersCount: 0,
+      thumbnailUrl: options?.image || '',
+      detectedAt: createdAt,
+    };
+    if (!recentLiveEvents.some((e) => e.id === ev.id)) {
+      recentLiveEvents.unshift(ev);
+      if (recentLiveEvents.length > 60) recentLiveEvents.length = 60;
+      await persistRecentLiveEvents();
+    }
   }
-  const subs = Object.values(pushStore.subscriptions).filter(
-    (s) => s.mode !== 'off' && s.adminBroadcasts !== false
-  );
-  return dispatchWebPush(subs, () => ({
-    title: cleanTitle.slice(0, 120),
+
+  const subs = Object.values(pushStore.subscriptions).filter((s) => {
+    if (s.mode === 'off') return false;
+    if (notifType === 'live' && cleanSlug) {
+      if (s.mode === 'all') return true;
+      if (s.mode === 'selected') return s.selectedSlugs.includes(cleanSlug);
+      return false;
+    }
+    return s.adminBroadcasts !== false;
+  });
+
+  const tag =
+    notifType === 'live' && cleanSlug && options?.sessionKey
+      ? `rf-live-${cleanSlug}-${options.sessionKey}`
+      : `rf-bc-${rawId}`;
+
+  const result = await dispatchWebPush(subs, () => ({
+    id: rawId,
+    title: cleanTitle,
     body: cleanBody.slice(0, 300),
-    url: '/?view=notifications',
-    tag: `rf-bc-${Date.now()}`,
-    type: 'broadcast',
+    url: safeUrl,
+    tag,
+    type: notifType,
+    ...(cleanSlug ? { channelSlug: cleanSlug } : {}),
+    ...(options?.image && options.image.startsWith('https://') ? { image: options.image } : {}),
+    suppressWhenVisible: false,
   }));
+
+  return { ...result, id: rawId };
 }
 
-async function dispatchLiveTransitionPush(events: LiveTransitionEvent[]) {
-  if (events.length === 0) return;
+async function dispatchLiveTransitionPush(
+  events: LiveTransitionEvent[]
+): Promise<{ sent: number; failed: number; removed: number; eventsSent: number }> {
+  if (events.length === 0) return { sent: 0, failed: 0, removed: 0, eventsSent: 0 };
   loadStoresFromDisk();
+  await hydratePushSubscriptionsFromFirestore(false);
   const allSubs = Object.values(pushStore.subscriptions).filter((s) => s.mode !== 'off');
-  if (allSubs.length === 0) return;
 
-  for (const ev of events.slice(0, 5)) {
+  let totalSent = 0;
+  let totalFailed = 0;
+  let totalRemoved = 0;
+  let eventsSent = 0;
+  let feedChanged = false;
+
+  for (const ev of events.slice(0, 8)) {
     const slugLower = ev.slug.toLowerCase();
+    const sessionKey = ev.sessionKey || `b${Math.floor(Date.now() / (30 * 60_000))}`;
+    const lockId = `live_${slugLower}_${sessionKey}`;
+    const acquired = await claimNotificationLock(lockId, { type: 'live', ref: slugLower });
+    if (!acquired) continue;
+
+    if (!recentLiveEvents.some((e) => e.id === ev.id)) {
+      recentLiveEvents.unshift(ev);
+      if (recentLiveEvents.length > 60) recentLiveEvents.length = 60;
+      feedChanged = true;
+    }
+
     const matchingSubs = allSubs.filter((s) => {
       if (s.mode === 'all') return true;
       if (s.mode === 'selected') return s.selectedSlugs.includes(slugLower);
@@ -777,20 +1130,48 @@ async function dispatchLiveTransitionPush(events: LiveTransitionEvent[]) {
     });
     if (matchingSubs.length === 0) continue;
 
-    await dispatchWebPush(matchingSubs, (sub) => ({
+    const r = await dispatchWebPush(matchingSubs, (sub) => ({
+      id: ev.id,
       title:
         sub.lang === 'en'
           ? `${ev.displayName} is LIVE on Kick!`
           : `${ev.displayName} بدأ البث المباشر الآن!`,
       body: ev.title || ev.category,
-      url: `/${encodeURIComponent(ev.slug.toLowerCase())}`,
-      tag: `rf-live-${ev.slug}`,
+      url: `/${encodeURIComponent(slugLower)}`,
+      tag: `rf-live-${slugLower}-${sessionKey}`,
       type: 'live',
       channelSlug: ev.slug,
       ...(ev.thumbnailUrl && ev.thumbnailUrl.startsWith('https://')
         ? { image: ev.thumbnailUrl }
         : {}),
+      suppressWhenVisible: false,
     }));
+    totalSent += r.sent;
+    totalFailed += r.failed;
+    totalRemoved += r.removed;
+    eventsSent += 1;
+  }
+
+  if (feedChanged) {
+    await persistRecentLiveEvents();
+  }
+
+  return { sent: totalSent, failed: totalFailed, removed: totalRemoved, eventsSent };
+}
+
+export async function waitForPendingLivePushDispatch(): Promise<{
+  sent: number;
+  failed: number;
+  removed: number;
+  eventsSent: number;
+}> {
+  if (!pendingLiveDispatchPromise) {
+    return { sent: 0, failed: 0, removed: 0, eventsSent: 0 };
+  }
+  try {
+    return await pendingLiveDispatchPromise;
+  } catch {
+    return { sent: 0, failed: 0, removed: 0, eventsSent: 0 };
   }
 }
 
@@ -836,24 +1217,48 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
   const totalViewers = liveChannels.reduce((acc, s) => acc + sanitizeViewerCount(s.viewersCount), 0);
   const topChannel = [...liveChannels].sort((a, b) => b.viewersCount - a.viewersCount)[0] || null;
 
-  // 1. Live transition detection (Offline -> Live)
+  // 1. Live transition detection (Offline -> Live) with persistent Firestore hysteresis & session IDs
   const liveSlugsNow = new Set(liveChannels.map((s) => s.slug.toLowerCase()));
   const detectedEvents: LiveTransitionEvent[] = [];
   const newlyStartedSlugs = new Set<string>();
+  const stateWrites: Array<{ slug: string; state: ChannelLivePushState }> = [];
 
   for (const ch of dedupedStreams) {
     const slug = ch.slug.toLowerCase();
     const prevState = liveStateMap.get(slug);
     if (ch.isLive) {
-      if (!liveBaselineReady) {
-        liveStateMap.set(slug, { isLive: true, lastLiveAt: now, lastNotifiedAt: 0 });
+      const sessionKey = computeLiveSessionKey(ch, now);
+      if (!liveBaselineReady && !liveStateHydratedFromFirestore) {
+        const nextSt: ChannelLivePushState = {
+          isLive: true,
+          lastLiveAt: now,
+          offlineSinceAt: 0,
+          lastNotifiedAt: 0,
+          lastSessionKey: sessionKey,
+        };
+        liveStateMap.set(slug, nextSt);
+        stateWrites.push({ slug, state: nextSt });
       } else {
+        const wasOfflineLongEnough =
+          !prevState ||
+          (!prevState.isLive &&
+            (prevState.offlineSinceAt === 0 || now - prevState.offlineSinceAt >= LIVE_OFFLINE_HYSTERESIS_MS));
+        const isBrandNewSession =
+          Boolean(ch.startedAt) && Boolean(prevState?.lastSessionKey) && prevState!.lastSessionKey !== sessionKey;
         const wasOffline = !prevState || !prevState.isLive;
         if (wasOffline) newlyStartedSlugs.add(slug);
-        const cooldownElapsed = !prevState || now - prevState.lastNotifiedAt >= LIVE_RENOTIFY_COOLDOWN_MS;
-        if (wasOffline && cooldownElapsed) {
+
+        const cooldownElapsed =
+          !prevState || prevState.lastNotifiedAt === 0 || now - prevState.lastNotifiedAt >= LIVE_RENOTIFY_COOLDOWN_MS;
+        const shouldNotify =
+          ((wasOfflineLongEnough && cooldownElapsed) || (isBrandNewSession && cooldownElapsed)) &&
+          prevState?.lastSessionKey !== sessionKey;
+
+        if (shouldNotify) {
+          const evId = `live_${slug}_${sessionKey}`;
           const ev: LiveTransitionEvent = {
-            id: `live_${slug}_${now}`,
+            id: evId,
+            sessionKey,
             slug: ch.slug,
             displayName: ch.displayName,
             title: ch.title || ch.category,
@@ -863,40 +1268,81 @@ export function onRosterSnapshotCollected(streams: KickStreamItem[]): void {
             detectedAt: new Date(now).toISOString(),
           };
           detectedEvents.push(ev);
-          recentLiveEvents.unshift(ev);
-          if (recentLiveEvents.length > 60) recentLiveEvents.length = 60;
-          liveStateMap.set(slug, { isLive: true, lastLiveAt: now, lastNotifiedAt: now });
-        } else {
-          liveStateMap.set(slug, {
+          const nextSt: ChannelLivePushState = {
             isLive: true,
             lastLiveAt: now,
-            lastNotifiedAt: prevState?.lastNotifiedAt || now,
-          });
+            offlineSinceAt: 0,
+            lastNotifiedAt: now,
+            lastSessionKey: sessionKey,
+          };
+          liveStateMap.set(slug, nextSt);
+          stateWrites.push({ slug, state: nextSt });
+        } else {
+          const nextSt: ChannelLivePushState = {
+            isLive: true,
+            lastLiveAt: now,
+            offlineSinceAt: 0,
+            lastNotifiedAt: prevState?.lastNotifiedAt || 0,
+            lastSessionKey: prevState?.lastSessionKey || sessionKey,
+          };
+          liveStateMap.set(slug, nextSt);
+          if (!prevState || !prevState.isLive || now - prevState.lastLiveAt >= 5 * 60_000) {
+            stateWrites.push({ slug, state: nextSt });
+          }
         }
       }
-    } else {
-      // Drop live flag immediately when offline so same-session restart fires fresh alerts
+    } else if (prevState?.isLive) {
+      const nextSt: ChannelLivePushState = {
+        isLive: false,
+        lastLiveAt: prevState.lastLiveAt,
+        offlineSinceAt: now,
+        lastNotifiedAt: prevState.lastNotifiedAt,
+        lastSessionKey: prevState.lastSessionKey,
+      };
+      liveStateMap.set(slug, nextSt);
+      stateWrites.push({ slug, state: nextSt });
+    } else if (!prevState) {
       liveStateMap.set(slug, {
         isLive: false,
-        lastLiveAt: prevState?.lastLiveAt || 0,
-        lastNotifiedAt: prevState?.lastNotifiedAt || 0,
+        lastLiveAt: 0,
+        offlineSinceAt: now,
+        lastNotifiedAt: 0,
+        lastSessionKey: '',
       });
     }
   }
 
   for (const [slug, st] of liveStateMap.entries()) {
     if (st.isLive && !liveSlugsNow.has(slug)) {
-      liveStateMap.set(slug, {
+      const nextSt: ChannelLivePushState = {
         isLive: false,
         lastLiveAt: st.lastLiveAt,
+        offlineSinceAt: now,
         lastNotifiedAt: st.lastNotifiedAt,
-      });
+        lastSessionKey: st.lastSessionKey,
+      };
+      liveStateMap.set(slug, nextSt);
+      stateWrites.push({ slug, state: nextSt });
     }
   }
   liveBaselineReady = true;
 
+  if (stateWrites.length > 0 && hasFirestoreAdminCredentials()) {
+    // Persist changed states in background (up to 30 per tick to keep Firestore quota tight)
+    void Promise.all(
+      stateWrites.slice(0, 30).map(({ slug, state }) =>
+        adminUpsertFirestoreDoc('live_push_state', slug, {
+          ...state,
+          updatedAt: new Date(now).toISOString(),
+        }).catch(() => {})
+      )
+    );
+  }
+
   if (detectedEvents.length > 0) {
-    void dispatchLiveTransitionPush(detectedEvents).catch(() => {});
+    pendingLiveDispatchPromise = dispatchLiveTransitionPush(detectedEvents).finally(() => {
+      pendingLiveDispatchPromise = null;
+    });
   }
 
   // Guard against double-counting rapid bursts (< 18s apart)
@@ -1470,10 +1916,12 @@ export function renderDailyReportSvg(report: Daily24hReportPayload, lang: 'ar' |
 
 export async function triggerDailyReportCheck(force = false, sendPush = true): Promise<{
   triggered: boolean;
+  deduplicated?: boolean;
   report: Daily24hReportPayload;
   pushResult?: { sent: number; failed: number; removed: number };
 }> {
   loadStoresFromDisk();
+  await hydrateNotificationMetaFromFirestore(false);
   const todayKey = getRiyadhDateKey();
   const nowMinutes = getRiyadhMinutesOfDay();
 
@@ -1483,25 +1931,47 @@ export async function triggerDailyReportCheck(force = false, sendPush = true): P
     const targetKey = nowMinutes >= 5 && hasYesterdayData ? yesterdayKey : todayKey;
     if (analyticsStore.lastDailyReportDate === targetKey) {
       const existing = analyticsStore.latestDailyReport || buildDaily24hReport(targetKey);
-      return { triggered: false, report: existing };
+      return { triggered: false, deduplicated: true, report: existing };
     }
     if (targetKey === todayKey && nowMinutes < 1430) {
       const existing = analyticsStore.latestDailyReport || buildDaily24hReport(todayKey);
       return { triggered: false, report: existing };
     }
+
+    // Atomic distributed lock: guarantees daily report NEVER duplicates across serverless instances!
+    const acquired = await claimNotificationLock(`daily_${targetKey}`, {
+      type: 'daily_report',
+      ref: targetKey,
+    });
+    if (!acquired) {
+      analyticsStore.lastDailyReportDate = targetKey;
+      const existing = analyticsStore.latestDailyReport || buildDaily24hReport(targetKey);
+      return { triggered: false, deduplicated: true, report: existing };
+    }
+
     const report = buildDaily24hReport(targetKey);
     analyticsStore.lastDailyReportDate = targetKey;
     analyticsStore.latestDailyReport = report;
     scheduleAnalyticsFlush();
 
+    if (hasFirestoreAdminCredentials()) {
+      await adminUpsertFirestoreDoc('notification_meta', 'daily_state', {
+        lastDailyReportDate: targetKey,
+        latestDailyReportJson: JSON.stringify(report),
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
+
     let pushResult;
     if (sendPush) {
+      await hydratePushSubscriptionsFromFirestore(false);
       const subs = Object.values(pushStore.subscriptions).filter(
         (s) => s.mode !== 'off' && s.dailyReport24h !== false
       );
       pushResult = await dispatchWebPush(subs, (sub) => {
         const topName = report.topStreamers[0]?.displayName || 'Respect';
         return {
+          id: `daily_${report.date}`,
           title:
             sub.lang === 'en'
               ? `RESPECT ZONE 24h Report (${report.date})`
@@ -1513,13 +1983,22 @@ export async function triggerDailyReportCheck(force = false, sendPush = true): P
           url: '/?view=notifications',
           tag: `rf-daily-${report.date}`,
           type: 'daily_report',
+          suppressWhenVisible: false,
         };
       });
     }
     return { triggered: true, report, pushResult };
   }
 
-  const nonce = String(Date.now());
+  // Prevent accidental double-click spam on manual test button (5s debounce)
+  const now = Date.now();
+  if (now - lastManualReportAt < MANUAL_REPORT_DEBOUNCE_MS) {
+    const existing = analyticsStore.latestDailyReport || buildDaily24hReport(todayKey);
+    return { triggered: false, deduplicated: true, report: existing };
+  }
+  lastManualReportAt = now;
+
+  const nonce = String(now);
   const report = buildDaily24hReport(todayKey, nonce);
   analyticsStore.lastDailyReportDate = todayKey;
   analyticsStore.latestDailyReport = report;
@@ -1527,12 +2006,14 @@ export async function triggerDailyReportCheck(force = false, sendPush = true): P
 
   let pushResult = { sent: 0, failed: 0, removed: 0 };
   if (sendPush) {
+    await hydratePushSubscriptionsFromFirestore(false);
     const subs = Object.values(pushStore.subscriptions).filter(
       (s) => s.mode !== 'off' && s.dailyReport24h !== false
     );
     pushResult = await dispatchWebPush(subs, (sub) => {
       const topName = report.topStreamers[0]?.displayName || 'Respect';
       return {
+        id: `daily_${report.date}_${nonce}`,
         title:
           sub.lang === 'en'
             ? `RESPECT ZONE 24h Report (${report.date})`
@@ -1544,6 +2025,7 @@ export async function triggerDailyReportCheck(force = false, sendPush = true): P
         url: '/?view=notifications',
         tag: `rf-daily-${report.date}-${nonce}`,
         type: 'daily_report',
+        suppressWhenVisible: false,
       };
     });
   }
@@ -1562,8 +2044,9 @@ export function startDailyReportScheduler(): void {
   }
 }
 
-export function getNotificationFeedSnapshot() {
+export async function getNotificationFeedSnapshot() {
   loadStoresFromDisk();
+  await hydrateNotificationMetaFromFirestore(false);
   return {
     ok: true,
     liveEvents: recentLiveEvents.slice(0, 30),

@@ -1051,14 +1051,20 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             }),
           });
           if (pushRes.ok) {
-            const pData = (await pushRes.json()) as { sent?: number };
-            if (typeof pData.sent === 'number' && pData.sent > 0) {
+            const pData = (await pushRes.json()) as { sent?: number; failed?: number; deduplicated?: boolean };
+            if (pData.deduplicated) {
+              pushCountInfo = isAr ? ' (تم منع التكرار تلقائياً)' : ' (deduplicated)';
+            } else if (typeof pData.sent === 'number' && pData.sent > 0) {
               pushCountInfo = isAr ? ` (وصلت لـ ${pData.sent} جهاز)` : ` (${pData.sent} push devices)`;
+            } else {
+              pushCountInfo = isAr ? ' (لا يوجد أجهزة مفعّلة بالخلفية حالياً)' : ' (0 active push devices)';
             }
+          } else {
+            pushCountInfo = isAr ? ' (تنبيه: فشل إرسال الخلفية)' : ' (push dispatch warning)';
           }
         }
       } catch {
-        // non-blocking push fanout
+        pushCountInfo = isAr ? ' (تنبيه: تعذر الوصول لخادم الخلفية)' : ' (push endpoint unreachable)';
       }
       await logAdminAction('GLOBAL_BROADCAST', id, cleanTitle);
       onToast(
@@ -1506,37 +1512,67 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     );
   };
 
-  const tabItems: { id: AdminTab; label: string; keywords: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: isAr ? 'القيادة والفحص' : 'Command', keywords: 'health api probe cache stats', icon: <ZapIcon className="w-4 h-4" /> },
-    { id: 'brand', label: isAr ? 'الهوية والإعلان' : 'Brand', keywords: 'logo name announcement tagline footer', icon: <SparkIcon className="w-4 h-4" /> },
-    { id: 'media', label: isAr ? 'الصور والخلفيات' : 'Media & Images', keywords: 'image photo logo wallpaper banner hero watermark custom placement position upload', icon: <FilmIcon className="w-4 h-4" /> },
-    { id: 'theme', label: isAr ? 'الألوان والتخطيط' : 'Theme', keywords: 'color accent glass animations theme layout cards', icon: <PaletteIcon className="w-4 h-4" /> },
-    { id: 'modules', label: isAr ? 'أقسام الموقع' : 'Modules', keywords: 'modules features translation chat multiview stats replays polls', icon: <SlidersIcon className="w-4 h-4" /> },
-    { id: 'player', label: isAr ? 'سياسة المشغّل' : 'Player', keywords: 'player quality captions dvr boost snapshot reconnect', icon: <PlayIcon className="w-4 h-4" /> },
-    { id: 'scripts', label: isAr ? 'السكربتات والتخصيص' : 'Scripts & CSS', keywords: 'script css analytics ga gtm ticker font radius blur seo links watermark', icon: <CommandIcon className="w-4 h-4" /> },
+  const tabGroups: {
+    id: string;
+    label: string;
+    items: { id: AdminTab; label: string; desc: string; keywords: string; icon: React.ReactNode }[];
+  }[] = [
     {
-      id: 'catalog',
-      label: `${isAr ? 'ستريمرز ريسبكت والطلبات' : 'Roster & Catalog'}${pendingRequestsCount > 0 ? ` (${pendingRequestsCount})` : ''}`,
-      keywords: 'streamers roster requests featured blocked categories',
-      icon: <EyeIcon className="w-4 h-4" />,
+      id: 'ops',
+      label: isAr ? 'التشغيل والفحص' : 'Operations',
+      items: [
+        { id: 'overview', label: isAr ? 'القيادة والفحص' : 'Command', desc: isAr ? 'الصحة والنسخ الاحتياطي' : 'Health & backups', keywords: 'health api probe cache stats backup', icon: <ZapIcon className="w-4 h-4 shrink-0" /> },
+        { id: 'player', label: isAr ? 'المشغّل' : 'Player', desc: isAr ? 'الجودة، التأخير، DVR' : 'Quality, latency, DVR', keywords: 'player quality captions dvr boost snapshot reconnect latency', icon: <PlayIcon className="w-4 h-4 shrink-0" /> },
+        { id: 'modules', label: isAr ? 'أقسام الموقع' : 'Modules', desc: isAr ? 'تشغيل أو إيقاف الميزات' : 'Toggle features', keywords: 'modules features translation chat multiview stats replays polls', icon: <SlidersIcon className="w-4 h-4 shrink-0" /> },
+      ],
     },
-    { id: 'users', label: `${isAr ? 'الأعضاء' : 'Users'} (${usersList.length})`, keywords: 'users members ban role admin watch time', icon: <ShieldIcon className="w-4 h-4" /> },
-    { id: 'community', label: isAr ? 'الدردشة والتدقيق' : 'Shield & Audit', keywords: 'chat polls broadcast audit logs moderation', icon: <ChatIcon className="w-4 h-4" /> },
+    {
+      id: 'design',
+      label: isAr ? 'الشكل والمحتوى' : 'Design & Content',
+      items: [
+        { id: 'brand', label: isAr ? 'الهوية والإعلان' : 'Brand', desc: isAr ? 'الاسم، الإعلان، الفوتر' : 'Name, banner, footer', keywords: 'logo name announcement tagline footer', icon: <SparkIcon className="w-4 h-4 shrink-0" /> },
+        { id: 'theme', label: isAr ? 'الألوان والتخطيط' : 'Theme', desc: isAr ? 'المظهر والبطاقات' : 'Colors & layout', keywords: 'color accent glass animations theme layout cards', icon: <PaletteIcon className="w-4 h-4 shrink-0" /> },
+        { id: 'scripts', label: isAr ? 'الخط والسكربتات' : 'Font & Scripts', desc: isAr ? 'حجم الخط 55%+ و CSS' : 'Font 55%+ & CSS', keywords: 'script css analytics ga gtm ticker font size scale radius blur seo links watermark خط تصغير', icon: <CommandIcon className="w-4 h-4 shrink-0" /> },
+        { id: 'media', label: isAr ? 'الصور والخلفيات' : 'Media', desc: isAr ? 'الشعار والبانرات الحرة' : 'Logo & banners', keywords: 'image photo logo wallpaper banner hero watermark custom placement position upload', icon: <FilmIcon className="w-4 h-4 shrink-0" /> },
+      ],
+    },
+    {
+      id: 'people',
+      label: isAr ? 'القنوات والأعضاء والأمان' : 'Channels & Safety',
+      items: [
+        {
+          id: 'catalog',
+          label: `${isAr ? 'الستريمرز والطلبات' : 'Roster & Requests'}${pendingRequestsCount > 0 ? ` (${pendingRequestsCount})` : ''}`,
+          desc: isAr ? 'إضافة قناة وقبول الطلبات' : 'Manage roster',
+          keywords: 'streamers roster requests featured blocked categories قنوات ستريمر',
+          icon: <EyeIcon className="w-4 h-4 shrink-0" />,
+        },
+        { id: 'users', label: `${isAr ? 'الأعضاء' : 'Users'} (${usersList.length})`, desc: isAr ? 'الرتب والحظر والوقت' : 'Roles, bans & time', keywords: 'users members ban role admin watch time اعضاء حظر', icon: <ShieldIcon className="w-4 h-4 shrink-0" /> },
+        { id: 'community', label: isAr ? 'الدردشة والتدقيق' : 'Shield & Audit', desc: isAr ? 'الإشراف والتصويتات والسجل' : 'Moderation & logs', keywords: 'chat polls broadcast audit logs moderation شات بلاغات', icon: <ChatIcon className="w-4 h-4 shrink-0" /> },
+      ],
+    },
   ];
 
   const adminQuickHits = useMemo(() => {
     const q = adminQuickSearch.trim().toLowerCase();
     if (!q) return [];
     const shortcuts: { tab: AdminTab; title: string; subtitle: string; keys: string }[] = [
-      { tab: 'media', title: isAr ? 'تغيير شعار الموقع (Logo)' : 'Brand Logo Override', subtitle: isAr ? 'الصور والخلفيات' : 'Media & Images', keys: 'شعار logo icon صورة' },
-      { tab: 'media', title: isAr ? 'خلفية الصفحة العامة (Wallpaper)' : 'Global Wallpaper', subtitle: isAr ? 'الصور والخلفيات' : 'Media & Images', keys: 'خلفية wallpaper background' },
-      { tab: 'media', title: isAr ? 'خلفيات الهيرو والمشغّل والبطاقات' : 'Hero, Player Stage & Card Watermark', subtitle: isAr ? 'الصور والخلفيات' : 'Media & Images', keys: 'hero player card watermark بطاقة' },
-      { tab: 'media', title: isAr ? 'صور وبانرات حرة بأي مكان بالموقع' : 'Free-Placement Custom Banners', subtitle: isAr ? 'الصور والخلفيات' : 'Media & Images', keys: 'صورة حرة banner custom placement موقع مكان' },
-      { tab: 'scripts', title: isAr ? 'إدارة السكربتات والمحرّكات (10 سكربتات)' : 'Runtime Scripts Matrix', subtitle: isAr ? 'السكربتات والتخصيص' : 'Scripts & CSS', keys: 'سكربتات scripts hls poller hotkeys sound telemetry' },
-      { tab: 'scripts', title: isAr ? 'محرر CSS المخصص وتوكنز التصميم' : 'Safe Custom CSS & Design Tokens', subtitle: isAr ? 'السكربتات والتخصيص' : 'Scripts & CSS', keys: 'css خط font radius blur width' },
-      { tab: 'scripts', title: isAr ? 'الشريط الإخباري المتحرك وروابط المجتمع' : 'News Ticker, SEO & Custom Links', subtitle: isAr ? 'السكربتات والتخصيص' : 'Scripts & CSS', keys: 'شريط إخباري ticker seo analytics روابط links' },
-      { tab: 'modules', title: isAr ? 'إغلاق/تشغيل الترجمة والميزات' : 'Toggle Translation & Features', subtitle: isAr ? 'أقسام الموقع' : 'Modules', keys: 'ترجمة translation modules chat multiview' },
-      { tab: 'player', title: isAr ? 'إعدادات المشغّل والترجمة CC' : 'Player Policy & Captions', subtitle: isAr ? 'سياسة المشغّل' : 'Player', keys: 'مشغل quality captions cc dvr' },
+      { tab: 'scripts', title: isAr ? 'تصغير/تكبير خط الموقع (55% - 125%)' : 'Site Font Scale (55% - 125%)', subtitle: isAr ? 'الخط والسكربتات' : 'Font & Scripts', keys: 'خط font scale تصغير تكبير حجم 55 85' },
+      { tab: 'scripts', title: isAr ? 'محرر CSS وضبابية الزجاج والاستدارة' : 'Custom CSS, Glass Blur & Radius', subtitle: isAr ? 'الخط والسكربتات' : 'Font & Scripts', keys: 'css blur زجاج تمويه radius عرض width' },
+      { tab: 'scripts', title: isAr ? 'إدارة السكربتات والمحرّكات (10 سكربتات)' : 'Runtime Scripts Matrix', subtitle: isAr ? 'الخط والسكربتات' : 'Font & Scripts', keys: 'سكربتات scripts hls poller hotkeys sound telemetry' },
+      { tab: 'scripts', title: isAr ? 'الشريط الإخباري وروابط المجتمع' : 'News Ticker, SEO & Custom Links', subtitle: isAr ? 'الخط والسكربتات' : 'Font & Scripts', keys: 'شريط إخباري ticker seo analytics روابط links' },
+      { tab: 'media', title: isAr ? 'تغيير شعار الموقع (Logo)' : 'Brand Logo Override', subtitle: isAr ? 'الصور والخلفيات' : 'Media', keys: 'شعار logo icon صورة' },
+      { tab: 'media', title: isAr ? 'خلفية الصفحة العامة (Wallpaper)' : 'Global Wallpaper', subtitle: isAr ? 'الصور والخلفيات' : 'Media', keys: 'خلفية wallpaper background' },
+      { tab: 'media', title: isAr ? 'خلفيات الهيرو والمشغّل والبطاقات' : 'Hero, Player Stage & Card Watermark', subtitle: isAr ? 'الصور والخلفيات' : 'Media', keys: 'hero player card watermark بطاقة' },
+      { tab: 'media', title: isAr ? 'صور وبانرات حرة بأي مكان بالموقع' : 'Free-Placement Custom Banners', subtitle: isAr ? 'الصور والخلفيات' : 'Media', keys: 'صورة حرة banner custom placement موقع مكان' },
+      { tab: 'brand', title: isAr ? 'اسم الموقع والإعلان ونص الفوتر' : 'Site Name, Announcement & Footer', subtitle: isAr ? 'الهوية والإعلان' : 'Brand', keys: 'فوتر footer اعلان announcement اسم name' },
+      { tab: 'theme', title: isAr ? 'الألوان والمظهر والزجاج' : 'Theme Colors & Layout', subtitle: isAr ? 'الألوان والتخطيط' : 'Theme', keys: 'الوان color theme وضع ليلي نهاري' },
+      { tab: 'modules', title: isAr ? 'إغلاق/تشغيل الترجمة والدردشة والأقسام' : 'Toggle Translation, Chat & Modules', subtitle: isAr ? 'أقسام الموقع' : 'Modules', keys: 'ترجمة translation modules chat multiview' },
+      { tab: 'player', title: isAr ? 'إعدادات المشغّل والترجمة CC والتأخير' : 'Player Policy, Captions & DVR', subtitle: isAr ? 'المشغّل' : 'Player', keys: 'مشغل quality captions cc dvr بث تاخير' },
+      { tab: 'catalog', title: isAr ? 'ستريمرز ريسبكت وطلبات إضافة القنوات' : 'Roster & Channel Requests', subtitle: isAr ? 'الستريمرز والطلبات' : 'Roster & Requests', keys: 'ستريمر streamer طلب قناة request' },
+      { tab: 'users', title: isAr ? 'إدارة الأعضاء والرتب والحظر' : 'Manage Members, Roles & Bans', subtitle: isAr ? 'الأعضاء' : 'Users', keys: 'اعضاء users ban حظر مشرف' },
+      { tab: 'community', title: isAr ? 'إشراف الدردشة والتصويتات والسجل' : 'Chat Moderation, Polls & Audit', subtitle: isAr ? 'الدردشة والتدقيق' : 'Shield & Audit', keys: 'دردشة شات تصويت poll بلاغ سجل audit' },
+      { tab: 'overview', title: isAr ? 'فحص السيرفر والنسخ الاحتياطي' : 'Health Check & Auto Backups', subtitle: isAr ? 'القيادة والفحص' : 'Command', keys: 'فحص health backup نسخ احتياطي كاش cache' },
     ];
     return shortcuts.filter(
       (s) =>
@@ -1547,9 +1583,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   }, [adminQuickSearch, isAr]);
 
   return (
-    <div className="space-y-5 sm:space-y-6 pt-2 sm:pt-0 rf-enter">
+    <div className="space-y-4 sm:space-y-5 pt-2 sm:pt-0 rf-enter">
       {/* رأس استوديو التحكم الكامل */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 rounded-3xl rf-surface rf-glass p-4 sm:p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-3xl rf-surface rf-glass p-4 sm:p-5">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
             <ShieldIcon className="w-6 h-6 text-amber-500" />
@@ -1584,25 +1620,25 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             className="min-h-[38px] px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-md shadow-emerald-600/25 disabled:opacity-60"
           >
             <CheckIcon className="w-4 h-4" />
-            <span>{savingConfig ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'تطبيق كل تغييرات الموقع' : 'Apply All Site Changes'}</span>
+            <span>{savingConfig ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ وتطبيق الكل' : 'Save All Changes'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleExportReport('platform')}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:border-purple-400/50 transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[38px] px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:border-purple-400/50 transition-colors whitespace-nowrap shrink-0"
           >
             <DownloadIcon className="w-4 h-4" />
-            <span>{isAr ? 'تصدير JSON' : 'Export JSON'}</span>
+            <span>{isAr ? 'تصدير' : 'Export'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => importInputRef.current?.click()}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:border-purple-400/50 transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[38px] px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold flex items-center gap-1.5 hover:border-purple-400/50 transition-colors whitespace-nowrap shrink-0"
           >
             <RefreshIcon className="w-4 h-4" />
-            <span>{isAr ? 'استيراد JSON' : 'Import JSON'}</span>
+            <span>{isAr ? 'استيراد' : 'Import'}</span>
           </button>
 
           <ConfirmActionButton
@@ -1612,7 +1648,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             className="min-h-[38px] px-3 py-1.5 rounded-xl rf-surface-soft text-xs font-semibold text-rose-500 hover:bg-rose-500/15 transition-colors whitespace-nowrap shrink-0"
             confirmClassName="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-extrabold whitespace-nowrap shrink-0"
           >
-            {isAr ? 'تصفير افتراضي' : 'Reset Defaults'}
+            {isAr ? 'تصفير' : 'Reset'}
           </ConfirmActionButton>
 
           <button
@@ -1627,7 +1663,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 setCapturingSnap(false);
               }
             }}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
+            className="min-h-[38px] px-3 py-1.5 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
           >
             <StatsIcon className="w-4 h-4" />
             <span>{t.captureSnapshot}</span>
@@ -1635,8 +1671,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         </div>
       </div>
 
-      {/* بحث سريع للوصول الفوري لأي أداة تحكم */}
-      <div className="relative">
+      {/* بحث فوري + تنقّل مقسّم بوضوح إلى 3 مجموعات للوصول لأي خيار بضغطة واحدة */}
+      <div className="space-y-3 rounded-3xl rf-surface p-3 sm:p-4 border border-purple-300/20">
         <div className="flex items-center gap-2 rounded-2xl rf-surface-soft px-3.5">
           <SearchIcon className="w-4 h-4 text-purple-500 shrink-0" />
           <input
@@ -1645,10 +1681,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             onChange={(e) => setAdminQuickSearch(e.target.value)}
             placeholder={
               isAr
-                ? 'ابحث عن أي أداة تحكم فوراً (مثال: شعار، خلفية، صورة حرة، سكربت، CSS، شريط إخباري...)'
-                : 'Quick jump to any control (e.g., logo, wallpaper, banner, script, CSS, ticker...)'
+                ? 'ابحث للوصول الفوري (خط، تصغير، شعار، خلفية، مشغل، حظر، أعضاء، طلبات، نسخ احتياطي...)'
+                : 'Jump to any setting (font, logo, wallpaper, player, ban, users, requests, backup...)'
             }
-            className="w-full min-h-[42px] bg-transparent text-xs focus:outline-none"
+            className="w-full min-h-[40px] bg-transparent text-xs focus:outline-none"
           />
           {adminQuickSearch && (
             <button
@@ -1661,8 +1697,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             </button>
           )}
         </div>
+
         {adminQuickHits.length > 0 && (
-          <div className="mt-1.5 rounded-2xl rf-surface border border-purple-400/35 p-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 shadow-xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
             {adminQuickHits.map((hit, idx) => (
               <button
                 key={`${hit.tab}_${idx}`}
@@ -1671,7 +1708,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   setTab(hit.tab);
                   setAdminQuickSearch('');
                 }}
-                className="p-2.5 rounded-xl rf-surface-soft hover:border-purple-400/60 text-start transition-colors"
+                className="p-2.5 rounded-xl rf-surface-soft hover:border-[#8C00FF]/60 text-start transition-colors cursor-pointer"
               >
                 <div className="text-xs font-bold">{hit.title}</div>
                 <div className="text-[11px] opacity-70">{hit.subtitle}</div>
@@ -1679,23 +1716,43 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             ))}
           </div>
         )}
-      </div>
 
-      {/* شريط التبويبات المنظمة */}
-      <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar items-center gap-1.5 p-1.5 rounded-2xl rf-surface-soft">
-        {tabItems.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-              tab === item.id ? 'rf-btn-primary' : 'hover:bg-purple-500/15'
-            }`}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-          </button>
-        ))}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+          {tabGroups.map((group) => (
+            <div key={group.id} className="rounded-2xl rf-surface-soft p-2 space-y-1.5">
+              <div className="px-2 text-[10px] font-extrabold tracking-wide text-[#7A00FF] dark:text-[#C9A8FF]/85">
+                {group.label}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1">
+                {group.items.map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTab(item.id)}
+                      className={`px-2.5 py-2 rounded-xl text-start transition-all flex items-center gap-2.5 cursor-pointer ${
+                        active
+                          ? 'rf-btn-primary shadow-md'
+                          : 'hover:bg-purple-500/12 text-[#170A2E] dark:text-white'
+                      }`}
+                    >
+                      <span className={active ? 'text-white' : 'text-[#7A00FF] dark:text-[#C9A8FF]'}>
+                        {item.icon}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold truncate">{item.label}</div>
+                        <div className={`text-[10px] truncate ${active ? 'text-white/85' : 'opacity-65'}`}>
+                          {item.desc}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {configSaveError && (

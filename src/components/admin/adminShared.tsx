@@ -467,7 +467,7 @@ export function normalizeSiteConfigForm(cfg: SiteConfig): SiteConfig {
     gtmContainerId: sanitizeAnalyticsId(cfg.gtmContainerId, 'gtm'),
     customCss: sanitizeCustomCss(cfg.customCss),
     fontBody,
-    fontScalePct: clampInt(cfg.fontScalePct, 85, 125, 100),
+    fontScalePct: clampInt(cfg.fontScalePct, 55, 125, 100),
     globalRadiusPx: clampInt(cfg.globalRadiusPx, 0, 32, 18),
     glassBlurPx: clampInt(cfg.glassBlurPx, 0, 36, 20),
     pageMaxWidthPx: clampInt(cfg.pageMaxWidthPx, 1080, 1680, 1280),

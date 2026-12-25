@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { MessageSquare, RotateCw } from 'lucide-react';
 import { KickReplayItem, KickStreamItem, Language } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
@@ -129,6 +130,10 @@ interface PlayerHudOverlayProps {
   onTogglePip: () => void;
   onToggleTheater?: () => void;
   onToggleFullscreen: () => void;
+  onToggleOrientation?: () => void;
+  overlayChatEnabled?: boolean;
+  overlayChatOpen?: boolean;
+  onToggleOverlayChat?: () => void;
   liveChannels?: KickStreamItem[];
   onSwitchChannel?: (ch: KickStreamItem) => void;
 }
@@ -239,6 +244,10 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
   onTogglePip,
   onToggleTheater,
   onToggleFullscreen,
+  onToggleOrientation,
+  overlayChatEnabled = false,
+  overlayChatOpen = false,
+  onToggleOverlayChat,
   liveChannels,
   onSwitchChannel,
 }) => {
@@ -900,6 +909,51 @@ export const PlayerHudOverlay: React.FC<PlayerHudOverlayProps> = ({
                 <span className="w-2 h-2 rounded-full bg-[#2EE6A6]" aria-hidden="true" />
               )}
             </button>
+
+            {overlayChatEnabled && onToggleOverlayChat && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleOverlayChat();
+                }}
+                title={
+                  overlayChatOpen
+                    ? isAr
+                      ? 'إخفاء الشات العائم'
+                      : 'Hide Floating Chat'
+                    : isAr
+                      ? 'شات عائم زجاجي فوق البث'
+                      : 'Frosted Floating Chat'
+                }
+                aria-label={isAr ? 'شات عائم' : 'Floating Chat'}
+                className={`min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer whitespace-nowrap ${
+                  overlayChatOpen
+                    ? 'bg-[#8C00FF] border-[#C9A8FF]/70 text-white shadow-[0_0_16px_rgba(140,0,255,0.55)]'
+                    : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'
+                }`}
+              >
+                <MessageSquare className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline text-xs font-bold">
+                  {isAr ? 'شات عائم' : 'Chat'}
+                </span>
+              </button>
+            )}
+
+            {isFullscreen && onToggleOrientation && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleOrientation();
+                }}
+                title={isAr ? 'تدوير الشاشة (أفقي / عمودي)' : 'Rotate screen'}
+                aria-label={isAr ? 'تدوير الشاشة' : 'Rotate screen'}
+                className="flex md:hidden min-w-[40px] min-h-[40px] rounded-xl items-center justify-center bg-white/10 hover:bg-white/20 border border-white/15 text-white active:scale-95 transition-all cursor-pointer"
+              >
+                <RotateCw className="w-4 h-4" />
+              </button>
+            )}
 
             <button
               type="button"

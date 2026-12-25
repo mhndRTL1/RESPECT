@@ -60,6 +60,7 @@ interface HomeBrowseViewProps {
   onAdminAddStreamerToRoster?: (channel: KickStreamItem) => Promise<void>;
   onToggleFavorite: (channel: KickStreamItem) => void;
   onOpenManualAdd: () => void;
+  onOpenFeedback?: () => void;
   onNavigateView?: (view: AppView) => void;
 }
 
@@ -537,6 +538,7 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
   onOpenChannelRequest,
   onAdminAddStreamerToRoster,
   onToggleFavorite,
+  onOpenFeedback,
   onNavigateView,
 }) => {
   const t = TRANSLATIONS[lang];
@@ -1014,6 +1016,16 @@ const HomeBrowseViewInner: React.FC<HomeBrowseViewProps> = ({
                           : 'Request'}
                     </span>
                   </button>
+
+                  {onOpenFeedback && (
+                    <button
+                      type="button"
+                      onClick={onOpenFeedback}
+                      className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-[46px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#2EE6A6]/15 hover:bg-[#2EE6A6]/25 text-[#9BF8D4] border border-[#2EE6A6]/35 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <span>{isAr ? 'اقتراح أو بلاغ' : 'Feedback'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

@@ -46,6 +46,7 @@ interface RespectCommunityHubProps {
   onOpenAuth: () => void;
   onWatchStream: (slug: string) => void;
   onOpenAdmin?: () => void;
+  onOpenFeedback?: () => void;
 }
 
 const CommunityHubInner: React.FC<{
@@ -54,7 +55,8 @@ const CommunityHubInner: React.FC<{
   onOpenAuth: () => void;
   onWatchStream: (slug: string) => void;
   onOpenAdmin?: () => void;
-}> = ({ lang, initialTab, onOpenAuth, onWatchStream, onOpenAdmin }) => {
+  onOpenFeedback?: () => void;
+}> = ({ lang, initialTab, onOpenAuth, onWatchStream, onOpenAdmin, onOpenFeedback }) => {
   const isAr = lang === 'ar';
   const { firebaseUser, userPublic, isVerified } = useAuth();
   const { liveToast, dismissToast } = useCommunity();
@@ -212,6 +214,17 @@ const CommunityHubInner: React.FC<{
               <Send className="w-4 h-4 text-[#8C00FF] dark:text-[#C9A8FF] shrink-0" />
               <span>{isAr ? 'الرسائل الخاصة' : 'DMs'}</span>
             </button>
+
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="rounded-xl h-9 px-2.5 sm:px-3 flex items-center gap-1.5 text-[11px] sm:text-xs font-bold bg-[#2EE6A6]/15 hover:bg-[#2EE6A6]/25 border border-[#2EE6A6]/35 text-[#047857] dark:text-[#2EE6A6] transition-colors cursor-pointer whitespace-nowrap"
+                title={isAr ? 'اقتراح أو بلاغ مشكلة' : 'Feedback or report'}
+              >
+                <span>{isAr ? 'اقتراح / بلاغ' : 'Feedback'}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -392,6 +405,7 @@ export const RespectCommunityHub: React.FC<RespectCommunityHubProps> = ({
   onOpenAuth,
   onWatchStream,
   onOpenAdmin,
+  onOpenFeedback,
 }) => {
   return (
     <AuthProvider>
@@ -402,6 +416,7 @@ export const RespectCommunityHub: React.FC<RespectCommunityHubProps> = ({
           onOpenAuth={onOpenAuth}
           onWatchStream={onWatchStream}
           onOpenAdmin={onOpenAdmin}
+          onOpenFeedback={onOpenFeedback}
         />
       </CommunityProvider>
     </AuthProvider>

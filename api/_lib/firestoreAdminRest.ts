@@ -240,6 +240,77 @@ export async function adminUpsertFirestoreDoc(
   }
 }
 
+export async function adminGetFirestoreDoc(
+  collectionName: string,
+  docId: string
+): Promise<{ ok: boolean; exists: boolean; data: Record<string, unknown> | null }> {
+  const token = await getAdminAccessToken();
+  const baseUrl = docUrl(collectionName, docId);
+  if (!token || !baseUrl) return { ok: false, exists: false, data: null };
+  try {
+    const res = await fetch(baseUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.status === 404) return { ok: true, exists: false, data: null };
+    if (!res.ok) return { ok: false, exists: false, data: null };
+    const payload = (await res.json()) as { fields?: Record<string, FirestoreValue> };
+    const data: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(payload.fields || {})) {
+      data[k] = decodeFirestoreValue(v);
+    }
+    return { ok: true, exists: true, data };
+  } catch {
+    return { ok: false, exists: false, data: null };
+  }
+}
+
+/**
+ * Atomically creates a Firestore document ONLY if it does not already exist.
+ * Uses POST ?documentId=... which returns HTTP 409 ALREADY_EXISTS on races,
+ * providing an exact cross-instance distributed lock without transactions.
+ */
+export async function adminCreateFirestoreDocIfAbsent(
+  collectionName: string,
+  docId: string,
+  data: Record<string, unknown>
+): Promise<'created' | 'exists' | 'unavailable'> {
+  const token = await getAdminAccessToken();
+  const cfg = getFirestoreConfig();
+  if (!token || !cfg) return 'unavailable';
+  const creds = getServiceAccountCreds();
+  const projectId = creds?.projectId || cfg.projectId;
+  const createUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(cfg.databaseId)}/documents/${encodeURIComponent(
+    collectionName
+  )}?documentId=${encodeURIComponent(docId)}`;
+
+  const fields: Record<string, FirestoreValue> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (v !== undefined) {
+      fields[k] = encodeFirestoreValue(v);
+    }
+  }
+
+  try {
+    const res = await fetch(createUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) return 'created';
+    if (res.status === 409) return 'exists';
+    return 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export async function adminDeleteFirestoreDoc(
   collectionName: string,
   docId: string

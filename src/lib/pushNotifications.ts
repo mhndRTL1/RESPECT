@@ -93,11 +93,31 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+const PUSH_PREFS_CACHE_NAME = 'rf-push-meta';
+const PUSH_PREFS_CACHE_KEY = '/__rz_push_prefs';
+
+async function savePrefsForServiceWorker(prefs: ServerPushPreferencesPayload): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open(PUSH_PREFS_CACHE_NAME);
+    await cache.put(
+      PUSH_PREFS_CACHE_KEY,
+      new Response(JSON.stringify(prefs), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+  } catch {
+    // non-fatal
+  }
+}
+
 export async function registerPushServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
   try {
     const existing = await navigator.serviceWorker.getRegistration('/');
     if (existing) {
+      // Refresh SW in background so updated /sw-push.js rules take effect
+      void existing.update().catch(() => {});
       await navigator.serviceWorker.ready;
       return existing;
     }
@@ -177,7 +197,9 @@ export async function subscribeDeviceToWebPush(prefs: ServerPushPreferencesPaylo
   }
 
   const appServerKey = urlBase64ToUint8Array(keyData.publicKey);
+  const previousEndpoint = getSavedPushEndpoint() || undefined;
   let sub = await reg.pushManager.getSubscription();
+  const oldSubEndpoint = sub?.endpoint || previousEndpoint;
 
   // Check if existing subscription uses an outdated/mismatched VAPID key
   if (sub && sub.options && sub.options.applicationServerKey) {
@@ -206,12 +228,15 @@ export async function subscribeDeviceToWebPush(prefs: ServerPushPreferencesPaylo
     }
   }
 
+  await savePrefsForServiceWorker(prefs);
+
   const json = sub.toJSON();
   const res = await fetch('/api/push/subscribe', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       subscription: json,
+      previousEndpoint: oldSubEndpoint && oldSubEndpoint !== sub.endpoint ? oldSubEndpoint : undefined,
       preferences: prefs,
     }),
   });
@@ -223,14 +248,12 @@ export async function subscribeDeviceToWebPush(prefs: ServerPushPreferencesPaylo
   return { ok: true, permission, endpoint: sub.endpoint };
 }
 
-export async function syncDevicePushPreferences(prefs: ServerPushPreferencesPayload): Promise<void> {
+export async function syncDevicePushPreferences(prefs: ServerPushPreferencesPayload): Promise<boolean> {
+  await savePrefsForServiceWorker(prefs);
   try {
-    let endpoint = getSavedPushEndpoint();
-    if (!endpoint) {
-      const existing = await getExistingPushSubscription();
-      endpoint = existing?.endpoint || null;
-    }
-    if (!endpoint) return;
+    const existing = await getExistingPushSubscription();
+    const endpoint = existing?.endpoint || getSavedPushEndpoint();
+    if (!endpoint) return false;
     const res = await fetch('/api/push/preferences', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -238,19 +261,19 @@ export async function syncDevicePushPreferences(prefs: ServerPushPreferencesPayl
     });
     if (res.ok) {
       const data = (await res.json()) as { found?: boolean };
-      if (data.found === false) {
-        const sub = await getExistingPushSubscription();
-        if (sub) {
-          await fetch('/api/push/subscribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ subscription: sub.toJSON(), preferences: prefs }),
-          });
-        }
+      if (data.found === false && existing) {
+        const reSubRes = await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subscription: existing.toJSON(), preferences: prefs }),
+        });
+        return reSubRes.ok;
       }
+      return data.found !== false;
     }
+    return false;
   } catch {
-    // Non-blocking preference sync
+    return false;
   }
 }
 

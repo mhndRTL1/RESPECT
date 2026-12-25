@@ -53,6 +53,7 @@ interface StatsViewProps {
   onWatch: (channel: KickStreamItem) => void;
   onWatchSlug?: (slug: string) => void;
   onOpenProfile?: (channel: KickStreamItem) => void;
+  onOpenFeedback?: () => void;
 }
 
 type HistoryRange = StudioRangeKey;
@@ -139,6 +140,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   onWatch,
   onWatchSlug,
   onOpenProfile,
+  onOpenFeedback,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
@@ -848,47 +850,59 @@ export const StatsView: React.FC<StatsViewProps> = ({
           </div>
         </div>
 
-        {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
-            {canCaptureSnapshot && activeTab === 'overview' && (
-              <button
-                type="button"
-                onClick={async () => {
-                  setCapturing(true);
-                  await onCaptureSnapshot();
-                  setCapturing(false);
-                }}
-                disabled={capturing || liveStreams.length === 0}
-                className="min-h-[42px] px-4 py-2 rounded-xl border border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-bold disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
-              >
-                {capturing ? '...' : t.captureSnapshot}
-              </button>
-            )}
-
-            {filteredDirectory.length > 0 && (activeTab === 'overview' || activeTab === 'directory') && (
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="min-h-[42px] px-3.5 py-2 rounded-xl rf-surface-soft hover:border-purple-400/50 text-xs font-bold whitespace-nowrap shrink-0"
-              >
-                CSV
-              </button>
-            )}
-
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenFeedback && (
             <button
               type="button"
-              onClick={() =>
-                activeTab === 'streamer'
-                  ? openStudioModal('streamer', resolvedStreamerSlug, streamerRange)
-                  : openStudioModal('viewership', topChannel?.slug, historyRange)
-              }
-              className="min-h-[42px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 shadow-md"
+              onClick={onOpenFeedback}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2EE6A6]/15 hover:bg-[#2EE6A6]/25 border border-[#2EE6A6]/35 text-[#047857] dark:text-[#2EE6A6] text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
-              <CameraIcon className="w-4 h-4" />
-              <span>{isAr ? 'استوديو الصور HD' : 'HD Image Studio'}</span>
+              {isAr ? 'اقتراح أو بلاغ' : 'Feedback'}
             </button>
-          </div>
-        )}
+          )}
+
+          {isAdmin && (
+            <>
+              {canCaptureSnapshot && activeTab === 'overview' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setCapturing(true);
+                    await onCaptureSnapshot();
+                    setCapturing(false);
+                  }}
+                  disabled={capturing || liveStreams.length === 0}
+                  className="min-h-[42px] px-4 py-2 rounded-xl border border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-bold disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {capturing ? '...' : t.captureSnapshot}
+                </button>
+              )}
+
+              {filteredDirectory.length > 0 && (activeTab === 'overview' || activeTab === 'directory') && (
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl rf-surface-soft hover:border-purple-400/50 text-xs font-bold whitespace-nowrap shrink-0"
+                >
+                  CSV
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  activeTab === 'streamer'
+                    ? openStudioModal('streamer', resolvedStreamerSlug, streamerRange)
+                    : openStudioModal('viewership', topChannel?.slug, historyRange)
+                }
+                className="min-h-[42px] px-4 py-2 rounded-xl rf-btn-primary text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 shadow-md"
+              >
+                <CameraIcon className="w-4 h-4" />
+                <span>{isAr ? 'استوديو الصور HD' : 'HD Image Studio'}</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* شريط التبويبات الـ 5 الموحّد */}

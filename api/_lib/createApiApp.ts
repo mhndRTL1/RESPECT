@@ -324,8 +324,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         ? prefsObj.mode
         : undefined;
 
+    const previousEndpoint =
+      typeof body.previousEndpoint === 'string' ? body.previousEndpoint.trim() : undefined;
     const result = upsertPushSubscription({
       endpoint,
+      previousEndpoint,
       keys: { p256dh, auth: authKey },
       mode,
       selectedSlugs: Array.isArray(prefsObj.selectedSlugs)
@@ -382,9 +385,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.status(result.ok ? 200 : 400).json(result);
   });
 
-  app.get('/api/notifications/live-feed', (_req, res) => {
+  app.get('/api/notifications/live-feed', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(getNotificationFeedSnapshot());
+    res.json(await getNotificationFeedSnapshot());
   });
 
   app.get('/api/stats/history', async (req, res) => {
@@ -685,11 +688,25 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
     const message = typeof body.body === 'string' ? body.body.trim().slice(0, 400) : '';
     const broadcastId = typeof body.broadcastId === 'string' ? body.broadcastId.trim() : undefined;
+    const type =
+      body.type === 'live' || body.type === 'system' || body.type === 'broadcast'
+        ? body.type
+        : 'broadcast';
+    const url = typeof body.url === 'string' ? body.url.trim() : undefined;
+    const channelSlug = typeof body.channelSlug === 'string' ? body.channelSlug.trim() : undefined;
+    const image = typeof body.image === 'string' ? body.image.trim() : undefined;
+    const sessionKey = typeof body.sessionKey === 'string' ? body.sessionKey.trim() : undefined;
     if (!title || !message) {
       res.status(400).json({ ok: false, error: 'Missing title or body' });
       return;
     }
-    const result = await dispatchBroadcastPush(title, message, broadcastId);
+    const result = await dispatchBroadcastPush(title, message, broadcastId, {
+      type,
+      url,
+      channelSlug,
+      image,
+      sessionKey,
+    });
     res.json({ ok: true, ...result });
   });
 

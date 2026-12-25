@@ -76,13 +76,17 @@ self.addEventListener('push', (event) => {
     icon: '/pwa-192x192.png',
     badge: '/notification-badge.png',
     tag: payload.tag || 'respect-zone-alert',
-    renotify: true,
+    // renotify: false guarantees duplicate pushes with the same tag NEVER buzz or stack again
+    renotify: false,
+    timestamp: Date.now(),
     vibrate: [120, 60, 120],
     dir: 'auto',
     actions,
     data: {
+      id: typeof payload.id === 'string' ? payload.id : '',
       url: targetUrl,
       channelSlug: slug,
+      type: payload.type || 'system',
     },
   };
 
@@ -91,7 +95,28 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title || 'RESPECT ZONE', options)
+    (async () => {
+      // Inform any open windows so they record this notification ID immediately and never duplicate toasts
+      try {
+        const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of windowClients) {
+          try {
+            client.postMessage({
+              type: 'RZ_PUSH_RECEIVED',
+              id: typeof payload.id === 'string' ? payload.id : '',
+              tag: options.tag,
+              notifType: payload.type || 'system',
+              channelSlug: slug,
+            });
+          } catch {
+            // ignore client message errors
+          }
+        }
+      } catch {
+        // ignore matchAll errors
+      }
+      await self.registration.showNotification(payload.title || 'RESPECT ZONE', options);
+    })()
   );
 });
 
@@ -120,7 +145,6 @@ self.addEventListener('notificationclick', (event) => {
               return navigated.focus();
             }
           } catch {
-            // Fallback to postMessage + focus
             try {
               client.postMessage({ type: 'RZ_NAVIGATE', url: targetUrl });
             } catch {
@@ -155,10 +179,30 @@ self.addEventListener('pushsubscriptionchange', (event) => {
           userVisibleOnly: true,
           applicationServerKey: keyBytes.buffer,
         });
+
+        // Preserve user's saved notification preferences instead of resetting to defaults
+        let savedPrefs = { mode: 'all', selectedSlugs: [], adminBroadcasts: true, dailyReport24h: true, lang: 'ar' };
+        try {
+          const cache = await caches.open('rf-push-meta');
+          const cached = await cache.match('/__rz_push_prefs');
+          if (cached) {
+            const parsed = await cached.json();
+            if (parsed && typeof parsed === 'object') {
+              savedPrefs = { ...savedPrefs, ...parsed };
+            }
+          }
+        } catch {
+          // keep safe defaults if cache unavailable
+        }
+
         await fetch('/api/push/subscribe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ subscription: newSub.toJSON(), preferences: { mode: 'all', adminBroadcasts: true, dailyReport24h: true, lang: 'ar' } }),
+          body: JSON.stringify({
+            subscription: newSub.toJSON(),
+            previousEndpoint: event.oldSubscription ? event.oldSubscription.endpoint : undefined,
+            preferences: savedPrefs,
+          }),
         });
       } catch {
         // Silent recovery attempt

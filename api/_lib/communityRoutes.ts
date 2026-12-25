@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import { isPrivateOrLocalHost } from './kickShared.ts';
+import { dispatchBroadcastPush } from './analyticsAndPush.ts';
 
 interface FirebaseAppletConfig {
   projectId?: string;
@@ -986,6 +987,62 @@ export function registerCommunityRoutes(
       res.json({ ok: true, transcript });
     } catch {
       res.status(502).json({ ok: false, error: 'تعذر تحويل البصمة الصوتية إلى نص حالياً.' });
+    }
+  });
+
+  // Authenticated Staff Push Fan-out for Community Hub (announcements, posts, Kick live detections)
+  app.post('/api/community/push-notification', verifyModeratorOrAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const uid = req.firebaseUser?.uid || 'staff';
+      if (!checkCommunityRateLimit(`comm_push:${uid}`, 20, 60_000)) {
+        res.status(429).json({ ok: false, error: 'تم تجاوز حد إرسال إشعارات الخلفية مؤقتاً.' });
+        return;
+      }
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+      const message = typeof body.body === 'string' ? body.body.trim().slice(0, 400) : '';
+      const notificationId =
+        typeof body.notificationId === 'string' ? body.notificationId.trim().slice(0, 100) : undefined;
+      const type =
+        body.type === 'live' || body.type === 'system' || body.type === 'broadcast'
+          ? body.type
+          : 'broadcast';
+      const channelSlug =
+        typeof body.channelSlug === 'string'
+          ? body.channelSlug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 64)
+          : undefined;
+      const sessionKey =
+        typeof body.sessionKey === 'string'
+          ? body.sessionKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
+          : undefined;
+      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+      const safeUrl =
+        rawUrl.startsWith('/') && !rawUrl.startsWith('//')
+          ? rawUrl.slice(0, 260)
+          : channelSlug
+            ? `/${encodeURIComponent(channelSlug)}`
+            : '/?view=community';
+      const rawImage = typeof body.image === 'string' ? body.image.trim() : '';
+      const safeImage =
+        rawImage.startsWith('https://') && /^https:\/\/([a-z0-9-]+\.)*kick\.com\//i.test(rawImage)
+          ? rawImage.slice(0, 300)
+          : undefined;
+
+      if (!title || !message) {
+        res.status(400).json({ ok: false, error: 'العنوان ونص الإشعار مطلوبان.' });
+        return;
+      }
+
+      const result = await dispatchBroadcastPush(title, message, notificationId, {
+        type,
+        url: safeUrl,
+        channelSlug,
+        image: safeImage,
+        sessionKey,
+      });
+      res.json({ ok: true, ...result });
+    } catch {
+      res.status(500).json({ ok: false, error: 'تعذر إرسال إشعارات الخلفية حالياً.' });
     }
   });
 }

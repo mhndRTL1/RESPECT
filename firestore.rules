@@ -533,7 +533,7 @@ service cloud.firestore {
         data.gtmContainerId is string && data.gtmContainerId.size() <= 24 &&
         data.customCss is string && data.customCss.size() <= 4000 &&
         data.fontBody in ['Tajawal', 'Cairo', 'IBM Plex Sans Arabic', 'system'] &&
-        data.fontScalePct is number && data.fontScalePct >= 85 && data.fontScalePct <= 125 &&
+        data.fontScalePct is number && data.fontScalePct >= 55 && data.fontScalePct <= 125 &&
         data.globalRadiusPx is number && data.globalRadiusPx >= 0 && data.globalRadiusPx <= 32 &&
         data.glassBlurPx is number && data.glassBlurPx >= 0 && data.glassBlurPx <= 36 &&
         data.pageMaxWidthPx is number && data.pageMaxWidthPx >= 1080 && data.pageMaxWidthPx <= 1680 &&

@@ -314,6 +314,33 @@ function readCachedSiteConfig(): SiteConfig {
 
 const GUEST_NOTIFICATIONS_KEY = 'rf_guest_notifications_v1';
 const SEEN_NOTIF_IDS_KEY = 'rf_seen_notif_ids_v1';
+const LAST_DAILY_REPORT_KEY = 'rf_last_daily_notif_date_v1';
+
+function readLastDailyReportDate(): string {
+  try {
+    return localStorage.getItem(LAST_DAILY_REPORT_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveLastDailyReportDate(dateStr: string): void {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+  const prev = readLastDailyReportDate();
+  if (!prev || dateStr > prev) {
+    safeStorageSet(LAST_DAILY_REPORT_KEY, dateStr);
+  }
+}
+
+function computeClientLiveSessionKey(startedAt?: string, nowMs: number = Date.now()): string {
+  if (startedAt) {
+    const ms = Date.parse(startedAt);
+    if (Number.isFinite(ms) && ms > 0) {
+      return `s${Math.floor(ms / 60_000)}`;
+    }
+  }
+  return `b${Math.floor(nowMs / (30 * 60_000))}`;
+}
 
 function readGuestNotifications(): UserNotification[] {
   try {
@@ -345,7 +372,7 @@ function readSeenNotifIds(): Set<string> {
 }
 
 function persistSeenNotifIds(set: Set<string>): void {
-  const arr = Array.from(set).slice(-250);
+  const arr = Array.from(set).slice(-500);
   safeStorageSet(SEEN_NOTIF_IDS_KEY, JSON.stringify(arr));
 }
 
@@ -415,8 +442,9 @@ async function showBrowserNotification(
           badge: '/notification-badge.png',
           dir: 'auto',
           tag,
+          renotify: false,
           data: { url: targetUrl },
-        });
+        } as NotificationOptions);
         return;
       }
     }
@@ -531,6 +559,10 @@ function RespectFansApp() {
   const knownLiveRef = useRef<Set<string>>(new Set());
   const liveBaselineSetRef = useRef(false);
   const seenNotifIdsRef = useRef<Set<string>>(readSeenNotifIds());
+  const pushSubActiveRef = useRef(false);
+  const liveNotifCooldownRef = useRef<Map<string, number>>(new Map());
+  const notificationsRef = useRef<UserNotification[]>(notifications);
+  notificationsRef.current = notifications;
   const toastTimersRef = useRef<Set<number>>(new Set());
   const appliedDefaultViewRef = useRef(false);
   const userNavigatedRef = useRef(false);
@@ -682,7 +714,7 @@ function RespectFansApp() {
         root.classList.remove('dark');
       }
       const basePx = settings.fontSize === 'sm' ? 14 : settings.fontSize === 'lg' ? 18 : 16;
-      const pct = Math.min(125, Math.max(85, Number(siteConfig.fontScalePct ?? 100))) / 100;
+      const pct = Math.min(125, Math.max(55, Number(siteConfig.fontScalePct ?? 100))) / 100;
       root.style.fontSize = `${(basePx * pct).toFixed(2)}px`;
     };
 
@@ -1455,26 +1487,51 @@ function RespectFansApp() {
         limit(50)
       ),
       (snap) => {
-        setNotifications(
-          snap.docs.map((d) => {
-            const x = d.data();
-            return {
-              id: d.id,
-              ownerId: uid,
-              title: String(x.title || ''),
-              body: String(x.body || ''),
-              type: (x.type as UserNotification['type']) || 'system',
-              channelSlug: typeof x.channelSlug === 'string' ? x.channelSlug : undefined,
-              reportDate: typeof x.reportDate === 'string' ? x.reportDate : undefined,
-              reportData: typeof x.reportData === 'string' ? x.reportData : undefined,
-              isRead: Boolean(x.isRead),
-              createdAt:
-                x.createdAt && typeof x.createdAt.toDate === 'function'
-                  ? x.createdAt.toDate().toISOString()
-                  : new Date().toISOString(),
-            };
-          })
-        );
+        const mapped: UserNotification[] = [];
+        const seenDailyDates = new Set<string>();
+        const seenIds = new Set<string>();
+        let seenDirty = false;
+
+        for (const d of snap.docs) {
+          const x = d.data();
+          const item: UserNotification = {
+            id: d.id,
+            ownerId: uid,
+            title: String(x.title || ''),
+            body: String(x.body || ''),
+            type: (x.type as UserNotification['type']) || 'system',
+            channelSlug: typeof x.channelSlug === 'string' ? x.channelSlug : undefined,
+            reportDate: typeof x.reportDate === 'string' ? x.reportDate : undefined,
+            reportData: typeof x.reportData === 'string' ? x.reportData : undefined,
+            isRead: Boolean(x.isRead),
+            createdAt:
+              x.createdAt && typeof x.createdAt.toDate === 'function'
+                ? x.createdAt.toDate().toISOString()
+                : new Date().toISOString(),
+          };
+          if (seenIds.has(item.id)) continue;
+          // Guarantee at most ONE non-manual daily report per date in the inbox
+          if (
+            item.type === 'daily_report' &&
+            item.reportDate &&
+            item.id === `daily_${item.reportDate}`
+          ) {
+            if (seenDailyDates.has(item.reportDate)) continue;
+            seenDailyDates.add(item.reportDate);
+            saveLastDailyReportDate(item.reportDate);
+          }
+          seenIds.add(item.id);
+          mapped.push(item);
+
+          if (!seenNotifIdsRef.current.has(item.id)) {
+            seenNotifIdsRef.current.add(item.id);
+            seenDirty = true;
+          }
+        }
+        if (seenDirty) {
+          persistSeenNotifIds(seenNotifIdsRef.current);
+        }
+        setNotifications(mapped);
       },
       (err) => logFirestoreError(err, OperationType.LIST, notifPath)
     );
@@ -1497,16 +1554,22 @@ function RespectFansApp() {
               const title = String(d.title || 'RESPECT ZONE').slice(0, 120);
               const body = String(d.body || '').slice(0, 400);
               if (settings.notifAdminBroadcasts !== false && body) {
-                setDoc(doc(db, 'users', uid, 'notifications', notifId), {
-                  id: notifId,
-                  ownerId: uid,
-                  title,
-                  body,
-                  type: 'broadcast',
-                  isRead: false,
-                  createdAt: serverTimestamp(),
-                }).catch(() => {});
-                showToast(title, body);
+                const ref = doc(db, 'users', uid, 'notifications', notifId);
+                getDoc(ref)
+                  .then((existingSnap) => {
+                    if (existingSnap.exists()) return;
+                    showToast(title, body);
+                    return setDoc(ref, {
+                      id: notifId,
+                      ownerId: uid,
+                      title,
+                      body,
+                      type: 'broadcast',
+                      isRead: false,
+                      createdAt: serverTimestamp(),
+                    });
+                  })
+                  .catch(() => {});
               }
             }
           }
@@ -1536,25 +1599,62 @@ function RespectFansApp() {
         reportData?: string;
         createdAt?: string;
       },
-      options?: { showInAppToast?: boolean; browserPushUrl?: string; browserPushTag?: string }
+      options?: { showInAppToast?: boolean; browserPushUrl?: string; browserPushTag?: string; forceLocalOsAlert?: boolean }
     ) => {
       const cleanId = entry.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
       if (!cleanId) return;
       if (seenNotifIdsRef.current.has(cleanId)) return;
 
+      // Strict per-date deduplication for automatic daily reports
+      const isAutoDaily =
+        entry.type === 'daily_report' &&
+        Boolean(entry.reportDate) &&
+        cleanId === `daily_${entry.reportDate}`;
+      if (isAutoDaily && entry.reportDate) {
+        if (
+          readLastDailyReportDate() >= entry.reportDate ||
+          notificationsRef.current.some(
+            (n) => n.type === 'daily_report' && n.reportDate === entry.reportDate && n.id === cleanId
+          )
+        ) {
+          seenNotifIdsRef.current.add(cleanId);
+          persistSeenNotifIds(seenNotifIdsRef.current);
+          return;
+        }
+      }
+
+      // Per-channel 20-minute cooldown guard against rapid flap duplicates
+      if (entry.type === 'live' && entry.channelSlug) {
+        const slugKey = entry.channelSlug.toLowerCase();
+        const lastAlertAt = liveNotifCooldownRef.current.get(slugKey) || 0;
+        if (Date.now() - lastAlertAt < 20 * 60_000) {
+          seenNotifIdsRef.current.add(cleanId);
+          persistSeenNotifIds(seenNotifIdsRef.current);
+          return;
+        }
+        liveNotifCooldownRef.current.set(slugKey, Date.now());
+      }
+
       seenNotifIdsRef.current.add(cleanId);
       persistSeenNotifIds(seenNotifIdsRef.current);
+      if (isAutoDaily && entry.reportDate) {
+        saveLastDailyReportDate(entry.reportDate);
+      }
 
       const safeTitle = (entry.title || 'RESPECT ZONE').slice(0, 120);
       const safeBody = (entry.body || safeTitle).slice(0, 400);
       const createdAtIso = entry.createdAt || new Date().toISOString();
 
+      let shouldSurface = true;
       if (user) {
         const ref = doc(db, 'users', user.uid, 'notifications', cleanId);
-        getDoc(ref)
-          .then((existingSnap) => {
-            if (existingSnap.exists()) return;
-            return setDoc(ref, {
+        try {
+          const existingSnap = await getDoc(ref);
+          if (existingSnap.exists()) {
+            // Already delivered/stored on another device — NEVER duplicate toast or OS alert
+            shouldSurface = false;
+          } else {
+            await setDoc(ref, {
               id: cleanId,
               ownerId: user.uid,
               title: safeTitle,
@@ -1566,8 +1666,10 @@ function RespectFansApp() {
               isRead: false,
               createdAt: serverTimestamp(),
             });
-          })
-          .catch(() => {});
+          }
+        } catch {
+          // non-fatal firestore write error
+        }
       } else {
         const newItem: UserNotification = {
           id: cleanId,
@@ -1581,16 +1683,29 @@ function RespectFansApp() {
           createdAt: createdAtIso,
         };
         setNotifications((prev) => {
-          const next = [newItem, ...prev.filter((item) => item.id !== cleanId)].slice(0, 60);
+          const filtered = prev.filter((item) => {
+            if (item.id === cleanId) return false;
+            if (isAutoDaily && entry.reportDate && item.type === 'daily_report' && item.reportDate === entry.reportDate && item.id === cleanId) {
+              return false;
+            }
+            return true;
+          });
+          const next = [newItem, ...filtered].slice(0, 60);
           writeGuestNotifications(next);
           return next;
         });
       }
 
+      if (!shouldSurface) return;
+
       if (options?.showInAppToast !== false) {
         showToast(safeTitle, safeBody);
       }
-      if (options?.browserPushTag) {
+      // Only fall back to local OS Notification when Web Push is NOT already registered on the server!
+      if (
+        options?.browserPushTag &&
+        (options.forceLocalOsAlert || !pushSubActiveRef.current)
+      ) {
         void showBrowserNotification(safeTitle, safeBody, {
           tag: options.browserPushTag,
           url: options.browserPushUrl,
@@ -1600,18 +1715,17 @@ function RespectFansApp() {
     [user, showToast]
   );
 
-  // إشعار شامل لجميع الستريمرز + إسقاط فوري لحالة الأوفلاين حتى لا يفوت أي بث جديد لنفس الستريمر
+  // إشعار شامل لجميع الستريمرز بنفس مفتاح الجلسة الخاص بالخادم لمنع أي تكرار
   useEffect(() => {
     if (!streams.length || loadingStreams) return;
     if (siteConfig.enableNotifications === false) return;
 
-    const nowBucket = Math.floor(Date.now() / (10 * 60_000));
+    const nowMs = Date.now();
     let anyLiveDetected = false;
 
     streams.forEach((s) => {
       const slug = s.slug.toLowerCase();
       if (!s.isLive) {
-        // إسقاط الحالة المباشرة فوراً عند انتهاء البث
         knownLiveRef.current.delete(slug);
         return;
       }
@@ -1625,11 +1739,12 @@ function RespectFansApp() {
       if (!knownLiveRef.current.has(slug)) {
         knownLiveRef.current.add(slug);
         if (isChannelAllowedByNotifPrefs(slug, settings)) {
+          const sessionKey = computeClientLiveSessionKey(s.startedAt, nowMs);
           const title = isAr ? `${s.displayName} بدأ البث المباشر!` : `${s.displayName} is LIVE now!`;
           const body = (s.title || s.category || 'RESPECT ZONE').slice(0, 300);
           void appendAppNotification(
             {
-              id: `live_${slug}_${nowBucket}`,
+              id: `live_${slug}_${sessionKey}`,
               title,
               body,
               type: 'live',
@@ -1637,7 +1752,7 @@ function RespectFansApp() {
             },
             {
               showInAppToast: true,
-              browserPushTag: `rf-live-${slug}`,
+              browserPushTag: `rf-live-${slug}-${sessionKey}`,
               browserPushUrl: `/${encodeURIComponent(s.slug.toLowerCase())}`,
             }
           );
@@ -1659,7 +1774,7 @@ function RespectFansApp() {
         if (!res.ok) return;
         const data = (await res.json()) as {
           ok?: boolean;
-          liveEvents?: LiveTransitionEvent[];
+          liveEvents?: Array<LiveTransitionEvent & { sessionKey?: string }>;
           recentBroadcasts?: Array<{ id: string; title: string; body: string; createdAt: string }>;
           latestDailyReport?: DailyReportData | null;
         };
@@ -1667,20 +1782,22 @@ function RespectFansApp() {
 
         const nowMs = Date.now();
 
-        // 1. البثوث التي انتقلت مؤخراً إلى مباشر على الخادم (تشمل من دخل وفعّل الإشعارات للتو)
+        // 1. البثوث التي انتقلت مؤخراً إلى مباشر على الخادم (بنفس ID الخادم بالضبط)
         if (Array.isArray(data.liveEvents)) {
           const freshEvents = data.liveEvents
             .filter((ev) => nowMs - new Date(ev.detectedAt).getTime() <= 20 * 60_000)
             .slice(0, surfaceRecentLive ? 3 : 6);
           for (const ev of freshEvents) {
             if (!isChannelAllowedByNotifPrefs(ev.slug, settings)) continue;
-            const evBucket = Math.floor(new Date(ev.detectedAt).getTime() / (10 * 60_000));
+            const slugLower = ev.slug.toLowerCase();
+            const sessionKey = ev.sessionKey || computeClientLiveSessionKey(ev.detectedAt, nowMs);
+            const evId = ev.id && ev.id.startsWith('live_') ? ev.id : `live_${slugLower}_${sessionKey}`;
             const title = isAr ? `${ev.displayName} بدأ البث المباشر!` : `${ev.displayName} is LIVE now!`;
             const body = (ev.title || ev.category || 'RESPECT ZONE').slice(0, 300);
             const veryRecent = nowMs - new Date(ev.detectedAt).getTime() <= 5 * 60_000;
             await appendAppNotification(
               {
-                id: `live_${ev.slug.toLowerCase()}_${evBucket}`,
+                id: evId,
                 title,
                 body,
                 type: 'live',
@@ -1689,8 +1806,8 @@ function RespectFansApp() {
               },
               {
                 showInAppToast: veryRecent || surfaceRecentLive,
-                browserPushTag: veryRecent ? `rf-live-${ev.slug}` : undefined,
-                browserPushUrl: `/${encodeURIComponent(ev.slug.toLowerCase())}`,
+                browserPushTag: veryRecent ? `rf-live-${slugLower}-${sessionKey}` : undefined,
+                browserPushUrl: `/${encodeURIComponent(slugLower)}`,
               }
             );
           }
@@ -1701,7 +1818,7 @@ function RespectFansApp() {
           for (const bc of data.recentBroadcasts.slice(0, 5)) {
             await appendAppNotification(
               {
-                id: `bc_${bc.id}`,
+                id: bc.id.startsWith('bc_') ? bc.id : `bc_${bc.id}`,
                 title: bc.title,
                 body: bc.body,
                 type: 'broadcast',
@@ -1712,33 +1829,43 @@ function RespectFansApp() {
           }
         }
 
-        // 3. التقرير اليومي المصوّر لآخر 24 ساعة
+        // 3. التقرير اليومي المصوّر لآخر 24 ساعة — مرة واحدة فقط لكل يوم
         const rep = data.latestDailyReport;
         if (rep && settings.notifDailyReport !== false && rep.samplesCount >= 1) {
-          const reportNotifId = `daily_${rep.date}${rep.manualNonce ? `_${rep.manualNonce}` : ''}`;
-          const topName = rep.topStreamers[0]?.displayName || 'Respect';
-          const title = isAr
-            ? `التقرير اليومي لـ RESPECT ZONE (${rep.date})`
-            : `RESPECT ZONE 24h Report (${rep.date})`;
-          const body = isAr
-            ? `ذروة المشاهدين: ${rep.peakViewers.toLocaleString()} · ساعات البث: ${rep.totalLiveHours}h · المتصدر: ${topName}`
-            : `Peak: ${rep.peakViewers.toLocaleString()} · Live: ${rep.totalLiveHours}h · #1 ${topName}`;
-          await appendAppNotification(
-            {
-              id: reportNotifId,
-              title,
-              body,
-              type: 'daily_report',
-              reportDate: rep.date,
-              reportData: serializeDailyReportData(rep),
-              createdAt: rep.generatedAt,
-            },
-            {
-              showInAppToast: true,
-              browserPushTag: `rf-daily-${rep.date}`,
-              browserPushUrl: '/?view=notifications',
-            }
-          );
+          const isManual = Boolean(rep.manualNonce);
+          const reportNotifId = `daily_${rep.date}${isManual ? `_${rep.manualNonce}` : ''}`;
+          const alreadyHandledDaily =
+            !isManual &&
+            (readLastDailyReportDate() >= rep.date ||
+              seenNotifIdsRef.current.has(reportNotifId) ||
+              notificationsRef.current.some(
+                (n) => n.type === 'daily_report' && n.reportDate === rep.date
+              ));
+          if (!alreadyHandledDaily) {
+            const topName = rep.topStreamers[0]?.displayName || 'Respect';
+            const title = isAr
+              ? `التقرير اليومي لـ RESPECT ZONE (${rep.date})`
+              : `RESPECT ZONE 24h Report (${rep.date})`;
+            const body = isAr
+              ? `ذروة المشاهدين: ${rep.peakViewers.toLocaleString()} · ساعات البث: ${rep.totalLiveHours}h · المتصدر: ${topName}`
+              : `Peak: ${rep.peakViewers.toLocaleString()} · Live: ${rep.totalLiveHours}h · #1 ${topName}`;
+            await appendAppNotification(
+              {
+                id: reportNotifId,
+                title,
+                body,
+                type: 'daily_report',
+                reportDate: rep.date,
+                reportData: serializeDailyReportData(rep),
+                createdAt: rep.generatedAt,
+              },
+              {
+                showInAppToast: true,
+                browserPushTag: isManual ? `rf-daily-${rep.date}-${rep.manualNonce}` : `rf-daily-${rep.date}`,
+                browserPushUrl: '/?view=notifications',
+              }
+            );
+          }
         }
       } catch {
         // غير معطل للتطبيق عند ضعف الشبكة
@@ -1746,6 +1873,54 @@ function RespectFansApp() {
     },
     [siteConfig.enableNotifications, settings, isAr, user, appendAppNotification]
   );
+
+  // Sync existing Web Push subscription status & listen for Service Worker push dedupe messages
+  useEffect(() => {
+    let mounted = true;
+    const syncPushState = async () => {
+      try {
+        const ok = await syncDevicePushPreferences({
+          mode: settings.pushNotifications ? settings.notifMode || 'all' : 'off',
+          selectedSlugs: settings.notifSelectedSlugs || [],
+          adminBroadcasts: settings.notifAdminBroadcasts !== false,
+          dailyReport24h: settings.notifDailyReport !== false,
+          lang: settings.language,
+        });
+        if (mounted) pushSubActiveRef.current = ok;
+      } catch {
+        if (mounted) pushSubActiveRef.current = false;
+      }
+    };
+    void syncPushState();
+
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; id?: string; url?: string } | null;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'RZ_PUSH_RECEIVED' && msg.id) {
+        seenNotifIdsRef.current.add(msg.id);
+        persistSeenNotifIds(seenNotifIdsRef.current);
+      } else if (msg.type === 'RZ_NAVIGATE' && typeof msg.url === 'string' && msg.url.startsWith('/')) {
+        window.location.assign(msg.url);
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    return () => {
+      mounted = false;
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [
+    settings.pushNotifications,
+    settings.notifMode,
+    settings.notifSelectedSlugs,
+    settings.notifAdminBroadcasts,
+    settings.notifDailyReport,
+    settings.language,
+  ]);
 
   useEffect(() => {
     void pullServerNotificationFeed(false);
@@ -2414,6 +2589,7 @@ function RespectFansApp() {
     });
 
     if (result.ok) {
+      pushSubActiveRef.current = result.reason !== 'browser-notification-only';
       if (!settings.pushNotifications || settings.notifMode === 'off') {
         await handleUpdateSettings({
           pushNotifications: true,
@@ -2468,6 +2644,7 @@ function RespectFansApp() {
 
   const handleDisableWebPush = async () => {
     await unsubscribeDeviceFromWebPush();
+    pushSubActiveRef.current = false;
     await handleUpdateSettings({ pushNotifications: false });
   };
 
@@ -2961,14 +3138,16 @@ function RespectFansApp() {
               </button>
             )}
 
-            {/* المنطقة 3أ: شريط الهاتف الخالي من التشتيت (بحث + تنبيهات + قائمة/حساب) */}
+            {/* المنطقة 3أ: شريط الهاتف الخالي من التشتيت (تثبيت التطبيق + بحث + تنبيهات + قائمة/حساب) */}
             <div className="flex lg:hidden items-center gap-1 shrink-0">
+              <PWAInstallButton lang={lang} compact />
+
               {siteConfig.enableSearch !== false && (
                 <button
                   type="button"
                   onClick={() => setCommandOpen(true)}
                   aria-label={t.searchPlaceholder}
-                  className="min-w-[44px] min-h-[44px] rounded-xl text-purple-900 dark:text-purple-100 hover:bg-purple-500/15 flex items-center justify-center transition-colors"
+                  className="min-w-[40px] min-h-[40px] rounded-xl text-purple-900 dark:text-purple-100 hover:bg-purple-500/15 flex items-center justify-center transition-colors"
                 >
                   <SearchIcon className="w-5 h-5" />
                 </button>
@@ -3254,6 +3433,7 @@ function RespectFansApp() {
                   onAdminAddStreamerToRoster={handleAdminAddStreamerToRoster}
                   onToggleFavorite={handleToggleFavorite}
                   onOpenManualAdd={handleOpenManualAdd}
+                  onOpenFeedback={() => setFeedbackOpen(true)}
                   onNavigateView={(next) => openView(next)}
                 />
               )}
@@ -3312,6 +3492,7 @@ function RespectFansApp() {
                     onOpenManualAdd={handleOpenManualAdd}
                     onTrackWatchMinute={handleTrackWatchMinute}
                     onReplayChange={handlePlayerReplayChange}
+                    onOpenFeedback={() => setFeedbackOpen(true)}
                   />
                 )
               )}
@@ -3329,6 +3510,7 @@ function RespectFansApp() {
                   onRemoveFavorite={handleRemoveFavorite}
                   onToggleNotify={handleToggleNotify}
                   onReorderFavorites={handleReorderFavorites}
+                  onOpenFeedback={() => setFeedbackOpen(true)}
                 />
               )}
 
@@ -3347,6 +3529,7 @@ function RespectFansApp() {
                   onWatch={handleWatchChannel}
                   onWatchSlug={handleWatchBySlug}
                   onOpenProfile={(ch) => setProfileModalChannel(ch)}
+                  onOpenFeedback={() => setFeedbackOpen(true)}
                 />
               )}
 
@@ -3442,6 +3625,7 @@ function RespectFansApp() {
                   onOpenAuth={() => setAuthModalOpen(true)}
                   onWatchStream={handleWatchBySlug}
                   onOpenAdmin={isAdmin ? () => openView('admin') : undefined}
+                  onOpenFeedback={() => setFeedbackOpen(true)}
                 />
               )}
 
@@ -3452,8 +3636,14 @@ function RespectFansApp() {
           )}
         </main>
 
-        {/* فوتر مجتمع ريسبكت بروابط عاملة */}
-        <footer className="border-t border-purple-200/50 dark:border-[#C9A8FF]/15 py-5 px-4 sm:px-6 pb-20 lg:pb-6 text-xs text-[#3D226B] dark:text-[#D5C9EB]">
+        {/* فوتر مجتمع ريسبكت بروابط عاملة ومساحة سفلية تمنع أي تداخل مع شريط التنقل أو المشغّل المصغر */}
+        <footer
+          className={`border-t border-purple-200/50 dark:border-[#C9A8FF]/15 pt-5 px-4 sm:px-6 text-xs text-[#3D226B] dark:text-[#D5C9EB] ${
+            showFloatingMiniPlayer
+              ? 'pb-[calc(230px+env(safe-area-inset-bottom))] lg:pb-28'
+              : 'pb-[calc(104px+env(safe-area-inset-bottom))] lg:pb-8'
+          }`}
+        >
           <div
             style={{ maxWidth: 'var(--rf-max-width, 1280px)' }}
             className="mx-auto flex flex-col sm:flex-row items-center justify-between gap-3"

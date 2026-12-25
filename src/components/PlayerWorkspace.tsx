@@ -77,6 +77,7 @@ interface PlayerWorkspaceProps {
   onOpenManualAdd: () => void;
   onTrackWatchMinute?: () => void;
   onReplayChange?: (replay: KickReplayItem | null) => void;
+  onOpenFeedback?: () => void;
 }
 
 const BOOKMARKS_KEY = 'rf_bookmarks_v1';
@@ -135,6 +136,7 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
   onOpenManualAdd,
   onTrackWatchMinute,
   onReplayChange,
+  onOpenFeedback,
 }) => {
   const t = TRANSLATIONS[lang];
   const [isMultiMode, setIsMultiMode] = useState(multiChannels.length > 1);
@@ -735,6 +737,18 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 </motion.button>
               )}
 
+              {onOpenFeedback && (
+                <motion.button
+                  whileTap={{ scale: 0.94 }}
+                  type="button"
+                  onClick={onOpenFeedback}
+                  title={lang === 'ar' ? 'اقتراح أو بلاغ مشكلة' : 'Feedback or report'}
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl rf-surface-soft hover:border-emerald-400/50 text-xs font-semibold text-emerald-700 dark:text-[#2EE6A6] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>{lang === 'ar' ? 'اقتراح / بلاغ' : 'Feedback'}</span>
+                </motion.button>
+              )}
+
               <motion.button
                 whileTap={{ scale: 0.94 }}
                 type="button"
@@ -838,14 +852,19 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                 onTrackWatchMinute={onTrackWatchMinute}
                 liveChannels={streams}
                 onSwitchChannel={onSelectActive}
+                overlayChatEnabled={chatEnabled}
+                overlayChatOpen={overlayChatOpen}
+                onToggleOverlayChat={() => setOverlayChatOpen((v) => !v)}
+                overlayChatSlot={
+                  overlayChatOpen && chatEnabled ? (
+                    <FloatingChatOverlay
+                      channel={activeChannel}
+                      lang={lang}
+                      onClose={() => setOverlayChatOpen(false)}
+                    />
+                  ) : null
+                }
               />
-              {overlayChatOpen && chatEnabled && (
-                <FloatingChatOverlay
-                  channel={activeChannel}
-                  lang={lang}
-                  onClose={() => setOverlayChatOpen(false)}
-                />
-              )}
             </div>
 
             <CustomPlacedImageSlot placement="below_player" siteConfig={siteConfig} />
@@ -939,6 +958,15 @@ const PlayerWorkspaceInner: React.FC<PlayerWorkspaceProps> = ({
                       : 'Kick Link'}
                 </span>
               </button>
+              {onOpenFeedback && (
+                <button
+                  type="button"
+                  onClick={onOpenFeedback}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl rf-surface-soft text-xs font-bold text-emerald-700 dark:text-[#2EE6A6] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>{lang === 'ar' ? 'اقتراح / بلاغ' : 'Feedback'}</span>
+                </button>
+              )}
             </div>
 
             {!activeChannel.isLive && !activeReplay && replaysEnabled && latestPlayableVod && (

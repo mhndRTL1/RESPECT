@@ -370,19 +370,34 @@ export const CommunityProvider: React.FC<{
       if (typeof window === 'undefined' || !('Notification' in window)) return false;
       if (Notification.permission !== 'granted') return false;
 
+      // Avoid double OS alert when this device already receives real server Web Push
+      try {
+        if ('serviceWorker' in navigator && 'PushManager' in window) {
+          const existingReg = await navigator.serviceWorker.getRegistration('/');
+          const existingSub = await existingReg?.pushManager?.getSubscription();
+          if (existingSub && tag.startsWith('rf-')) {
+            return true;
+          }
+        }
+      } catch {
+        // continue with local fallback
+      }
+
+      const safeUrl = url && url.startsWith('/') && !url.startsWith('//') ? url : '/?view=community';
       const options: NotificationOptions = {
         body,
         icon: '/pwa-192x192.png',
         badge: '/notification-badge.png',
         tag,
+        renotify: false,
         dir: 'rtl',
         lang: 'ar',
-        data: { url: url || '/' },
-      };
+        data: { url: safeUrl },
+      } as NotificationOptions;
 
       try {
         if ('serviceWorker' in navigator) {
-          const registration = await navigator.serviceWorker.getRegistration();
+          const registration = await navigator.serviceWorker.getRegistration('/');
           if (registration) {
             await registration.showNotification(title, options);
             return true;
@@ -395,6 +410,35 @@ export const CommunityProvider: React.FC<{
       }
     },
     []
+  );
+
+  const dispatchCommunityBackgroundPush = useCallback(
+    async (payload: {
+      notificationId: string;
+      title: string;
+      body: string;
+      type: 'broadcast' | 'live' | 'system';
+      url?: string;
+      channelSlug?: string;
+      sessionKey?: string;
+    }) => {
+      if (!firebaseUser) return;
+      try {
+        const token = await firebaseUser.getIdToken();
+        if (!token) return;
+        await fetch('/api/community/push-notification', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        // Non-blocking background push fan-out
+      }
+    },
+    [firebaseUser]
   );
 
   const logAuditAction = useCallback(
@@ -643,7 +687,12 @@ export const CommunityProvider: React.FC<{
                   playNotificationChime();
                 }
                 if (userPrivate?.deviceAlertsEnabled) {
-                  showDeviceNotification(notif.title, notif.body, `respect_${notif.id}`, notif.actionUrl);
+                  showDeviceNotification(
+                    notif.title,
+                    notif.body,
+                    notif.type === 'stream' ? `rf-live-${notif.id}` : `rf-bc-${notif.id}`,
+                    notif.actionUrl
+                  );
                 }
               }
             }
@@ -1254,17 +1303,29 @@ export const CommunityProvider: React.FC<{
 
         if (data.isLive && data.streamId && data.streamId !== nextLastNotified) {
           nextLastNotified = data.streamId;
-          const notifId = generateSafeId('notif');
+          const cleanStreamKey = String(data.streamId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+          const notifId = `live_${cleanSlug}_${cleanStreamKey || Date.now()}`.slice(0, 100);
+          const liveTitle = `بث مباشر الآن على KICK: ${data.displayName || cleanSlug}`;
+          const liveBody = data.streamTitle || `بدأت قناة ${cleanSlug} بثاً مباشراً الآن!`;
           await setDoc(doc(db, 'notifications', notifId), {
             id: notifId,
-            title: `بث مباشر الآن على KICK: ${data.displayName || cleanSlug}`,
-            body: data.streamTitle || `بدأت قناة ${cleanSlug} بثاً مباشراً الآن!`,
+            title: liveTitle,
+            body: liveBody,
             type: 'stream',
             audience: 'all',
             targetPostId: '',
             actionUrl: data.channelUrl || `https://kick.com/${cleanSlug}`,
             createdBy: firebaseUser.uid,
             createdAt: serverTimestamp(),
+          });
+          void dispatchCommunityBackgroundPush({
+            notificationId: notifId,
+            title: liveTitle,
+            body: liveBody,
+            type: 'live',
+            channelSlug: cleanSlug,
+            sessionKey: cleanStreamKey || undefined,
+            url: `/${encodeURIComponent(cleanSlug)}`,
           });
           notified = true;
           await logAuditAction(
@@ -1486,12 +1547,18 @@ export const CommunityProvider: React.FC<{
 
               if (shouldNotify && pendingWrites.length < 395) {
                 notifiedCount += 1;
-                const notifId = generateSafeId('notif');
+                const cleanSlug = item.slug.toLowerCase();
+                const cleanStreamKey = String(nextLastNotified || Date.now())
+                  .replace(/[^a-zA-Z0-9_-]/g, '')
+                  .slice(0, 48);
+                const notifId = `live_${cleanSlug}_${cleanStreamKey}`.slice(0, 100);
+                const liveTitle = `بث مباشر الآن على KICK: ${item.displayName || item.slug}`;
+                const liveBody = nextTitle || `بدأت قناة ${item.displayName || item.slug} بثاً مباشراً الآن!`;
                 pendingWrites.push(() => {
                   batch.set(doc(db, 'notifications', notifId), {
                     id: notifId,
-                    title: `بث مباشر الآن على KICK: ${item.displayName || item.slug}`,
-                    body: nextTitle || `بدأت قناة ${item.displayName || item.slug} بثاً مباشراً الآن!`,
+                    title: liveTitle,
+                    body: liveBody,
                     type: 'stream',
                     audience: 'all',
                     targetPostId: '',
@@ -1499,6 +1566,15 @@ export const CommunityProvider: React.FC<{
                     createdBy: firebaseUser.uid,
                     createdAt: serverTimestamp(),
                   });
+                });
+                void dispatchCommunityBackgroundPush({
+                  notificationId: notifId,
+                  title: liveTitle,
+                  body: liveBody,
+                  type: 'live',
+                  channelSlug: cleanSlug,
+                  sessionKey: cleanStreamKey,
+                  url: `/${encodeURIComponent(cleanSlug)}`,
                 });
               }
             }
@@ -1709,18 +1785,27 @@ export const CommunityProvider: React.FC<{
         });
 
         if (canNotify && input.sendNotification) {
-          const notifId = generateSafeId('notif');
+          const notifId = `post_${postId}`.slice(0, 100);
           const notifType: NotificationType = input.category === 'discussion' ? 'announcement' : input.category;
+          const notifTitle = cleanTitle.slice(0, SCHEMA_LIMITS.NOTIF_TITLE_MAX);
+          const notifBody = (input.notificationSummary || cleanContent).slice(0, SCHEMA_LIMITS.NOTIF_BODY_MAX);
           await setDoc(doc(db, 'notifications', notifId), {
             id: notifId,
-            title: cleanTitle.slice(0, SCHEMA_LIMITS.NOTIF_TITLE_MAX),
-            body: (input.notificationSummary || cleanContent).slice(0, SCHEMA_LIMITS.NOTIF_BODY_MAX),
+            title: notifTitle,
+            body: notifBody,
             type: notifType,
             audience: 'all',
             targetPostId: postId,
             actionUrl: safeStreamUrl,
             createdBy: firebaseUser.uid,
             createdAt: serverTimestamp(),
+          });
+          void dispatchCommunityBackgroundPush({
+            notificationId: notifId,
+            title: notifTitle,
+            body: notifBody,
+            type: notifType === 'stream' ? 'live' : 'broadcast',
+            url: '/?view=community',
           });
         }
 
@@ -1931,11 +2016,13 @@ export const CommunityProvider: React.FC<{
         throw new Error('يتطلب هذا الإجراء صلاحية إرسال الإشعارات العامة.');
       }
       const notifId = generateSafeId('notif');
+      const cleanTitle = input.title.trim().slice(0, SCHEMA_LIMITS.NOTIF_TITLE_MAX);
+      const cleanBody = input.body.trim().slice(0, SCHEMA_LIMITS.NOTIF_BODY_MAX);
       try {
         await setDoc(doc(db, 'notifications', notifId), {
           id: notifId,
-          title: input.title.trim().slice(0, SCHEMA_LIMITS.NOTIF_TITLE_MAX),
-          body: input.body.trim().slice(0, SCHEMA_LIMITS.NOTIF_BODY_MAX),
+          title: cleanTitle,
+          body: cleanBody,
           type: input.type,
           audience: 'all',
           targetPostId: (input.targetPostId || '').slice(0, 128),
@@ -1943,12 +2030,19 @@ export const CommunityProvider: React.FC<{
           createdBy: firebaseUser.uid,
           createdAt: serverTimestamp(),
         });
+        void dispatchCommunityBackgroundPush({
+          notificationId: notifId,
+          title: cleanTitle,
+          body: cleanBody,
+          type: input.type === 'stream' ? 'live' : 'broadcast',
+          url: '/?view=community',
+        });
         await logAuditAction('send_notification', 'notification', notifId, `بث إشعار عام: ${input.title}`);
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, `notifications/${notifId}`);
       }
     },
-    [firebaseUser, hasPermission, logAuditAction]
+    [firebaseUser, hasPermission, logAuditAction, dispatchCommunityBackgroundPush]
   );
 
   const deleteNotification = useCallback(

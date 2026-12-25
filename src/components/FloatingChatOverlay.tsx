@@ -23,7 +23,8 @@ type OverlayFontSize = 'sm' | 'md' | 'lg';
 type OverlayPreset = 'sm' | 'md' | 'lg';
 
 interface OverlayPrefs {
-  opacity: number; // 0.2 -> 0.95
+  opacity: number; // 0.05 -> 0.90 (true frosted glass range)
+  blur: number; // 4 -> 32 px
   fontSize: OverlayFontSize;
   preset: OverlayPreset;
   width: number;
@@ -32,20 +33,21 @@ interface OverlayPrefs {
   yPct: number; // 0 -> 100 within parent height
 }
 
-const STORAGE_KEY = 'rf_overlay_chat_v1';
+const STORAGE_KEY = 'rf_overlay_chat_v2';
 
 const PRESET_DIMS: Record<OverlayPreset, { width: number; height: number }> = {
-  sm: { width: 225, height: 190 },
-  md: { width: 285, height: 260 },
-  lg: { width: 350, height: 340 },
+  sm: { width: 220, height: 185 },
+  md: { width: 285, height: 255 },
+  lg: { width: 355, height: 340 },
 };
 
 const DEFAULT_PREFS: OverlayPrefs = {
-  opacity: 0.62,
+  opacity: 0.24,
+  blur: 18,
   fontSize: 'sm',
   preset: 'md',
   width: 285,
-  height: 260,
+  height: 255,
   xPct: 3,
   yPct: 8,
 };
@@ -56,11 +58,12 @@ function loadPrefs(): OverlayPrefs {
     if (!raw) return DEFAULT_PREFS;
     const p = JSON.parse(raw) as Partial<OverlayPrefs>;
     return {
-      opacity: typeof p.opacity === 'number' ? Math.max(0.2, Math.min(0.95, p.opacity)) : DEFAULT_PREFS.opacity,
+      opacity: typeof p.opacity === 'number' ? Math.max(0.05, Math.min(0.9, p.opacity)) : DEFAULT_PREFS.opacity,
+      blur: typeof p.blur === 'number' ? Math.max(4, Math.min(32, p.blur)) : DEFAULT_PREFS.blur,
       fontSize: p.fontSize === 'sm' || p.fontSize === 'md' || p.fontSize === 'lg' ? p.fontSize : DEFAULT_PREFS.fontSize,
       preset: p.preset === 'sm' || p.preset === 'md' || p.preset === 'lg' ? p.preset : DEFAULT_PREFS.preset,
-      width: typeof p.width === 'number' ? Math.max(185, Math.min(520, p.width)) : DEFAULT_PREFS.width,
-      height: typeof p.height === 'number' ? Math.max(130, Math.min(480, p.height)) : DEFAULT_PREFS.height,
+      width: typeof p.width === 'number' ? Math.max(185, Math.min(540, p.width)) : DEFAULT_PREFS.width,
+      height: typeof p.height === 'number' ? Math.max(125, Math.min(520, p.height)) : DEFAULT_PREFS.height,
       xPct: typeof p.xPct === 'number' ? Math.max(0, Math.min(92, p.xPct)) : DEFAULT_PREFS.xPct,
       yPct: typeof p.yPct === 'number' ? Math.max(0, Math.min(88, p.yPct)) : DEFAULT_PREFS.yPct,
     };
@@ -89,7 +92,6 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
   const lastMsgIdRef = useRef<string>('');
   const kickChannelIdRef = useRef<number | null>(channel.kickChannelId ?? null);
 
-  // Drag / Resize state refs
   const dragStateRef = useRef<{
     mode: 'move' | 'resize';
     startX: number;
@@ -184,7 +186,6 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
     };
   }, [syncChat]);
 
-  // Internal container scroll only — never scrolls the page window
   useEffect(() => {
     if (minimized || !isNearBottomRef.current) return;
     const el = listRef.current;
@@ -248,10 +249,10 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
           yPct: (nextTop / st.parentH) * 100,
         }));
       } else {
-        const maxW = Math.min(520, st.parentW - st.startLeft);
-        const maxH = Math.min(480, st.parentH - st.startTop);
+        const maxW = Math.min(540, st.parentW - st.startLeft);
+        const maxH = Math.min(520, st.parentH - st.startTop);
         const nextW = Math.max(185, Math.min(Math.max(185, maxW), st.startW + dx));
-        const nextH = Math.max(130, Math.min(Math.max(130, maxH), st.startH + dy));
+        const nextH = Math.max(125, Math.min(Math.max(125, maxH), st.startH + dy));
         setPrefs((p) => ({
           ...p,
           width: Math.round(nextW),
@@ -276,41 +277,52 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
     prefs.fontSize === 'sm'
       ? 'text-[11px] leading-snug'
       : prefs.fontSize === 'lg'
-      ? 'text-[13.5px] leading-relaxed'
-      : 'text-[12px] leading-snug';
+        ? 'text-[13.5px] leading-relaxed'
+        : 'text-[12px] leading-snug';
 
-  const bgAlpha = Math.max(0.2, Math.min(0.95, prefs.opacity));
+  const bgAlpha = Math.max(0.05, Math.min(0.9, prefs.opacity));
+  const blurPx = Math.max(4, Math.min(32, prefs.blur));
 
   return (
     <div
       ref={rootRef}
+      data-overlay-chat="true"
       dir={isAr ? 'rtl' : 'ltr'}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
       style={{
         left: `${prefs.xPct}%`,
         top: `${prefs.yPct}%`,
         width: minimized ? 'auto' : `min(${prefs.width}px, 92%)`,
-        height: minimized ? 'auto' : `min(${prefs.height}px, 86%)`,
-        backgroundColor: `rgba(12, 8, 22, ${bgAlpha})`,
+        height: minimized ? 'auto' : `min(${prefs.height}px, 84%)`,
+        backgroundImage: `linear-gradient(145deg, rgba(255, 255, 255, ${Math.min(0.22, bgAlpha * 0.45 + 0.08)}) 0%, rgba(140, 0, 255, ${bgAlpha * 0.28}) 45%, rgba(12, 8, 26, ${bgAlpha}) 100%)`,
+        backdropFilter: `blur(${blurPx}px) saturate(185%)`,
+        WebkitBackdropFilter: `blur(${blurPx}px) saturate(185%)`,
+        boxShadow:
+          '0 18px 44px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.14)',
       }}
-      className="absolute z-30 flex flex-col rounded-2xl border border-purple-300/30 shadow-[0_14px_40px_rgba(0,0,0,0.55)] backdrop-blur-md text-white select-none overflow-hidden"
+      className="absolute z-30 flex flex-col rounded-2xl border border-white/25 text-white select-none overflow-hidden"
     >
-      {/* Header / Drag Handle */}
+      {/* Header / Drag Handle — Frosted specular top bar */}
       <div
         onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
           startPointerDrag(e, 'move');
         }}
-        className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-white/12 bg-black/25 cursor-grab active:cursor-grabbing touch-none shrink-0"
+        style={{
+          backgroundColor: `rgba(255, 255, 255, ${Math.min(0.14, 0.05 + bgAlpha * 0.12)})`,
+        }}
+        className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-white/15 cursor-grab active:cursor-grabbing touch-none shrink-0"
       >
         <div className="flex items-center gap-1.5 min-w-0">
-          <GripHorizontal className="w-3.5 h-3.5 text-purple-200/80 shrink-0" />
+          <GripHorizontal className="w-3.5 h-3.5 text-white/80 shrink-0" />
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              connected ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-400'
+              connected ? 'bg-[#2EE6A6] shadow-[0_0_8px_#2EE6A6] animate-pulse' : 'bg-white/50'
             }`}
           />
-          <MessageSquare className="w-3.5 h-3.5 text-[#C9A8FF] shrink-0" />
-          <span className="text-[11px] font-bold truncate">
+          <MessageSquare className="w-3.5 h-3.5 text-[#E5D4FF] shrink-0" />
+          <span className="text-[11px] font-extrabold truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
             {isAr ? 'شات البث' : 'Live Chat'}
           </span>
         </div>
@@ -320,9 +332,9 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
             <button
               type="button"
               onClick={() => setSettingsOpen((v) => !v)}
-              title={isAr ? 'تعديل الشفافية والحجم' : 'Customize overlay'}
+              title={isAr ? 'تعديل الشفافية والتمويه والحجم' : 'Customize glass chat'}
               className={`w-6 h-6 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                settingsOpen ? 'bg-[#8C00FF] text-white' : 'hover:bg-white/15 text-purple-100'
+                settingsOpen ? 'bg-[#8C00FF]/90 text-white' : 'hover:bg-white/20 text-white/95'
               }`}
             >
               <SlidersHorizontal className="w-3 h-3" />
@@ -335,7 +347,7 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
               setSettingsOpen(false);
             }}
             title={minimized ? (isAr ? 'توسيع' : 'Expand') : isAr ? 'تصغير' : 'Minimize'}
-            className="w-6 h-6 rounded-lg flex items-center justify-center hover:bg-white/15 text-purple-100 cursor-pointer"
+            className="w-6 h-6 rounded-lg flex items-center justify-center hover:bg-white/20 text-white/95 cursor-pointer"
           >
             {minimized ? <Maximize2 className="w-3 h-3" /> : <Minimize2 className="w-3 h-3" />}
           </button>
@@ -343,35 +355,59 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
             type="button"
             onClick={onClose}
             title={isAr ? 'إغلاق الشات العائم' : 'Close overlay chat'}
-            className="w-6 h-6 rounded-lg flex items-center justify-center hover:bg-rose-500/30 text-purple-100 hover:text-rose-200 cursor-pointer"
+            className="w-6 h-6 rounded-lg flex items-center justify-center hover:bg-rose-500/40 text-white/95 hover:text-rose-100 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Inline Settings Bar */}
+      {/* Inline Frosted Settings Drawer */}
       {!minimized && settingsOpen && (
-        <div className="px-2.5 py-2 border-b border-white/12 bg-black/45 space-y-2 text-[10px] shrink-0">
+        <div
+          style={{
+            backgroundColor: 'rgba(15, 10, 30, 0.42)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+          }}
+          className="px-2.5 py-2 border-b border-white/15 space-y-2 text-[10px] shrink-0"
+        >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-purple-200 font-semibold whitespace-nowrap">
-              {isAr ? 'الشفافية' : 'Opacity'} ({Math.round(prefs.opacity * 100)}%)
+            <span className="text-white/90 font-bold whitespace-nowrap">
+              {isAr ? 'تعتيم الزجاج' : 'Opacity'} ({Math.round(prefs.opacity * 100)}%)
             </span>
             <input
               type="range"
-              min={20}
-              max={95}
+              min={5}
+              max={90}
               step={5}
               value={Math.round(prefs.opacity * 100)}
               onChange={(e) =>
                 setPrefs((p) => ({ ...p, opacity: Number(e.target.value) / 100 }))
               }
-              className="w-24 accent-[#8C00FF] cursor-pointer"
+              className="w-24 accent-[#C9A8FF] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-white/90 font-bold whitespace-nowrap">
+              {isAr ? 'درجة التمويه' : 'Blur'} ({Math.round(prefs.blur)}px)
+            </span>
+            <input
+              type="range"
+              min={4}
+              max={32}
+              step={2}
+              value={Math.round(prefs.blur)}
+              onChange={(e) =>
+                setPrefs((p) => ({ ...p, blur: Number(e.target.value) }))
+              }
+              className="w-24 accent-[#2EE6A6] cursor-pointer"
             />
           </div>
 
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-purple-200 font-semibold whitespace-nowrap">
+            <span className="text-white/90 font-bold whitespace-nowrap">
               {isAr ? 'الخط' : 'Text'}
             </span>
             <div className="flex items-center gap-1">
@@ -389,7 +425,7 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
                   className={`px-2 py-0.5 rounded-md font-bold cursor-pointer ${
                     prefs.fontSize === sz
                       ? 'bg-[#8C00FF] text-white'
-                      : 'bg-white/10 text-purple-100 hover:bg-white/20'
+                      : 'bg-white/15 text-white/90 hover:bg-white/25'
                   }`}
                 >
                   {label}
@@ -399,7 +435,7 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
           </div>
 
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-purple-200 font-semibold whitespace-nowrap">
+            <span className="text-white/90 font-bold whitespace-nowrap">
               {isAr ? 'الحجم' : 'Size'}
             </span>
             <div className="flex items-center gap-1">
@@ -424,7 +460,7 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
                   className={`px-2 py-0.5 rounded-md font-bold cursor-pointer ${
                     prefs.preset === preset
                       ? 'bg-[#2EE6A6] text-[#090412]'
-                      : 'bg-white/10 text-purple-100 hover:bg-white/20'
+                      : 'bg-white/15 text-white/90 hover:bg-white/25'
                   }`}
                 >
                   {label}
@@ -433,8 +469,8 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
               <button
                 type="button"
                 onClick={() => setPrefs(DEFAULT_PREFS)}
-                title={isAr ? 'إعادة تعيين المكان والحجم' : 'Reset position & size'}
-                className="p-1 rounded-md bg-white/10 hover:bg-white/20 text-purple-100 cursor-pointer"
+                title={isAr ? 'إعادة تعيين المكان والزجاج' : 'Reset position & glass'}
+                className="p-1 rounded-md bg-white/15 hover:bg-white/25 text-white cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
               </button>
@@ -443,7 +479,7 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
         </div>
       )}
 
-      {/* Messages Body */}
+      {/* Translucent Frosted Messages Body */}
       {!minimized && (
         <div className="relative flex-1 min-h-0 flex flex-col">
           <div
@@ -452,28 +488,37 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
             className={`flex-1 overflow-y-auto overscroll-contain px-2.5 py-2 space-y-1.5 select-text ${fontSizeClass}`}
           >
             {messages.length === 0 ? (
-              <p className="text-center text-purple-200/70 py-6 text-[11px]">
+              <p className="text-center text-white/80 py-6 text-[11px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
                 {connected
                   ? isAr
                     ? 'بانتظار رسائل جديدة في شات البث...'
                     : 'Waiting for new chat messages...'
                   : isAr
-                  ? 'جاري الاتصال بشات Kick...'
-                  : 'Connecting to Kick chat...'}
+                    ? 'جاري الاتصال بشات Kick...'
+                    : 'Connecting to Kick chat...'}
               </p>
             ) : (
               messages.map((m) => (
                 <div
                   key={m.id}
-                  className="px-2 py-1 rounded-lg bg-black/25 break-words"
+                  style={{
+                    backgroundColor: `rgba(255, 255, 255, ${Math.min(0.14, 0.05 + bgAlpha * 0.1)})`,
+                  }}
+                  className="px-2 py-1 rounded-xl border border-white/12 break-words"
                 >
                   <span
-                    style={m.authorColor ? { color: m.authorColor } : undefined}
-                    className="font-bold text-[#C9A8FF] me-1"
+                    style={{
+                      color: m.authorColor || '#E0C6FF',
+                      textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                    }}
+                    className="font-extrabold me-1"
                   >
                     {m.authorName}:
                   </span>
-                  <span className="text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                  <span
+                    style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.45)' }}
+                    className="text-white font-medium"
+                  >
                     {renderChatTextWithEmotes(m.text)}
                   </span>
                 </div>
@@ -485,7 +530,7 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
             <button
               type="button"
               onClick={scrollToLatest}
-              className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-[#8C00FF] hover:bg-[#7A00FF] text-white text-[10px] font-bold flex items-center gap-1 shadow-lg cursor-pointer whitespace-nowrap"
+              className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-[#8C00FF]/90 hover:bg-[#7A00FF] text-white text-[10px] font-bold flex items-center gap-1 shadow-lg border border-white/25 backdrop-blur-md cursor-pointer whitespace-nowrap"
             >
               <ArrowDown className="w-3 h-3" />
               <span>
@@ -494,8 +539,8 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
                     ? `جديد (${unreadCount})`
                     : `New (${unreadCount})`
                   : isAr
-                  ? 'الأسفل'
-                  : 'Latest'}
+                    ? 'الأسفل'
+                    : 'Latest'}
               </span>
             </button>
           )}
@@ -504,7 +549,7 @@ export const FloatingChatOverlay: React.FC<FloatingChatOverlayProps> = ({
           <div
             onPointerDown={(e) => startPointerDrag(e, 'resize')}
             title={isAr ? 'اسحب لتغيير الحجم' : 'Drag to resize'}
-            className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize touch-none flex items-end justify-end p-0.5 text-purple-200/70 hover:text-white"
+            className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize touch-none flex items-end justify-end p-0.5 text-white/75 hover:text-white"
           >
             <svg viewBox="0 0 12 12" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.6">
               <path d="M11 5L5 11M11 9L9 11" strokeLinecap="round" />

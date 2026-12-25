@@ -207,18 +207,34 @@ export const AdminScriptsTab: React.FC<AdminScriptsTabProps> = ({
 
           <label className="space-y-1.5 block">
             <span className="font-bold flex justify-between">
-              <span>{isAr ? 'مقياس الخط' : 'Font Scale'}</span>
+              <span>{isAr ? 'مقياس الخط (55% - 125%)' : 'Font Scale (55% - 125%)'}</span>
               <span className="font-tabular">{cfgForm.fontScalePct ?? 100}%</span>
             </span>
             <input
               type="range"
-              min={85}
+              min={55}
               max={125}
-              step={5}
+              step={1}
               value={cfgForm.fontScalePct ?? 100}
               onChange={(e) => setCfgForm((p) => ({ ...p, fontScalePct: Number(e.target.value) }))}
               className="w-full accent-[#7A00FF]"
             />
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              {[60, 70, 80, 90, 100, 115].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setCfgForm((p) => ({ ...p, fontScalePct: val }))}
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold font-tabular cursor-pointer ${
+                    (cfgForm.fontScalePct ?? 100) === val
+                      ? 'bg-[#7A00FF] text-white'
+                      : 'bg-purple-500/10 hover:bg-purple-500/20 text-purple-900 dark:text-purple-100'
+                  }`}
+                >
+                  {val}%
+                </button>
+              ))}
+            </div>
           </label>
 
           <label className="space-y-1.5 block">

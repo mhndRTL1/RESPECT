@@ -59,6 +59,10 @@ interface SmartPlayerProps {
   onTrackWatchMinute?: () => void;
   liveChannels?: KickStreamItem[];
   onSwitchChannel?: (ch: KickStreamItem) => void;
+  overlayChatEnabled?: boolean;
+  overlayChatOpen?: boolean;
+  onToggleOverlayChat?: () => void;
+  overlayChatSlot?: React.ReactNode;
 }
 
 interface QualityLevelOption {
@@ -360,6 +364,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   onTrackWatchMinute,
   liveChannels,
   onSwitchChannel,
+  overlayChatEnabled = false,
+  overlayChatOpen = false,
+  onToggleOverlayChat,
+  overlayChatSlot,
 }) => {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
@@ -1069,9 +1077,6 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
               pauseForSystemInterrupt(document.visibilityState === 'hidden' && !inPip);
               return;
             }
-            if (st === 'suspended' && document.visibilityState === 'hidden' && !inPip) {
-              pauseForSystemInterrupt(true);
-            }
           });
           audioCtxRef.current = newCtx;
         }
@@ -1446,17 +1451,6 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
   // دالة التشغيل الذكي بالصوت الكامل أولاً مع أمان السقوط للصامت فقط عند رفض متصفح خالٍ من أي تفاعل
   const attemptUnmutedPlay = useCallback((video: HTMLVideoElement) => {
-    if (
-      document.visibilityState === 'hidden' &&
-      !(
-        manualPipRef.current ||
-        isInPipRef.current ||
-        pipPendingRef.current ||
-        document.pictureInPictureElement === video
-      )
-    ) {
-      return Promise.resolve();
-    }
     const shouldMute = mutedExternalRef.current;
     video.muted = shouldMute;
     video.volume = volumeRef.current;
@@ -1690,8 +1684,8 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       ? Math.max(Math.min(rawMaxBufferSec, deviceProfile.maxBufferLengthCapSec), 36)
       : Math.min(rawMaxBufferSec, deviceProfile.maxBufferLengthCapSec);
 
-    const liveSyncSec = lowLatency ? 5 : isSurvivor ? 22 : weakNetMode ? 18 : 12;
-    const liveMaxLatencySec = lowLatency ? 14 : isSurvivor ? 48 : weakNetMode ? 40 : 30;
+    const liveSyncSec = lowLatency ? 3 : isSurvivor ? 20 : weakNetMode ? 15 : 6;
+    const liveMaxLatencySec = lowLatency ? 8 : isSurvivor ? 45 : weakNetMode ? 36 : 16;
     targetSyncSecRef.current = liveSyncSec;
 
     if (Hls.isSupported()) {
@@ -1739,18 +1733,19 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         maxMaxBufferLength: Math.max(maxBufferSec * 2, isSurvivor ? 120 : 96),
         maxBufferSize: deviceProfile.maxBufferSizeBytes,
         backBufferLength: isSeekableVodRef.current
-          ? 600
+          ? 1800
           : deviceProfile.isLowEnd
-            ? 180
-            : 600,
+            ? 900
+            : 1800,
         liveBackBufferLength: isSeekableVodRef.current
           ? undefined
           : deviceProfile.isLowEnd
-            ? 180
-            : 600,
+            ? 900
+            : 1800,
         liveDurationInfinity: !isSeekableVodRef.current,
         liveSyncDuration: liveSyncSec,
         liveMaxLatencyDuration: liveMaxLatencySec,
+        maxLiveSyncPlaybackRate: isSeekableVodRef.current ? 1 : lowLatency ? 1.15 : 1.08,
         liveSyncOnStallIncrease: 2,
         maxBufferHole: isSurvivor ? 1.5 : 1.0,
         nudgeOffset: 0.2,
@@ -2332,9 +2327,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     hls.config.maxMaxBufferLength = Math.max(targetMaxBuffer * 2, isSurvivor ? 120 : 96);
     hls.config.abrBandWidthFactor = isSurvivor ? 0.50 : weakNetMode ? 0.62 : 0.78;
     hls.config.abrBandWidthUpFactor = isSurvivor ? 0.32 : weakNetMode ? 0.48 : 0.72;
-    const syncSec = lowLatency ? 5 : isSurvivor ? 22 : weakNetMode ? 18 : 12;
+    const syncSec = lowLatency ? 3 : isSurvivor ? 20 : weakNetMode ? 15 : 6;
     hls.config.liveSyncDuration = syncSec;
-    hls.config.liveMaxLatencyDuration = lowLatency ? 14 : isSurvivor ? 48 : weakNetMode ? 40 : 30;
+    hls.config.liveMaxLatencyDuration = lowLatency ? 8 : isSurvivor ? 45 : weakNetMode ? 36 : 16;
+    hls.config.maxLiveSyncPlaybackRate = isSeekableVodRef.current ? 1 : lowLatency ? 1.15 : 1.08;
     targetSyncSecRef.current = syncSec;
 
     if (!isLocked && selectedQuality === 'Auto' && hls.levels.length > 1) {
@@ -2660,18 +2656,20 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       }
       lastLatencySecRef.current = latencySec;
 
-      // Pitch-preserved Buffer-Guard Micro-Rate Shifting (0.95x danger / 1.04x catch-up)
+      // Pitch-preserved Buffer-Guard Micro-Rate Shifting (disabled when user rewound DVR behind live)
       if (video && userIntentPlayingRef.current && !video.paused && !video.ended) {
-        const targetMicroRate = computeBufferGuardPlaybackRate({
-          enabled: smartContinuityRef.current,
-          isReplayMode: isSeekableVodRef.current,
-          userRate: playbackRateRef.current,
-          bufferSec: currentBuffer,
-          latencySec,
-          targetSyncSec: targetSyncSecRef.current,
-          networkProfile: networkProfileRef.current,
-          drainVelocity,
-        });
+        const targetMicroRate = isBehindLiveRef.current
+          ? playbackRateRef.current
+          : computeBufferGuardPlaybackRate({
+              enabled: smartContinuityRef.current,
+              isReplayMode: isSeekableVodRef.current,
+              userRate: playbackRateRef.current,
+              bufferSec: currentBuffer,
+              latencySec,
+              targetSyncSec: targetSyncSecRef.current,
+              networkProfile: networkProfileRef.current,
+              drainVelocity,
+            });
         if (Math.abs(video.playbackRate - targetMicroRate) > 0.005) {
           const mediaEl = video as HTMLVideoElement & {
             preservesPitch?: boolean;
@@ -2792,17 +2790,6 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     const video = videoRef.current;
     if (!video || !effectivePlaybackUrl) return;
     if (isPlaying) {
-      if (
-        document.visibilityState === 'hidden' &&
-        !(
-          manualPipRef.current ||
-          isInPipRef.current ||
-          pipPendingRef.current ||
-          document.pictureInPictureElement === video
-        )
-      ) {
-        return;
-      }
       // دع MANIFEST_PARSED يبدأ التشغيل الأول لتفادي وميض التشغيل المزدوج
       if (!hasRenderedFrameRef.current && loadingStreamRef.current && hlsRef.current) {
         return;
@@ -2938,9 +2925,9 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
         setUserPlaying(true);
         return;
       }
-      // If requested jump fits inside local HLS live back-buffer, seek instantly without switching source
+      // If requested jump fits inside local HLS live back-buffer (with safety margin), seek instantly
       const localTarget = video.currentTime - safeBack;
-      if (seekEnd > seekStart && localTarget >= seekStart + 2 && safeBack <= 600) {
+      if (seekEnd > seekStart && localTarget >= seekStart + 10 && safeBack <= 840) {
         video.currentTime = localTarget;
         setCurrentTime(localTarget);
         setTapSkipFeedback('back');
@@ -2995,38 +2982,106 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   }, [isDvrMode, liveDvrInfo, seekStart, seekEnd, setUserPlaying]);
 
   const toggleFullscreen = useCallback(async () => {
-    const container = containerRef.current;
+    const container = containerRef.current as (HTMLDivElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    }) | null;
     const video = videoRef.current as (HTMLVideoElement & {
       webkitEnterFullscreen?: () => void;
     }) | null;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
     if (!container) return;
 
-    const orientation = (screen as Screen & { orientation?: { lock?: (m: string) => Promise<void>; unlock?: () => void } }).orientation;
-    if (document.fullscreenElement) {
+    const orientation = (
+      screen as Screen & {
+        orientation?: {
+          type?: string;
+          lock?: (m: string) => Promise<void>;
+          unlock?: () => void;
+        };
+      }
+    ).orientation;
+
+    const fsEl = document.fullscreenElement || doc.webkitFullscreenElement;
+    if (fsEl) {
       try {
         orientation?.unlock?.();
       } catch {
         // ignore
       }
-      await document.exitFullscreen().catch(() => {});
+      if (document.exitFullscreen) {
+        await document.exitFullscreen().catch(() => {});
+      } else {
+        await doc.webkitExitFullscreen?.();
+      }
     } else {
       setSettingsOpen(false);
       if (container.requestFullscreen) {
         await container.requestFullscreen().catch(() => {
           video?.webkitEnterFullscreen?.();
         });
+      } else if (container.webkitRequestFullscreen) {
         try {
-          if (window.matchMedia('(max-width: 900px)').matches) {
-            await orientation?.lock?.('landscape');
-          }
+          await container.webkitRequestFullscreen();
         } catch {
-          // orientation lock not supported on all browsers
+          video?.webkitEnterFullscreen?.();
         }
       } else if (video?.webkitEnterFullscreen) {
         video.webkitEnterFullscreen();
       }
+      try {
+        if (window.matchMedia('(max-width: 1024px)').matches) {
+          await orientation?.lock?.('landscape');
+        }
+      } catch {
+        // orientation lock not supported on all browsers
+      }
     }
   }, []);
+
+  const toggleOrientation = useCallback(async () => {
+    const orientation = (
+      screen as Screen & {
+        orientation?: {
+          type?: string;
+          lock?: (m: string) => Promise<void>;
+          unlock?: () => void;
+        };
+      }
+    ).orientation;
+    const currentlyLandscape =
+      window.innerWidth > window.innerHeight ||
+      Boolean(orientation?.type && orientation.type.startsWith('landscape'));
+    const nextMode = currentlyLandscape ? 'portrait' : 'landscape';
+    try {
+      if (orientation?.lock) {
+        await orientation.lock(nextMode);
+        setSnapshotNotice(
+          langRef.current === 'ar'
+            ? nextMode === 'landscape'
+              ? 'تم التدوير للوضع الأفقي'
+              : 'تم التدوير للوضع العمودي'
+            : `Rotated to ${nextMode}`
+        );
+        scheduleUiTimeout(() => setSnapshotNotice(null), 1600);
+        return;
+      }
+    } catch {
+      try {
+        orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
+    }
+    setSnapshotNotice(
+      langRef.current === 'ar'
+        ? 'فعّل تدوير الشاشة التلقائي في جهازك لقلب الشاشة بحرية'
+        : 'Enable auto-rotate in your device settings to rotate freely'
+    );
+    scheduleUiTimeout(() => setSnapshotNotice(null), 2600);
+  }, [scheduleUiTimeout]);
 
   const togglePiP = useCallback(async () => {
     const video = videoRef.current as (HTMLVideoElement & {
@@ -3197,17 +3252,6 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
 
     safeHandler('play', () => {
       const video = videoRef.current;
-      if (
-        document.visibilityState === 'hidden' &&
-        !(
-          manualPipRef.current ||
-          isInPipRef.current ||
-          pipPendingRef.current ||
-          (video && document.pictureInPictureElement === video)
-        )
-      ) {
-        return;
-      }
       setUserPlaying(true);
       audioCtxRef.current?.resume().catch(() => {});
       video?.play().catch(() => {});
@@ -3333,9 +3377,6 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       manualPipRef.current = false;
       pipPendingRef.current = false;
       setIsInPip(false);
-      if (document.visibilityState === 'hidden') {
-        pauseForSystemInterrupt(true);
-      }
     };
 
     const onWebkitPresentation = () => {
@@ -3349,17 +3390,10 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       } else {
         manualPipRef.current = false;
         pipPendingRef.current = false;
-        if (document.visibilityState === 'hidden') {
-          pauseForSystemInterrupt(true);
-        }
       }
     };
 
     const onNativePlay = () => {
-      if (document.visibilityState === 'hidden' && !(isVideoInPipNow() || pipPendingRef.current)) {
-        pauseForSystemInterrupt(true);
-        return;
-      }
       clearResumeRetryTimers();
       userIntentPlayingRef.current = true;
       setIsPlaying(true);
@@ -3368,14 +3402,20 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       }
     };
 
-    // أي إيقاف من النظام (قفل الشاشة، مكالمة هاتفية، فقدان تركيز الصوت، زر الإيقاف) يُحترم فوراً
+    const onNativeEnded = () => {
+      // When a rewound live-DVR recording catches up to the snapshot end, jump smoothly to live edge
+      if (isDvrModeRef.current && !isReplayModeRef.current) {
+        setIsDvrMode(false);
+        setReloadNonce((n) => n + 1);
+        setUserPlaying(true);
+      }
+    };
+
+    // احترام الإيقاف الصريح من المستخدم أو من النظام (مكالمة / قفل)
     const onNativePause = () => {
       clearResumeRetryTimers();
       userIntentPlayingRef.current = false;
       setIsPlaying(false);
-      if (audioCtxRef.current && audioCtxRef.current.state === 'running') {
-        audioCtxRef.current.suspend().catch(() => {});
-      }
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         try {
           navigator.mediaSession.playbackState = 'paused';
@@ -3385,33 +3425,59 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       }
     };
 
+    // عند مغادرة التطبيق أو التبويب: جرّب تلقائياً فتح نافذة PiP العائمة مثل يوتيوب وتيك توك، واستمر بتشغيل الصوت في الخلفية!
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        if (isVideoInPipNow() || pipPendingRef.current || manualPipRef.current) {
-          return;
-        }
-        // مهلة قصيرة (220ms) للسماح لـ Android Chrome / Safari بالدخول التلقائي إلى PiP عند الخروج للرئيسية
         clearHidePauseTimer();
-        hidePauseTimerRef.current = window.setTimeout(() => {
-          hidePauseTimerRef.current = null;
+        if (!userIntentPlayingRef.current || video.paused || video.ended) return;
+        if (isVideoInPipNow() || pipPendingRef.current || manualPipRef.current) return;
+        try {
+          video.disablePictureInPicture = false;
           if (
-            document.visibilityState === 'hidden' &&
-            !isVideoInPipNow() &&
-            !pipPendingRef.current &&
-            !manualPipRef.current
+            typeof video.requestPictureInPicture === 'function' &&
+            document.pictureInPictureEnabled !== false &&
+            video.readyState >= 2
           ) {
-            pauseForSystemInterrupt(true);
+            pipPendingRef.current = true;
+            void video
+              .requestPictureInPicture()
+              .then(() => {
+                isInPipRef.current = true;
+                setIsInPip(true);
+              })
+              .catch(() => {
+                // Keep playing audio in background even if browser disallows auto-PiP
+              })
+              .finally(() => {
+                pipPendingRef.current = false;
+              });
+          } else if (typeof video.webkitSetPresentationMode === 'function') {
+            try {
+              video.webkitSetPresentationMode('picture-in-picture');
+            } catch {
+              // ignore
+            }
           }
-        }, 220);
+        } catch {
+          // ignore
+        }
         return;
       }
       clearHidePauseTimer();
       syncPipState();
+      if (userIntentPlayingRef.current && !video.ended) {
+        audioCtxRef.current?.resume().catch(() => {});
+        if (video.paused) {
+          void video.play().catch(() => {});
+        }
+      }
     };
 
     const onPageHideOrFreeze = () => {
       clearHidePauseTimer();
-      pauseForSystemInterrupt(true);
+      if (!isVideoInPipNow()) {
+        pauseForSystemInterrupt(true);
+      }
     };
 
     const onWindowFocusOrShow = () => {
@@ -3426,6 +3492,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
     video.addEventListener('webkitpresentationmodechanged', onWebkitPresentation);
     video.addEventListener('play', onNativePlay);
     video.addEventListener('pause', onNativePause);
+    video.addEventListener('ended', onNativeEnded);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pagehide', onPageHideOrFreeze);
     document.addEventListener('freeze', onPageHideOrFreeze);
@@ -3440,13 +3507,14 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
       video.removeEventListener('webkitpresentationmodechanged', onWebkitPresentation);
       video.removeEventListener('play', onNativePlay);
       video.removeEventListener('pause', onNativePause);
+      video.removeEventListener('ended', onNativeEnded);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onPageHideOrFreeze);
       document.removeEventListener('freeze', onPageHideOrFreeze);
       window.removeEventListener('focus', onWindowFocusOrShow);
       window.removeEventListener('pageshow', onWindowFocusOrShow);
     };
-  }, [effectivePlaybackUrl, clearResumeRetryTimers, pauseForSystemInterrupt]);
+  }, [effectivePlaybackUrl, clearResumeRetryTimers, pauseForSystemInterrupt, setUserPlaying]);
 
   // التقاط لقطة شاشة لإطار البث الحالي كصورة PNG
   const handleSnapshotFrame = useCallback(() => {
@@ -3492,8 +3560,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   useEffect(() => {
     if (compact || !hotkeysEnabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const targetEl = e.target as HTMLElement | null;
+      const tag = targetEl?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        targetEl?.isContentEditable ||
+        targetEl?.closest?.('[data-overlay-chat]')
+      ) {
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const key = e.key.toLowerCase();
@@ -3535,6 +3612,7 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
   // معالجة اللمس والنقر بدقة: اللمس يظهر/يخفي شريط التحكم دون إيقاف البث الحي، والنقر بالفأرة يبدل التشغيل
   const handleStageTap = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!effectivePlaybackUrl) return;
+    if ((e.target as HTMLElement | null)?.closest?.('[data-overlay-chat]')) return;
     if (autoplayBlockedMuted && !mutedExternalRef.current) {
       handleOneTapUnmute(e);
     }
@@ -4257,10 +4335,17 @@ const SmartPlayerInner: React.FC<SmartPlayerProps> = ({
             onTogglePip={togglePiP}
             onToggleTheater={onToggleTheater}
             onToggleFullscreen={toggleFullscreen}
+            onToggleOrientation={toggleOrientation}
+            overlayChatEnabled={overlayChatEnabled}
+            overlayChatOpen={overlayChatOpen}
+            onToggleOverlayChat={onToggleOverlayChat}
             liveChannels={liveChannels}
             onSwitchChannel={onSwitchChannel}
           />
         )}
+
+        {/* الشات العائم الزجاجي المموه داخل حاوية المشغّل نفسه حتى يعمل في ملء الشاشة والعرض العادي والمسرح */}
+        {!compact && overlayChatSlot}
       </div>
 
       {/* لوحة الفحص والتليميتري العميقة — حصرية للمسؤولين فقط */}

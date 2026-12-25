@@ -25,6 +25,7 @@ interface FavoritesViewProps {
   onRemoveFavorite: (streamerId: string) => void;
   onToggleNotify: (fav: FavoriteStreamer) => void;
   onReorderFavorites: (nextOrder: FavoriteStreamer[]) => void;
+  onOpenFeedback?: () => void;
 }
 
 export const FavoritesView: React.FC<FavoritesViewProps> = ({
@@ -39,6 +40,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
   onRemoveFavorite,
   onToggleNotify,
   onReorderFavorites,
+  onOpenFeedback,
 }) => {
   const t = TRANSLATIONS[lang];
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -141,6 +143,16 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
             >
               <DownloadIcon className="w-4 h-4" />
               <span>JSON</span>
+            </button>
+          )}
+
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#2EE6A6]/15 hover:bg-[#2EE6A6]/25 border border-[#2EE6A6]/35 text-[#047857] dark:text-[#2EE6A6] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {lang === 'ar' ? 'اقتراح أو بلاغ' : 'Feedback'}
             </button>
           )}
 
