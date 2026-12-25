@@ -177,6 +177,11 @@ export interface UserSettings {
   notifSelectedSlugs?: string[];
   notifAdminBroadcasts?: boolean;
   notifDailyReport?: boolean;
+  notifPosts?: boolean;
+  notifMentions?: boolean;
+  notifReplies?: boolean;
+  notifDms?: boolean;
+  notifAdminAlerts?: boolean;
   translationEnabled?: boolean;
   captionsEnabled?: boolean;
 }
@@ -206,13 +211,27 @@ export interface DailyReportData {
   manualNonce?: string;
 }
 
+export type UserNotificationType =
+  | 'live'
+  | 'community_post'
+  | 'system'
+  | 'broadcast'
+  | 'mention'
+  | 'reply'
+  | 'dm'
+  | 'admin_request'
+  | 'admin_feedback'
+  | 'daily_report';
+
 export interface UserNotification {
   id: string;
   ownerId?: string;
   title: string;
   body: string;
-  type: 'live' | 'system' | 'broadcast' | 'daily_report';
+  type: UserNotificationType;
   channelSlug?: string;
+  actionUrl?: string;
+  eventId?: string;
   reportDate?: string;
   reportData?: string;
   isRead: boolean;

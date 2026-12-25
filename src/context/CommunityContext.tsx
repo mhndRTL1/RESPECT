@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError, logFirestoreError } from '../lib/firebase';
 import { PRESET_KICK_STREAMERS, sortKickChannels } from '../lib/communityKickCompat';
+import { emitNotificationEvent } from '../lib/pushNotifications';
 import type { KickStreamItem } from '../types';
 import {
   CommunityClip,
@@ -1807,6 +1808,14 @@ export const CommunityProvider: React.FC<{
             type: notifType === 'stream' ? 'live' : 'broadcast',
             url: '/?view=community',
           });
+        } else {
+          // Regular member posts & non-broadcast posts still notify subscribers & staff
+          void emitNotificationEvent({
+            type: 'community_post',
+            refId: postId,
+            title: `منشور جديد من ${authorName}`.slice(0, 120),
+            body: `${cleanTitle} — ${cleanContent.slice(0, 180)}`,
+          });
         }
 
         if (isAdmin || isModerator) {
@@ -1981,12 +1990,57 @@ export const CommunityProvider: React.FC<{
       try {
         await batch.commit();
         void awardActivityXp(10, 5, undefined, 'daily_vote_or_like');
+        // Notify post author of the reply (if not self)
+        const targetPost = posts.find((p) => p.id === postId);
+        if (targetPost && targetPost.authorId && targetPost.authorId !== firebaseUser.uid) {
+          void emitNotificationEvent({
+            type: 'reply',
+            refId: commentId,
+            targetUid: targetPost.authorId,
+            title: `رد جديد من ${authorName}`.slice(0, 120),
+            body: (cleanContent || '📷 صورة مرفقة').slice(0, 220),
+          });
+        }
+        // Detect @mentions and resolve UIDs via usersPublic lookup
+        const mentionMatches = cleanContent.match(/@([a-zA-Z0-9_\u0600-\u06FF.-]{2,32})/g);
+        if (mentionMatches && mentionMatches.length > 0) {
+          const uniqueHandles = Array.from(
+            new Set(mentionMatches.map((m) => m.slice(1).toLowerCase()))
+          ).slice(0, 5);
+          void (async () => {
+            try {
+              const targetUids: string[] = [];
+              const snap = await getDocs(query(collection(db, 'usersPublic'), limit(80)));
+              snap.docs.forEach((d) => {
+                const u = d.data() as { uid?: string; displayName?: string };
+                const nameLower = String(u.displayName || '').trim().toLowerCase();
+                if (
+                  d.id !== firebaseUser.uid &&
+                  uniqueHandles.some((h) => nameLower === h || nameLower.startsWith(h))
+                ) {
+                  targetUids.push(d.id);
+                }
+              });
+              if (targetUids.length > 0) {
+                void emitNotificationEvent({
+                  type: 'mention',
+                  refId: commentId,
+                  targetUids: Array.from(new Set(targetUids)).slice(0, 5),
+                  title: `${authorName} ذكرك في تعليق`.slice(0, 120),
+                  body: cleanContent.slice(0, 220),
+                });
+              }
+            } catch {
+              // non-fatal mention lookup
+            }
+          })();
+        }
         return { ...commentData, createdAt: undefined, updatedAt: undefined };
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, `posts/${postId}/comments/${commentId}`);
       }
     },
-    [firebaseUser, isVerified, isBanned, isMuted, settings.blockedWords, userPublic, isAdmin, isModerator, awardActivityXp]
+    [firebaseUser, isVerified, isBanned, isMuted, settings.blockedWords, userPublic, isAdmin, isModerator, awardActivityXp, posts]
   );
 
   const deleteComment = useCallback(
@@ -2941,6 +2995,26 @@ export const CommunityProvider: React.FC<{
         updatedAt: serverTimestamp(),
       });
       await batch.commit();
+      void (async () => {
+        try {
+          const threadSnap = await getDoc(doc(db, 'dmThreads', threadId));
+          const data = threadSnap.data() as { participants?: string[] } | undefined;
+          const otherUid = Array.isArray(data?.participants)
+            ? data.participants.find((id) => id && id !== firebaseUser.uid)
+            : undefined;
+          if (otherUid) {
+            void emitNotificationEvent({
+              type: 'dm',
+              refId: msgId,
+              targetUid: otherUid,
+              title: `رسالة خاصة من ${senderName}`.slice(0, 120),
+              body: clean.slice(0, 220),
+            });
+          }
+        } catch {
+          // non-fatal DM push notification
+        }
+      })();
       return { ...msgPayload, createdAt: Timestamp.now() };
     },
     [firebaseUser, isVerified, isBanned, isMuted, userPublic]
@@ -2975,6 +3049,12 @@ export const CommunityProvider: React.FC<{
         updatedAt: serverTimestamp(),
       };
       await setDoc(doc(db, 'featureRequests', id), docData);
+      void emitNotificationEvent({
+        type: 'admin_feedback',
+        refId: id,
+        title: `اقتراح/بلاغ جديد: ${cleanTitle}`.slice(0, 120),
+        body: `${authorName}: ${cleanDesc.slice(0, 220)}`,
+      });
       return { ...docData, createdAt: Timestamp.now(), updatedAt: Timestamp.now() };
     },
     [firebaseUser, isVerified, isBanned, isMuted, userPublic]

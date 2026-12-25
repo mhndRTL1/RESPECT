@@ -32,6 +32,7 @@ import {
   searchKickChannelsReal,
   setSecurityHeaders,
   verifyAdminBearerToken,
+  verifyUserBearerToken,
 } from './kickShared.ts';
 import {
   buildCalendarDayReport,
@@ -51,8 +52,20 @@ import {
   triggerDailyReportCheck,
   updatePushPreferencesByEndpoint,
   upsertPushSubscription,
+  type PushNotificationKind,
   type ServerNotificationMode,
 } from './analyticsAndPush.ts';
+import {
+  deleteDeliveryLog,
+  getAdminNotificationsOverview,
+  getDeliveryLogById,
+  listDeliveryLogs,
+  routeNotificationEvent,
+  runPushSelfDiagnosis,
+  savePlatformNotificationSettings,
+  verifyAndHandleKickWebhook,
+  type NotificationAudience,
+} from './notificationRouter.ts';
 
 const MAX_RATE_KEYS = 2000;
 
@@ -112,10 +125,18 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     setSecurityHeaders(res);
     next();
   });
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    })
+  );
 
   const aiRateLimiter = createRateLimiter(15, 60_000);
   const pushRateLimiter = createRateLimiter(30, 60_000);
+  const webhookRateLimiter = createRateLimiter(120, 60_000);
   const hlsRateLimiter = createRateLimiter(2400, 60_000);
 
   registerCommunityRoutes(app, getGeminiClient);
@@ -304,7 +325,20 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json({ ok: true, checkedAt: new Date().toISOString(), checks });
   });
 
-  app.post('/api/push/subscribe', pushRateLimiter, (req, res) => {
+  // Official Kick Webhook Receiver (RSA-SHA256 signature verified over raw body)
+  app.post('/api/webhooks/kick', webhookRateLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawBody =
+      (req as express.Request & { rawBody?: string }).rawBody ??
+      JSON.stringify(req.body || {});
+    const outcome = await verifyAndHandleKickWebhook({
+      rawBody,
+      headers: req.headers,
+    });
+    res.status(outcome.status).json(outcome.body);
+  });
+
+  app.post('/api/push/subscribe', pushRateLimiter, async (req, res) => {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const subObj = (
       body.subscription && typeof body.subscription === 'object' ? body.subscription : body
@@ -324,6 +358,22 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         ? prefsObj.mode
         : undefined;
 
+    // Bind identity ONLY from a verified Firebase Bearer token — never trust client-supplied uid/role
+    let verifiedIdentity:
+      | { uid: string; email: string; role: 'user' | 'moderator' | 'admin'; permissions: string[] }
+      | undefined;
+    if (req.headers.authorization?.startsWith('Bearer ')) {
+      const authRes = await verifyUserBearerToken(req.headers.authorization);
+      if (authRes.ok && authRes.user) {
+        verifiedIdentity = {
+          uid: authRes.user.uid,
+          email: authRes.user.email,
+          role: authRes.user.role,
+          permissions: authRes.user.permissions,
+        };
+      }
+    }
+
     const previousEndpoint =
       typeof body.previousEndpoint === 'string' ? body.previousEndpoint.trim() : undefined;
     const result = upsertPushSubscription({
@@ -336,6 +386,15 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         : undefined,
       adminBroadcasts: typeof prefsObj.adminBroadcasts === 'boolean' ? prefsObj.adminBroadcasts : undefined,
       dailyReport24h: typeof prefsObj.dailyReport24h === 'boolean' ? prefsObj.dailyReport24h : undefined,
+      notifPosts: typeof prefsObj.notifPosts === 'boolean' ? prefsObj.notifPosts : undefined,
+      notifMentions: typeof prefsObj.notifMentions === 'boolean' ? prefsObj.notifMentions : undefined,
+      notifReplies: typeof prefsObj.notifReplies === 'boolean' ? prefsObj.notifReplies : undefined,
+      notifDms: typeof prefsObj.notifDms === 'boolean' ? prefsObj.notifDms : undefined,
+      notifAdminAlerts: typeof prefsObj.notifAdminAlerts === 'boolean' ? prefsObj.notifAdminAlerts : undefined,
+      ownerUid: verifiedIdentity?.uid,
+      ownerEmail: verifiedIdentity?.email,
+      ownerRole: verifiedIdentity?.role,
+      ownerPermissions: verifiedIdentity?.permissions,
       lang: prefsObj.lang === 'en' ? 'en' : 'ar',
     });
 
@@ -343,10 +402,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       res.status(400).json(result);
       return;
     }
-    res.json(result);
+    res.json({
+      ...result,
+      serverConfirmed: true,
+      ownerLinked: Boolean(verifiedIdentity?.uid),
+    });
   });
 
-  app.post('/api/push/preferences', pushRateLimiter, (req, res) => {
+  app.post('/api/push/preferences', pushRateLimiter, async (req, res) => {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
     const prefsObj = (
@@ -357,6 +420,21 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         ? prefsObj.mode
         : undefined;
 
+    let verifiedIdentity:
+      | { uid: string; email: string; role: 'user' | 'moderator' | 'admin'; permissions: string[] }
+      | undefined;
+    if (req.headers.authorization?.startsWith('Bearer ')) {
+      const authRes = await verifyUserBearerToken(req.headers.authorization);
+      if (authRes.ok && authRes.user) {
+        verifiedIdentity = {
+          uid: authRes.user.uid,
+          email: authRes.user.email,
+          role: authRes.user.role,
+          permissions: authRes.user.permissions,
+        };
+      }
+    }
+
     const result = updatePushPreferencesByEndpoint({
       endpoint,
       mode,
@@ -365,9 +443,22 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         : undefined,
       adminBroadcasts: typeof prefsObj.adminBroadcasts === 'boolean' ? prefsObj.adminBroadcasts : undefined,
       dailyReport24h: typeof prefsObj.dailyReport24h === 'boolean' ? prefsObj.dailyReport24h : undefined,
+      notifPosts: typeof prefsObj.notifPosts === 'boolean' ? prefsObj.notifPosts : undefined,
+      notifMentions: typeof prefsObj.notifMentions === 'boolean' ? prefsObj.notifMentions : undefined,
+      notifReplies: typeof prefsObj.notifReplies === 'boolean' ? prefsObj.notifReplies : undefined,
+      notifDms: typeof prefsObj.notifDms === 'boolean' ? prefsObj.notifDms : undefined,
+      notifAdminAlerts: typeof prefsObj.notifAdminAlerts === 'boolean' ? prefsObj.notifAdminAlerts : undefined,
+      ownerUid: verifiedIdentity?.uid,
+      ownerEmail: verifiedIdentity?.email,
+      ownerRole: verifiedIdentity?.role,
+      ownerPermissions: verifiedIdentity?.permissions,
       lang: prefsObj.lang === 'en' || prefsObj.lang === 'ar' ? prefsObj.lang : undefined,
     });
-    res.status(result.ok ? 200 : 400).json(result);
+    res.status(result.ok ? 200 : 400).json({
+      ...result,
+      serverConfirmed: Boolean(result.ok && result.found),
+      ownerLinked: Boolean(verifiedIdentity?.uid),
+    });
   });
 
   app.post('/api/push/unsubscribe', pushRateLimiter, (req, res) => {
@@ -383,6 +474,173 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const lang = body.lang === 'en' ? 'en' : 'ar';
     const result = await sendTestPushToEndpoint(endpoint, lang);
     res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.post('/api/push/diagnose', pushRateLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : undefined;
+    const sendTest = body.sendTest === true;
+    const wantsAdminScope = body.scope === 'admin';
+    const lang = body.lang === 'en' ? 'en' : 'ar';
+
+    let uid: string | undefined;
+    let isAdminCaller = false;
+    if (req.headers.authorization?.startsWith('Bearer ')) {
+      const authRes = await verifyUserBearerToken(req.headers.authorization);
+      if (authRes.ok && authRes.user) uid = authRes.user.uid;
+      if (wantsAdminScope) {
+        const adminRes = await verifyAdminBearerToken(req.headers.authorization);
+        isAdminCaller = adminRes.ok;
+      }
+    }
+
+    const diagnosis = await runPushSelfDiagnosis({
+      endpoint,
+      uid,
+      includeServerDetails: wantsAdminScope && isAdminCaller,
+    });
+    let testSend: { ok: boolean; sent?: number; failed?: number; error?: string } | undefined;
+    if (sendTest && endpoint) {
+      testSend = await sendTestPushToEndpoint(endpoint, lang);
+    }
+    res.json({ ...diagnosis, ...(testSend ? { testSend } : {}) });
+  });
+
+  // Admin Notification Control Center API
+  app.get('/api/admin/notifications/overview', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await getAdminNotificationsOverview());
+  });
+
+  app.post('/api/admin/notifications/settings', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const saved = await savePlatformNotificationSettings(body);
+    res.json({ ok: true, settings: saved });
+  });
+
+  app.get('/api/admin/notifications/logs', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const logs = await listDeliveryLogs({
+      type: typeof req.query.type === 'string' ? req.query.type : undefined,
+      status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      q: typeof req.query.q === 'string' ? req.query.q : undefined,
+      limit: typeof req.query.limit === 'string' ? Number(req.query.limit) : 80,
+    });
+    res.json({ ok: true, logs });
+  });
+
+  app.post('/api/admin/notifications/logs/:id/resend', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    const log = getDeliveryLogById(String(req.params.id || ''));
+    if (!log) {
+      res.status(404).json({ ok: false, error: 'Log entry not found' });
+      return;
+    }
+    const resent = await routeNotificationEvent({
+      eventId: `${log.eventId}_re_${Date.now().toString(36)}`,
+      type: log.type,
+      source: 'admin',
+      title: log.title,
+      body: log.body,
+      url: log.url,
+      channelSlug: log.channelSlug,
+      audience: log.audience,
+      targetUids: log.targetUids,
+      requiredPermission: log.requiredPermission as
+        | 'channels'
+        | 'feedback'
+        | 'moderation'
+        | 'community'
+        | 'admin'
+        | undefined,
+      bypassCooldown: true,
+      bypassGlobalToggle: true,
+    });
+    res.json(resent);
+  });
+
+  app.delete('/api/admin/notifications/logs/:id', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    const removed = await deleteDeliveryLog(String(req.params.id || ''));
+    res.json({ ok: removed });
+  });
+
+  app.post('/api/admin/notifications/send', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error || 'Unauthorized' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+    const message = typeof body.body === 'string' ? body.body.trim().slice(0, 400) : '';
+    if (!title || !message) {
+      res.status(400).json({ ok: false, error: 'Missing title or body' });
+      return;
+    }
+    const allowedTypes = new Set<PushNotificationKind>([
+      'live',
+      'community_post',
+      'broadcast',
+      'mention',
+      'reply',
+      'dm',
+      'admin_request',
+      'admin_feedback',
+      'daily_report',
+      'system',
+    ]);
+    const rawType = typeof body.type === 'string' ? (body.type as PushNotificationKind) : 'broadcast';
+    const type: PushNotificationKind = allowedTypes.has(rawType) ? rawType : 'broadcast';
+
+    const allowedAudiences = new Set<NotificationAudience>([
+      'all',
+      'channel_subscribers',
+      'broadcast_custom',
+      'user_uids',
+      'staff_by_permission',
+    ]);
+    const rawAudience = typeof body.audience === 'string' ? (body.audience as NotificationAudience) : 'broadcast_custom';
+    const audience: NotificationAudience = allowedAudiences.has(rawAudience) ? rawAudience : 'broadcast_custom';
+
+    const result = await routeNotificationEvent({
+      type,
+      source: 'admin',
+      title,
+      body: message,
+      url: typeof body.url === 'string' ? body.url : undefined,
+      channelSlug: typeof body.channelSlug === 'string' ? body.channelSlug : undefined,
+      audience,
+      targetUids: Array.isArray(body.targetUids)
+        ? body.targetUids.filter((u): u is string => typeof u === 'string').slice(0, 50)
+        : undefined,
+      bypassCooldown: body.bypassCooldown !== false,
+    });
+    res.json(result);
   });
 
   app.get('/api/notifications/live-feed', async (_req, res) => {

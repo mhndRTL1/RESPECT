@@ -153,7 +153,12 @@ service cloud.firestore {
       return (!('notifMode' in data) || data.notifMode in ['all', 'selected', 'off']) &&
         (!('notifSelectedSlugs' in data) || isValidStringList(data.notifSelectedSlugs, 200, 64)) &&
         (!('notifAdminBroadcasts' in data) || data.notifAdminBroadcasts is bool) &&
-        (!('notifDailyReport' in data) || data.notifDailyReport is bool);
+        (!('notifDailyReport' in data) || data.notifDailyReport is bool) &&
+        (!('notifPosts' in data) || data.notifPosts is bool) &&
+        (!('notifMentions' in data) || data.notifMentions is bool) &&
+        (!('notifReplies' in data) || data.notifReplies is bool) &&
+        (!('notifDms' in data) || data.notifDms is bool) &&
+        (!('notifAdminAlerts' in data) || data.notifAdminAlerts is bool);
     }
 
     function isValidUserSettings(data, userId) {
@@ -162,7 +167,8 @@ service cloud.firestore {
           'ownerId', 'language', 'theme', 'fontSize', 'soundEnabled', 'soundVolume',
           'defaultQuality', 'smartContinuity', 'pushNotifications', 'translationEnabled',
           'captionsEnabled', 'notifMode', 'notifSelectedSlugs', 'notifAdminBroadcasts',
-          'notifDailyReport', 'updatedAt'
+          'notifDailyReport', 'notifPosts', 'notifMentions', 'notifReplies',
+          'notifDms', 'notifAdminAlerts', 'updatedAt'
         ]) &&
         data.ownerId is string && data.ownerId == userId &&
         data.language in ['ar', 'en'] &&
@@ -181,13 +187,21 @@ service cloud.firestore {
 
     function isValidNotification(data, userId, notifId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'body', 'type', 'isRead', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'ownerId', 'title', 'body', 'type', 'channelSlug', 'reportDate', 'reportData', 'isRead', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'body', 'type', 'channelSlug',
+          'actionUrl', 'eventId', 'reportDate', 'reportData', 'isRead', 'createdAt'
+        ]) &&
         data.id is string && data.id == notifId &&
         data.ownerId is string && data.ownerId == userId &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
         data.body is string && data.body.size() >= 1 && data.body.size() <= 400 &&
-        data.type in ['live', 'system', 'broadcast', 'daily_report'] &&
+        data.type in [
+          'live', 'community_post', 'system', 'broadcast',
+          'mention', 'reply', 'dm', 'admin_request', 'admin_feedback', 'daily_report'
+        ] &&
         (!('channelSlug' in data) || (data.channelSlug is string && data.channelSlug.size() <= 64)) &&
+        (!('actionUrl' in data) || (data.actionUrl is string && data.actionUrl.size() <= 260 && data.actionUrl.matches('^/.*'))) &&
+        (!('eventId' in data) || (data.eventId is string && data.eventId.size() <= 128)) &&
         (!('reportDate' in data) || (data.reportDate is string && data.reportDate.size() <= 24)) &&
         (!('reportData' in data) || (data.reportData is string && data.reportData.size() <= 1400)) &&
         data.isRead is bool &&
@@ -1417,7 +1431,8 @@ service cloud.firestore {
             'defaultQuality', 'smartContinuity', 'pushNotifications',
             'translationEnabled', 'captionsEnabled',
             'notifMode', 'notifSelectedSlugs', 'notifAdminBroadcasts',
-            'notifDailyReport', 'updatedAt'
+            'notifDailyReport', 'notifPosts', 'notifMentions', 'notifReplies',
+            'notifDms', 'notifAdminAlerts', 'updatedAt'
           ]);
       }
 

@@ -11,7 +11,8 @@ export type AdminTab =
   | 'scripts'
   | 'catalog'
   | 'users'
-  | 'community';
+  | 'community'
+  | 'notifications';
 
 export interface BroadcastRecord {
   id: string;

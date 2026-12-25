@@ -10,6 +10,7 @@ import {
   waitForPendingLivePushDispatch,
 } from './analyticsAndPush.ts';
 import { refreshFullRosterSnapshot, setSecurityHeaders } from './kickShared.ts';
+import { recordCronRunMeta } from './notificationRouter.ts';
 
 const MIN_TICK_INTERVAL_MS = 45_000;
 const ROSTER_TIMEOUT_MS = 7_000;
@@ -166,6 +167,7 @@ export async function handleCronTickRequest(
     });
 
     const completedAt = new Date().toISOString();
+    void recordCronRunMeta(liveCount);
     lastSummary = {
       liveCount,
       totalChannels,

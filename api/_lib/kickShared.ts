@@ -8,6 +8,7 @@ import type {
   KickStreamItem,
 } from '../../src/types.ts';
 import { onRosterSnapshotCollected } from './analyticsAndPush.ts';
+import { adminGetFirestoreDoc, hasFirestoreAdminCredentials } from './firestoreAdminRest.ts';
 
 export const PROXY_URL = 'https://kick-proxy.mhnd-respect.workers.dev';
 export const ADMIN_EMAIL = 'respect.mhnd@gmail.com';
@@ -352,6 +353,116 @@ export async function verifyAdminBearerToken(
     return { ok: true, status: 200 };
   } catch {
     return { ok: false, status: 502, error: 'Failed to verify admin token' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface VerifiedFirebaseIdentity {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  displayName: string;
+  role: 'user' | 'moderator' | 'admin';
+  permissions: string[];
+}
+
+export async function verifyUserBearerToken(
+  authHeader: string | undefined
+): Promise<{ ok: boolean; status: number; user?: VerifiedFirebaseIdentity; error?: string }> {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return { ok: false, status: 401, error: 'Missing Authorization Bearer token' };
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) {
+    return { ok: false, status: 401, error: 'Empty Bearer token' };
+  }
+  const apiKey = getFirebaseWebApiKey();
+  if (!apiKey) {
+    return { ok: false, status: 500, error: 'Firebase Web API key unavailable on server' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const lookupRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+        signal: controller.signal,
+      }
+    );
+    if (!lookupRes.ok) {
+      return { ok: false, status: 401, error: 'Invalid or expired authentication token' };
+    }
+    const data = (await lookupRes.json()) as {
+      users?: Array<{
+        localId?: string;
+        email?: string;
+        emailVerified?: boolean;
+        displayName?: string;
+      }>;
+    };
+    const u = data.users?.[0];
+    const uid = typeof u?.localId === 'string' ? u.localId.trim() : '';
+    if (!uid) {
+      return { ok: false, status: 401, error: 'User identity not found' };
+    }
+    const email = typeof u?.email === 'string' ? u.email.toLowerCase() : '';
+    const emailVerified = u?.emailVerified === true;
+    let displayName = typeof u?.displayName === 'string' ? u.displayName.trim().slice(0, 60) : '';
+
+    const extraAdmins = (process.env.EXTRA_ADMIN_EMAILS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const allowedAdmins = new Set([ADMIN_EMAIL.toLowerCase(), ...extraAdmins]);
+
+    let role: 'user' | 'moderator' | 'admin' =
+      allowedAdmins.has(email) && emailVerified ? 'admin' : 'user';
+    let permissions: string[] = role === 'admin' ? ['admin', 'channels', 'feedback', 'moderation', 'community'] : [];
+
+    if (hasFirestoreAdminCredentials()) {
+      try {
+        const userDocRes = await adminGetFirestoreDoc('users', uid);
+        const userDoc = userDocRes.exists ? userDocRes.data : null;
+        if (userDoc) {
+          if (typeof userDoc.displayName === 'string' && userDoc.displayName.trim()) {
+            displayName = userDoc.displayName.trim().slice(0, 60);
+          }
+          if (role !== 'admin') {
+            if (userDoc.role === 'admin') role = 'admin';
+            else if (userDoc.role === 'moderator') role = 'moderator';
+          }
+          if (Array.isArray(userDoc.permissions)) {
+            permissions = Array.from(
+              new Set([
+                ...permissions,
+                ...userDoc.permissions.filter((p: unknown): p is string => typeof p === 'string').slice(0, 24),
+              ])
+            );
+          }
+        }
+      } catch {
+        // non-fatal; keep token-verified identity
+      }
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      user: {
+        uid,
+        email,
+        emailVerified,
+        displayName: displayName || email.split('@')[0] || 'عضو',
+        role,
+        permissions,
+      },
+    };
+  } catch {
+    return { ok: false, status: 502, error: 'Failed to verify user token' };
   } finally {
     clearTimeout(timer);
   }

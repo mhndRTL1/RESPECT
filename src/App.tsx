@@ -560,6 +560,7 @@ function RespectFansApp() {
   const liveBaselineSetRef = useRef(false);
   const seenNotifIdsRef = useRef<Set<string>>(readSeenNotifIds());
   const pushSubActiveRef = useRef(false);
+  const serverConfirmedPushRef = useRef(false);
   const liveNotifCooldownRef = useRef<Map<string, number>>(new Map());
   const notificationsRef = useRef<UserNotification[]>(notifications);
   notificationsRef.current = notifications;
@@ -1501,6 +1502,8 @@ function RespectFansApp() {
             body: String(x.body || ''),
             type: (x.type as UserNotification['type']) || 'system',
             channelSlug: typeof x.channelSlug === 'string' ? x.channelSlug : undefined,
+            actionUrl: typeof x.actionUrl === 'string' ? x.actionUrl : undefined,
+            eventId: typeof x.eventId === 'string' ? x.eventId : undefined,
             reportDate: typeof x.reportDate === 'string' ? x.reportDate : undefined,
             reportData: typeof x.reportData === 'string' ? x.reportData : undefined,
             isRead: Boolean(x.isRead),
@@ -1701,10 +1704,10 @@ function RespectFansApp() {
       if (options?.showInAppToast !== false) {
         showToast(safeTitle, safeBody);
       }
-      // Only fall back to local OS Notification when Web Push is NOT already registered on the server!
+      // Only suppress local OS fallback when the server explicitly confirmed BOTH active registration AND persistent VAPID keys!
       if (
         options?.browserPushTag &&
-        (options.forceLocalOsAlert || !pushSubActiveRef.current)
+        (options.forceLocalOsAlert || !serverConfirmedPushRef.current)
       ) {
         void showBrowserNotification(safeTitle, safeBody, {
           tag: options.browserPushTag,
@@ -1874,21 +1877,32 @@ function RespectFansApp() {
     [siteConfig.enableNotifications, settings, isAr, user, appendAppNotification]
   );
 
-  // Sync existing Web Push subscription status & listen for Service Worker push dedupe messages
+  // Sync existing Web Push subscription status & bind verified account identity on login/pref changes
   useEffect(() => {
     let mounted = true;
     const syncPushState = async () => {
       try {
-        const ok = await syncDevicePushPreferences({
+        const status = await syncDevicePushPreferences({
           mode: settings.pushNotifications ? settings.notifMode || 'all' : 'off',
           selectedSlugs: settings.notifSelectedSlugs || [],
           adminBroadcasts: settings.notifAdminBroadcasts !== false,
           dailyReport24h: settings.notifDailyReport !== false,
+          notifPosts: settings.notifPosts !== false,
+          notifMentions: settings.notifMentions !== false,
+          notifReplies: settings.notifReplies !== false,
+          notifDms: settings.notifDms !== false,
+          notifAdminAlerts: settings.notifAdminAlerts !== false,
           lang: settings.language,
         });
-        if (mounted) pushSubActiveRef.current = ok;
+        if (mounted) {
+          pushSubActiveRef.current = status.registered;
+          serverConfirmedPushRef.current = status.serverConfirmed && status.persistentVapid;
+        }
       } catch {
-        if (mounted) pushSubActiveRef.current = false;
+        if (mounted) {
+          pushSubActiveRef.current = false;
+          serverConfirmedPushRef.current = false;
+        }
       }
     };
     void syncPushState();
@@ -1914,11 +1928,17 @@ function RespectFansApp() {
       }
     };
   }, [
+    user?.uid,
     settings.pushNotifications,
     settings.notifMode,
     settings.notifSelectedSlugs,
     settings.notifAdminBroadcasts,
     settings.notifDailyReport,
+    settings.notifPosts,
+    settings.notifMentions,
+    settings.notifReplies,
+    settings.notifDms,
+    settings.notifAdminAlerts,
     settings.language,
   ]);
 
@@ -1942,6 +1962,11 @@ function RespectFansApp() {
       selectedSlugs: next.notifSelectedSlugs || [],
       adminBroadcasts: next.notifAdminBroadcasts !== false,
       dailyReport24h: next.notifDailyReport !== false,
+      notifPosts: next.notifPosts !== false,
+      notifMentions: next.notifMentions !== false,
+      notifReplies: next.notifReplies !== false,
+      notifDms: next.notifDms !== false,
+      notifAdminAlerts: next.notifAdminAlerts !== false,
       lang: next.language,
     });
 
@@ -1966,6 +1991,11 @@ function RespectFansApp() {
           notifSelectedSlugs: (next.notifSelectedSlugs || []).filter(Boolean).slice(0, 200),
           notifAdminBroadcasts: next.notifAdminBroadcasts !== false,
           notifDailyReport: next.notifDailyReport !== false,
+          notifPosts: next.notifPosts !== false,
+          notifMentions: next.notifMentions !== false,
+          notifReplies: next.notifReplies !== false,
+          notifDms: next.notifDms !== false,
+          notifAdminAlerts: next.notifAdminAlerts !== false,
           translationEnabled: Boolean(next.translationEnabled),
           captionsEnabled: Boolean(next.captionsEnabled),
           updatedAt: serverTimestamp(),
@@ -2585,11 +2615,17 @@ function RespectFansApp() {
       selectedSlugs: settings.notifSelectedSlugs || [],
       adminBroadcasts: settings.notifAdminBroadcasts !== false,
       dailyReport24h: settings.notifDailyReport !== false,
+      notifPosts: settings.notifPosts !== false,
+      notifMentions: settings.notifMentions !== false,
+      notifReplies: settings.notifReplies !== false,
+      notifDms: settings.notifDms !== false,
+      notifAdminAlerts: settings.notifAdminAlerts !== false,
       lang: settings.language,
     });
 
     if (result.ok) {
       pushSubActiveRef.current = result.reason !== 'browser-notification-only';
+      serverConfirmedPushRef.current = Boolean(result.serverConfirmed && result.persistentVapid);
       if (!settings.pushNotifications || settings.notifMode === 'off') {
         await handleUpdateSettings({
           pushNotifications: true,
@@ -2603,9 +2639,13 @@ function RespectFansApp() {
           ? isAr
             ? 'تم تفعيل تنبيهات المتصفح والتنبيهات الفورية داخل التطبيق.'
             : 'Browser & in-app notifications enabled.'
-          : isAr
-            ? 'ستصلك تنبيهات البثوث والتقارير اليومية حتى عند إغلاق التطبيق.'
-            : 'You will receive live stream & 24h report alerts even when closed.'
+          : result.persistentVapid || !isAdmin
+            ? isAr
+              ? 'تم ربط هاتفك بنجاح — ستصلك التنبيهات حتى عند إغلاق التطبيق.'
+              : 'Your phone is linked — alerts arrive even when closed.'
+            : isAr
+              ? 'تم تفعيل التنبيهات (راجع لوحة الإدارة قسم الإشعارات لحالة الخادم).'
+              : 'Alerts enabled (check Admin Notifications for server readiness).'
       );
       return true;
     }
@@ -2613,8 +2653,8 @@ function RespectFansApp() {
     const msg =
       result.permission === 'denied'
         ? isAr
-          ? 'المتصفح حجب الإشعارات — التنبيهات داخل التطبيق وسجل الإشعارات ستعمل دائماً.'
-          : 'Browser notifications blocked — in-app alerts and the notifications log remain active.'
+          ? 'المتصفح حجب الإشعارات — اتبع خطوات فتح الصلاحية في صفحة الإشعارات.'
+          : 'Browser notifications blocked — follow the unblock steps in Notifications.'
         : isAr
           ? 'استخدم التنبيهات الفورية داخل التطبيق أو ثبّت التطبيق على الشاشة الرئيسية للجوال.'
           : 'In-app alerts are active; install to Home Screen on iOS Safari for background push.';
@@ -2645,6 +2685,7 @@ function RespectFansApp() {
   const handleDisableWebPush = async () => {
     await unsubscribeDeviceFromWebPush();
     pushSubActiveRef.current = false;
+    serverConfirmedPushRef.current = false;
     await handleUpdateSettings({ pushNotifications: false });
   };
 
@@ -3538,10 +3579,25 @@ function RespectFansApp() {
                   notifications={notifications}
                   lang={lang}
                   pushEnabled={settings.pushNotifications && settings.notifMode !== 'off'}
+                  settings={settings}
+                  isStaff={isAdmin || effectiveUserProfile?.role === 'moderator'}
                   onMarkRead={handleMarkNotifRead}
                   onMarkAllRead={handleMarkAllNotifsRead}
                   onDelete={handleDeleteNotif}
                   onWatchSlug={handleWatchBySlug}
+                  onOpenActionUrl={(url) => {
+                    if (!url.startsWith('/')) return;
+                    if (url.includes('view=admin')) openView('admin');
+                    else if (url.includes('view=community')) openView('community');
+                    else if (url.includes('view=settings')) openView('settings');
+                    else {
+                      const slugCandidate = url.replace(/^\//, '').split(/[?#]/)[0];
+                      if (slugCandidate && /^[a-zA-Z0-9_-]{2,50}$/.test(slugCandidate)) {
+                        handleWatchBySlug(slugCandidate);
+                      }
+                    }
+                  }}
+                  onUpdateSettings={handleUpdateSettings}
                   onRequestBrowserPush={handleRequestBrowserPush}
                   onOpenNotificationSettings={() => openView('settings')}
                 />

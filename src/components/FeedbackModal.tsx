@@ -3,6 +3,7 @@ import { Bug, CheckCircle2, ImagePlus, Lightbulb, Loader2, MessageSquarePlus, X 
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { uploadCommunityMedia } from '../lib/communityMediaUpload';
+import { emitNotificationEvent } from '../lib/pushNotifications';
 import { Language } from '../types';
 
 interface FeedbackModalProps {
@@ -90,6 +91,12 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
         upvotesCount: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+      void emitNotificationEvent({
+        type: 'admin_feedback',
+        refId: reqId,
+        title: `${kindTag} ${cleanTitle}`.slice(0, 120),
+        body: `${(user.displayName || user.email?.split('@')[0] || 'عضو').slice(0, 40)}: ${cleanMsg.slice(0, 220)}`,
       });
       setSubmitted(true);
       setTitle('');

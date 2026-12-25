@@ -281,6 +281,21 @@
         "notifDailyReport": {
           "type": "boolean"
         },
+        "notifPosts": {
+          "type": "boolean"
+        },
+        "notifMentions": {
+          "type": "boolean"
+        },
+        "notifReplies": {
+          "type": "boolean"
+        },
+        "notifDms": {
+          "type": "boolean"
+        },
+        "notifAdminAlerts": {
+          "type": "boolean"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -330,14 +345,28 @@
           "type": "string",
           "enum": [
             "live",
+            "community_post",
             "system",
             "broadcast",
+            "mention",
+            "reply",
+            "dm",
+            "admin_request",
+            "admin_feedback",
             "daily_report"
           ]
         },
         "channelSlug": {
           "type": "string",
           "maxLength": 64
+        },
+        "actionUrl": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 128
         },
         "reportDate": {
           "type": "string",

@@ -60,16 +60,32 @@ self.addEventListener('push', (event) => {
         ? `/${encodeURIComponent(slug)}`
         : '/?view=notifications';
 
-  const isLive = payload.type === 'live' || Boolean(slug);
+  const isLive = payload.type === 'live' || Boolean(slug && payload.type !== 'admin_request');
+  const isAdminAlert = payload.type === 'admin_request' || payload.type === 'admin_feedback';
+  const isCommunity =
+    payload.type === 'dm' ||
+    payload.type === 'mention' ||
+    payload.type === 'reply' ||
+    payload.type === 'community_post';
   const actions = isLive
     ? [
         { action: 'open', title: 'شاهد الآن' },
         { action: 'dismiss', title: 'إغلاق' },
       ]
-    : [
-        { action: 'open', title: 'فتح' },
-        { action: 'dismiss', title: 'إغلاق' },
-      ];
+    : isAdminAlert
+      ? [
+          { action: 'open', title: 'عرض الطلب' },
+          { action: 'dismiss', title: 'إغلاق' },
+        ]
+      : isCommunity
+        ? [
+            { action: 'open', title: payload.type === 'dm' ? 'فتح المحادثة' : 'فتح المجتمع' },
+            { action: 'dismiss', title: 'إغلاق' },
+          ]
+        : [
+            { action: 'open', title: 'فتح' },
+            { action: 'dismiss', title: 'إغلاق' },
+          ];
 
   const options = {
     body: payload.body,
@@ -181,7 +197,18 @@ self.addEventListener('pushsubscriptionchange', (event) => {
         });
 
         // Preserve user's saved notification preferences instead of resetting to defaults
-        let savedPrefs = { mode: 'all', selectedSlugs: [], adminBroadcasts: true, dailyReport24h: true, lang: 'ar' };
+        let savedPrefs = {
+          mode: 'all',
+          selectedSlugs: [],
+          adminBroadcasts: true,
+          dailyReport24h: true,
+          notifPosts: true,
+          notifMentions: true,
+          notifReplies: true,
+          notifDms: true,
+          notifAdminAlerts: true,
+          lang: 'ar',
+        };
         try {
           const cache = await caches.open('rf-push-meta');
           const cached = await cache.match('/__rz_push_prefs');

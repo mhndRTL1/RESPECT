@@ -14,6 +14,18 @@ import {
 
 export type ServerNotificationMode = 'all' | 'selected' | 'off';
 
+export type PushNotificationKind =
+  | 'live'
+  | 'community_post'
+  | 'broadcast'
+  | 'mention'
+  | 'reply'
+  | 'dm'
+  | 'admin_request'
+  | 'admin_feedback'
+  | 'daily_report'
+  | 'system';
+
 export interface StoredPushSubscription {
   id: string;
   endpoint: string;
@@ -25,6 +37,18 @@ export interface StoredPushSubscription {
   selectedSlugs: string[];
   adminBroadcasts: boolean;
   dailyReport24h: boolean;
+  notifPosts?: boolean;
+  notifMentions?: boolean;
+  notifReplies?: boolean;
+  notifDms?: boolean;
+  notifAdminAlerts?: boolean;
+  ownerUid?: string;
+  ownerEmail?: string;
+  ownerRole?: 'user' | 'moderator' | 'admin';
+  ownerPermissions?: string[];
+  vapidKeyHash?: string;
+  lastDeliveryAt?: string;
+  lastError?: string;
   lang: 'ar' | 'en';
   updatedAt: string;
 }
@@ -176,6 +200,7 @@ let pushStore: PersistedPushStore = {
 };
 
 let vapidConfig: VapidKeysConfig | null = null;
+let vapidSource: 'env' | 'disk' | 'ephemeral' = 'ephemeral';
 let vapidEnvWarningLogged = false;
 let initialized = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -442,6 +467,7 @@ function initVapidKeys(): VapidKeysConfig {
 
   if (envPublic && envPrivate && !envPublic.startsWith('MY_') && !envPrivate.startsWith('MY_')) {
     vapidConfig = { publicKey: envPublic, privateKey: envPrivate, subject: envSubject };
+    vapidSource = 'env';
   } else {
     try {
       if (fs.existsSync(VAPID_FILE)) {
@@ -452,6 +478,7 @@ function initVapidKeys(): VapidKeysConfig {
             privateKey: disk.privateKey,
             subject: disk.subject || envSubject,
           };
+          vapidSource = 'disk';
         }
       }
     } catch {
@@ -472,6 +499,7 @@ function initVapidKeys(): VapidKeysConfig {
       privateKey: generated.privateKey,
       subject: envSubject,
     };
+    vapidSource = 'ephemeral';
     safeWriteJson(VAPID_FILE, vapidConfig, 0o600);
   }
 
@@ -485,6 +513,7 @@ function initVapidKeys(): VapidKeysConfig {
       privateKey: generated.privateKey,
       subject: envSubject,
     };
+    vapidSource = 'ephemeral';
     webpush.setVapidDetails(vapidConfig.subject, vapidConfig.publicKey, vapidConfig.privateKey);
   }
 
@@ -494,6 +523,25 @@ function initVapidKeys(): VapidKeysConfig {
 export function getPublicVapidKey(): string {
   loadStoresFromDisk();
   return initVapidKeys().publicKey;
+}
+
+export function getVapidKeyHash(publicKey?: string): string {
+  const key = publicKey || getPublicVapidKey();
+  return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
+export function getVapidPersistenceStatus(): {
+  persistent: boolean;
+  source: 'env' | 'disk' | 'ephemeral';
+  publicKeyHash: string;
+} {
+  loadStoresFromDisk();
+  const cfg = initVapidKeys();
+  return {
+    persistent: vapidSource === 'env',
+    source: vapidSource,
+    publicKeyHash: getVapidKeyHash(cfg.publicKey),
+  };
 }
 
 export function isValidPushEndpointUrl(rawUrl: string): boolean {
@@ -546,8 +594,17 @@ export function upsertPushSubscription(input: {
   selectedSlugs?: string[];
   adminBroadcasts?: boolean;
   dailyReport24h?: boolean;
+  notifPosts?: boolean;
+  notifMentions?: boolean;
+  notifReplies?: boolean;
+  notifDms?: boolean;
+  notifAdminAlerts?: boolean;
+  ownerUid?: string;
+  ownerEmail?: string;
+  ownerRole?: 'user' | 'moderator' | 'admin';
+  ownerPermissions?: string[];
   lang?: 'ar' | 'en';
-}): { ok: boolean; id?: string; error?: string } {
+}): { ok: boolean; id?: string; vapidKeyHash?: string; persistentVapid?: boolean; error?: string } {
   loadStoresFromDisk();
 
   if (!isValidPushEndpointUrl(input.endpoint)) {
@@ -593,6 +650,7 @@ export function upsertPushSubscription(input: {
 
   const mode: ServerNotificationMode =
     input.mode === 'selected' || input.mode === 'off' ? input.mode : existing?.mode || 'all';
+  const vapidStatus = getVapidPersistenceStatus();
 
   pushStore.subscriptions[id] = {
     id,
@@ -614,6 +672,27 @@ export function upsertPushSubscription(input: {
       typeof input.dailyReport24h === 'boolean'
         ? input.dailyReport24h
         : existing?.dailyReport24h ?? true,
+    notifPosts:
+      typeof input.notifPosts === 'boolean' ? input.notifPosts : existing?.notifPosts ?? true,
+    notifMentions:
+      typeof input.notifMentions === 'boolean' ? input.notifMentions : existing?.notifMentions ?? true,
+    notifReplies:
+      typeof input.notifReplies === 'boolean' ? input.notifReplies : existing?.notifReplies ?? true,
+    notifDms: typeof input.notifDms === 'boolean' ? input.notifDms : existing?.notifDms ?? true,
+    notifAdminAlerts:
+      typeof input.notifAdminAlerts === 'boolean'
+        ? input.notifAdminAlerts
+        : existing?.notifAdminAlerts ?? true,
+    ownerUid: input.ownerUid ? input.ownerUid.slice(0, 128) : existing?.ownerUid,
+    ownerEmail: input.ownerEmail ? input.ownerEmail.slice(0, 160) : existing?.ownerEmail,
+    ownerRole: input.ownerRole ? input.ownerRole : existing?.ownerRole,
+    ownerPermissions:
+      input.ownerPermissions !== undefined
+        ? input.ownerPermissions.filter((p) => typeof p === 'string').slice(0, 32)
+        : existing?.ownerPermissions,
+    vapidKeyHash: vapidStatus.publicKeyHash,
+    lastDeliveryAt: existing?.lastDeliveryAt,
+    lastError: existing?.lastError,
     lang: input.lang === 'en' ? 'en' : existing?.lang || 'ar',
     updatedAt: new Date().toISOString(),
   };
@@ -623,7 +702,12 @@ export function upsertPushSubscription(input: {
   if (hasFirestoreAdminCredentials()) {
     void adminUpsertFirestoreDoc('push_subscriptions', id, { ...saved }).catch(() => {});
   }
-  return { ok: true, id };
+  return {
+    ok: true,
+    id,
+    vapidKeyHash: vapidStatus.publicKeyHash,
+    persistentVapid: vapidStatus.persistent,
+  };
 }
 
 export function updatePushPreferencesByEndpoint(input: {
@@ -632,8 +716,17 @@ export function updatePushPreferencesByEndpoint(input: {
   selectedSlugs?: string[];
   adminBroadcasts?: boolean;
   dailyReport24h?: boolean;
+  notifPosts?: boolean;
+  notifMentions?: boolean;
+  notifReplies?: boolean;
+  notifDms?: boolean;
+  notifAdminAlerts?: boolean;
+  ownerUid?: string;
+  ownerEmail?: string;
+  ownerRole?: 'user' | 'moderator' | 'admin';
+  ownerPermissions?: string[];
   lang?: 'ar' | 'en';
-}): { ok: boolean; found: boolean } {
+}): { ok: boolean; found: boolean; vapidKeyHash?: string; persistentVapid?: boolean } {
   loadStoresFromDisk();
   if (!isValidPushEndpointUrl(input.endpoint)) {
     return { ok: false, found: false };
@@ -643,6 +736,7 @@ export function updatePushPreferencesByEndpoint(input: {
   if (!existing) {
     return { ok: true, found: false };
   }
+  const vapidStatus = getVapidPersistenceStatus();
   pushStore.subscriptions[id] = {
     ...existing,
     mode:
@@ -661,6 +755,25 @@ export function updatePushPreferencesByEndpoint(input: {
       typeof input.dailyReport24h === 'boolean'
         ? input.dailyReport24h
         : existing.dailyReport24h,
+    notifPosts:
+      typeof input.notifPosts === 'boolean' ? input.notifPosts : existing.notifPosts ?? true,
+    notifMentions:
+      typeof input.notifMentions === 'boolean' ? input.notifMentions : existing.notifMentions ?? true,
+    notifReplies:
+      typeof input.notifReplies === 'boolean' ? input.notifReplies : existing.notifReplies ?? true,
+    notifDms: typeof input.notifDms === 'boolean' ? input.notifDms : existing.notifDms ?? true,
+    notifAdminAlerts:
+      typeof input.notifAdminAlerts === 'boolean'
+        ? input.notifAdminAlerts
+        : existing.notifAdminAlerts ?? true,
+    ownerUid: input.ownerUid ? input.ownerUid.slice(0, 128) : existing.ownerUid,
+    ownerEmail: input.ownerEmail ? input.ownerEmail.slice(0, 160) : existing.ownerEmail,
+    ownerRole: input.ownerRole ? input.ownerRole : existing.ownerRole,
+    ownerPermissions:
+      input.ownerPermissions !== undefined
+        ? input.ownerPermissions.filter((p) => typeof p === 'string').slice(0, 32)
+        : existing.ownerPermissions,
+    vapidKeyHash: existing.vapidKeyHash || vapidStatus.publicKeyHash,
     lang: input.lang === 'en' || input.lang === 'ar' ? input.lang : existing.lang,
     updatedAt: new Date().toISOString(),
   };
@@ -669,7 +782,12 @@ export function updatePushPreferencesByEndpoint(input: {
   if (hasFirestoreAdminCredentials()) {
     void adminUpsertFirestoreDoc('push_subscriptions', id, { ...updated }).catch(() => {});
   }
-  return { ok: true, found: true };
+  return {
+    ok: true,
+    found: true,
+    vapidKeyHash: vapidStatus.publicKeyHash,
+    persistentVapid: vapidStatus.persistent,
+  };
 }
 
 export function removePushSubscription(endpoint: string): boolean {
@@ -695,16 +813,50 @@ export function getPushStats(): { totalSubscriptions: number; vapidPublicKey: st
   };
 }
 
-interface PushNotificationPayload {
+export interface PushNotificationPayload {
   id?: string;
   title: string;
   body: string;
   url: string;
   tag: string;
-  type: 'live' | 'broadcast' | 'daily_report' | 'system';
+  type: PushNotificationKind;
   channelSlug?: string;
   image?: string;
   suppressWhenVisible?: boolean;
+}
+
+export function getSubscriptionsArray(): StoredPushSubscription[] {
+  loadStoresFromDisk();
+  return Object.values(pushStore.subscriptions);
+}
+
+export function getSubscriptionByEndpoint(endpoint: string): StoredPushSubscription | null {
+  loadStoresFromDisk();
+  if (!isValidPushEndpointUrl(endpoint)) return null;
+  return pushStore.subscriptions[getSubscriptionId(endpoint)] || null;
+}
+
+export async function claimExternalNotificationLock(
+  lockId: string,
+  meta: { type: string; ref?: string }
+): Promise<boolean> {
+  return claimNotificationLock(lockId, meta);
+}
+
+export function recordLiveEventInFeed(ev: LiveTransitionEvent): void {
+  if (!recentLiveEvents.some((e) => e.id === ev.id)) {
+    recentLiveEvents.unshift(ev);
+    if (recentLiveEvents.length > 60) recentLiveEvents.length = 60;
+    void persistRecentLiveEvents();
+  }
+}
+
+export function recordBroadcastInFeed(item: BroadcastFeedItem): void {
+  if (!recentBroadcasts.some((b) => b.id === item.id)) {
+    recentBroadcasts.unshift(item);
+    if (recentBroadcasts.length > 20) recentBroadcasts.length = 20;
+    void persistRecentBroadcasts();
+  }
 }
 
 function sanitizeSafePushDocId(raw: string): string {
@@ -898,18 +1050,20 @@ async function persistRecentBroadcasts(): Promise<void> {
   }).catch(() => {});
 }
 
-async function dispatchWebPush(
+export async function dispatchWebPush(
   subs: StoredPushSubscription[],
   buildPayload: (sub: StoredPushSubscription) => PushNotificationPayload
-): Promise<{ sent: number; failed: number; removed: number }> {
+): Promise<{ sent: number; failed: number; removed: number; errors: string[] }> {
   loadStoresFromDisk();
   initVapidKeys();
-  if (subs.length === 0) return { sent: 0, failed: 0, removed: 0 };
+  if (subs.length === 0) return { sent: 0, failed: 0, removed: 0, errors: [] };
 
   let sent = 0;
   let failed = 0;
   let removed = 0;
+  const errors: string[] = [];
   const batchSize = 20;
+  let dirty = false;
 
   for (let i = 0; i < subs.length; i += batchSize) {
     const slice = subs.slice(i, i + batchSize);
@@ -924,7 +1078,15 @@ async function dispatchWebPush(
                 ? 43_200
                 : 21_600;
           const urgency: 'high' | 'normal' =
-            payload.type === 'live' || payload.type === 'broadcast' ? 'high' : 'normal';
+            payload.type === 'live' ||
+            payload.type === 'broadcast' ||
+            payload.type === 'dm' ||
+            payload.type === 'mention' ||
+            payload.type === 'reply' ||
+            payload.type === 'admin_request' ||
+            payload.type === 'admin_feedback'
+              ? 'high'
+              : 'normal';
           await webpush.sendNotification(
             {
               endpoint: sub.endpoint,
@@ -938,17 +1100,47 @@ async function dispatchWebPush(
             }
           );
           sent += 1;
+          const nowIso = new Date().toISOString();
+          if (pushStore.subscriptions[sub.id]) {
+            pushStore.subscriptions[sub.id].lastDeliveryAt = nowIso;
+            pushStore.subscriptions[sub.id].lastError = '';
+            dirty = true;
+            if (hasFirestoreAdminCredentials()) {
+              void adminUpsertFirestoreDoc('push_subscriptions', sub.id, {
+                ...pushStore.subscriptions[sub.id],
+              }).catch(() => {});
+            }
+          }
         } catch (err) {
           failed += 1;
           const statusCode =
             err && typeof err === 'object' && 'statusCode' in err
               ? Number((err as { statusCode?: number }).statusCode)
               : 0;
+          const rawMsg =
+            err instanceof Error
+              ? err.message
+              : statusCode
+                ? `HTTP ${statusCode}`
+                : 'Push send error';
+          const shortErr = (statusCode ? `HTTP ${statusCode}: ` : '') + rawMsg.slice(0, 140);
+          if (errors.length < 5 && !errors.includes(shortErr)) {
+            errors.push(shortErr);
+          }
           if (statusCode === 404 || statusCode === 410) {
             delete pushStore.subscriptions[sub.id];
             removed += 1;
+            dirty = true;
             if (hasFirestoreAdminCredentials()) {
               void adminDeleteFirestoreDoc('push_subscriptions', sub.id).catch(() => {});
+            }
+          } else if (pushStore.subscriptions[sub.id]) {
+            pushStore.subscriptions[sub.id].lastError = shortErr;
+            dirty = true;
+            if (hasFirestoreAdminCredentials()) {
+              void adminUpsertFirestoreDoc('push_subscriptions', sub.id, {
+                ...pushStore.subscriptions[sub.id],
+              }).catch(() => {});
             }
           }
         }
@@ -956,8 +1148,8 @@ async function dispatchWebPush(
     );
   }
 
-  if (removed > 0) schedulePushFlush();
-  return { sent, failed, removed };
+  if (removed > 0 || dirty) schedulePushFlush();
+  return { sent, failed, removed, errors };
 }
 
 export async function sendTestPushToEndpoint(endpoint: string, lang: 'ar' | 'en' = 'ar') {
@@ -3017,6 +3209,23 @@ export async function hydratePushSubscriptionsFromFirestore(
           selectedSlugs: sanitizeSlugList(d.selectedSlugs),
           adminBroadcasts: d.adminBroadcasts !== false,
           dailyReport24h: d.dailyReport24h !== false,
+          notifPosts: d.notifPosts !== false,
+          notifMentions: d.notifMentions !== false,
+          notifReplies: d.notifReplies !== false,
+          notifDms: d.notifDms !== false,
+          notifAdminAlerts: d.notifAdminAlerts !== false,
+          ownerUid: typeof d.ownerUid === 'string' ? d.ownerUid : undefined,
+          ownerEmail: typeof d.ownerEmail === 'string' ? d.ownerEmail : undefined,
+          ownerRole:
+            d.ownerRole === 'admin' || d.ownerRole === 'moderator' || d.ownerRole === 'user'
+              ? d.ownerRole
+              : undefined,
+          ownerPermissions: Array.isArray(d.ownerPermissions)
+            ? d.ownerPermissions.filter((p): p is string => typeof p === 'string').slice(0, 32)
+            : undefined,
+          vapidKeyHash: typeof d.vapidKeyHash === 'string' ? d.vapidKeyHash : undefined,
+          lastDeliveryAt: typeof d.lastDeliveryAt === 'string' ? d.lastDeliveryAt : undefined,
+          lastError: typeof d.lastError === 'string' ? d.lastError : undefined,
           lang: d.lang === 'en' ? 'en' : 'ar',
           updatedAt: incomingUpdated || new Date().toISOString(),
         };

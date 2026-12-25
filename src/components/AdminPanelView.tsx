@@ -33,6 +33,7 @@ import {
 } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
+  BellIcon,
   ChatIcon,
   CheckIcon,
   CloseIcon,
@@ -69,6 +70,7 @@ import { AdminCommunityTab } from './admin/AdminCommunityTab';
 import { AdminMediaTab } from './admin/AdminMediaTab';
 import { AdminScriptsTab } from './admin/AdminScriptsTab';
 import { AdminSecuritySuite } from './admin/AdminSecuritySuite';
+import { AdminNotificationsTab } from './admin/AdminNotificationsTab';
 
 interface AdminPanelViewProps {
   user: User;
@@ -1549,6 +1551,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         },
         { id: 'users', label: `${isAr ? 'الأعضاء' : 'Users'} (${usersList.length})`, desc: isAr ? 'الرتب والحظر والوقت' : 'Roles, bans & time', keywords: 'users members ban role admin watch time اعضاء حظر', icon: <ShieldIcon className="w-4 h-4 shrink-0" /> },
         { id: 'community', label: isAr ? 'الدردشة والتدقيق' : 'Shield & Audit', desc: isAr ? 'الإشراف والتصويتات والسجل' : 'Moderation & logs', keywords: 'chat polls broadcast audit logs moderation شات بلاغات', icon: <ChatIcon className="w-4 h-4 shrink-0" /> },
+        { id: 'notifications', label: isAr ? 'مركز الإشعارات' : 'Notifications Hub', desc: isAr ? 'القواعد، Webhook، وسجل التسليم' : 'Rules, webhook & logs', keywords: 'push notification webhook kick delivery log vapid اشعارات إشعارات تسليم', icon: <BellIcon className="w-4 h-4 shrink-0" /> },
       ],
     },
   ];
@@ -1572,6 +1575,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       { tab: 'catalog', title: isAr ? 'ستريمرز ريسبكت وطلبات إضافة القنوات' : 'Roster & Channel Requests', subtitle: isAr ? 'الستريمرز والطلبات' : 'Roster & Requests', keys: 'ستريمر streamer طلب قناة request' },
       { tab: 'users', title: isAr ? 'إدارة الأعضاء والرتب والحظر' : 'Manage Members, Roles & Bans', subtitle: isAr ? 'الأعضاء' : 'Users', keys: 'اعضاء users ban حظر مشرف' },
       { tab: 'community', title: isAr ? 'إشراف الدردشة والتصويتات والسجل' : 'Chat Moderation, Polls & Audit', subtitle: isAr ? 'الدردشة والتدقيق' : 'Shield & Audit', keys: 'دردشة شات تصويت poll بلاغ سجل audit' },
+      { tab: 'notifications', title: isAr ? 'مركز التحكم الكامل بالإشعارات و Kick Webhook' : 'Notification Control Center & Kick Webhook', subtitle: isAr ? 'مركز الإشعارات' : 'Notifications Hub', keys: 'اشعارات إشعارات push webhook kick تسليم delivery vapid' },
       { tab: 'overview', title: isAr ? 'فحص السيرفر والنسخ الاحتياطي' : 'Health Check & Auto Backups', subtitle: isAr ? 'القيادة والفحص' : 'Command', keys: 'فحص health backup نسخ احتياطي كاش cache' },
     ];
     return shortcuts.filter(
@@ -2043,6 +2047,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           onReloadDailyReport={loadDailyReportPreview}
           onTriggerTestDailyReport={handleTriggerTestDailyReport}
         />
+      )}
+
+      {tab === 'notifications' && (
+        <AdminNotificationsTab lang={lang} onToast={onToast} />
       )}
     </div>
   );

@@ -3,6 +3,7 @@ import { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, logFirestoreError, OperationType } from '../lib/firebase';
 import { fetchKickChannel, sanitizeSlug } from '../lib/kickApi';
+import { emitNotificationEvent } from '../lib/pushNotifications';
 import { Language } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { CheckIcon, CloseIcon, PlusIcon, SearchIcon } from './icons/CustomIcons';
@@ -136,6 +137,13 @@ export const ChannelRequestModal: React.FC<ChannelRequestModalProps> = ({
           status: 'pending',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+        });
+        void emitNotificationEvent({
+          type: 'admin_request',
+          refId: reqId,
+          channelSlug: cleanSlug,
+          title: `طلب إضافة قناة: ${cleanDisplay}`.slice(0, 120),
+          body: `${(userDisplayName || user.displayName || 'عضو').slice(0, 40)} طلب إضافة @${cleanSlug} (${cleanChar})`,
         });
         onSuccess(
           isAr ? 'تم إرسال طلبك للإدارة' : 'Request Submitted',

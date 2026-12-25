@@ -6,6 +6,7 @@ import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import { isPrivateOrLocalHost } from './kickShared.ts';
 import { dispatchBroadcastPush } from './analyticsAndPush.ts';
+import { routeNotificationEvent } from './notificationRouter.ts';
 
 interface FirebaseAppletConfig {
   projectId?: string;
@@ -1033,16 +1034,163 @@ export function registerCommunityRoutes(
         return;
       }
 
-      const result = await dispatchBroadcastPush(title, message, notificationId, {
+      const result = await routeNotificationEvent({
+        eventId: notificationId,
         type,
+        source: 'admin',
+        title,
+        body: message,
         url: safeUrl,
         channelSlug,
         image: safeImage,
-        sessionKey,
+        audience: type === 'live' && channelSlug ? 'channel_subscribers' : 'broadcast_custom',
       });
-      res.json({ ok: true, ...result });
+      res.json(result);
     } catch {
       res.status(500).json({ ok: false, error: 'تعذر إرسال إشعارات الخلفية حالياً.' });
+    }
+  });
+
+  // Authenticated Event Trigger Route for Member Actions (channel requests, feedback, posts, replies, mentions, DMs)
+  app.post('/api/notifications/event', verifyFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const uid = req.firebaseUser?.uid;
+      if (!uid) {
+        res.status(401).json({ ok: false, error: 'Authentication required' });
+        return;
+      }
+      if (!checkCommunityRateLimit(`notif_evt:${uid}`, 20, 60_000)) {
+        res.status(429).json({ ok: false, error: 'تم تجاوز حد إرسال الإشعارات مؤقتاً.' });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const eventType = typeof body.type === 'string' ? body.type : '';
+      const rawTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+      const rawBody = typeof body.body === 'string' ? body.body.trim().slice(0, 320) : '';
+      const rawRefId = typeof body.refId === 'string' ? body.refId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) : '';
+      const rawChannelSlug =
+        typeof body.channelSlug === 'string'
+          ? body.channelSlug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 64)
+          : undefined;
+
+      if (eventType === 'admin_request') {
+        const result = await routeNotificationEvent({
+          eventId: rawRefId ? `req_${rawRefId}` : undefined,
+          type: 'admin_request',
+          source: 'user_event',
+          title: rawTitle || 'طلب إضافة قناة جديدة',
+          body: rawBody || `تم تقديم طلب قناة جديد${rawChannelSlug ? `: @${rawChannelSlug}` : ''}`,
+          url: '/?view=admin',
+          channelSlug: rawChannelSlug,
+          audience: 'staff_by_permission',
+          requiredPermission: 'channels',
+        });
+        res.json({ ok: true, sent: result.sent, inAppCreated: result.inAppCreated });
+        return;
+      }
+
+      if (eventType === 'admin_feedback') {
+        const result = await routeNotificationEvent({
+          eventId: rawRefId ? `fb_${rawRefId}` : undefined,
+          type: 'admin_feedback',
+          source: 'user_event',
+          title: rawTitle || 'اقتراح أو بلاغ مشكلة جديد',
+          body: rawBody || 'وصل بلاغ أو اقتراح جديد في منصة RESPECT ZONE.',
+          url: '/?view=community',
+          audience: 'staff_by_permission',
+          requiredPermission: 'feedback',
+        });
+        res.json({ ok: true, sent: result.sent, inAppCreated: result.inAppCreated });
+        return;
+      }
+
+      if (eventType === 'dm') {
+        const targetUid = typeof body.targetUid === 'string' ? body.targetUid.trim().slice(0, 128) : '';
+        if (!targetUid || targetUid === uid) {
+          res.status(400).json({ ok: false, error: 'Invalid DM recipient' });
+          return;
+        }
+        const result = await routeNotificationEvent({
+          eventId: rawRefId ? `dm_${rawRefId}` : undefined,
+          type: 'dm',
+          source: 'user_event',
+          title: rawTitle || 'رسالة خاصة جديدة',
+          body: rawBody || 'لديك رسالة جديدة في الخاص.',
+          url: '/?view=community',
+          audience: 'user_uids',
+          targetUids: [targetUid],
+          excludeUid: uid,
+        });
+        res.json({ ok: true, sent: result.sent, inAppCreated: result.inAppCreated });
+        return;
+      }
+
+      if (eventType === 'reply') {
+        const targetUid = typeof body.targetUid === 'string' ? body.targetUid.trim().slice(0, 128) : '';
+        if (!targetUid || targetUid === uid) {
+          res.json({ ok: true, sent: 0, inAppCreated: 0 });
+          return;
+        }
+        const result = await routeNotificationEvent({
+          eventId: rawRefId ? `rep_${rawRefId}` : undefined,
+          type: 'reply',
+          source: 'user_event',
+          title: rawTitle || 'رد جديد على منشورك',
+          body: rawBody || 'قام عضو بالرد في المجتمع.',
+          url: '/?view=community',
+          audience: 'user_uids',
+          targetUids: [targetUid],
+          excludeUid: uid,
+        });
+        res.json({ ok: true, sent: result.sent, inAppCreated: result.inAppCreated });
+        return;
+      }
+
+      if (eventType === 'mention') {
+        const targetUids = Array.isArray(body.targetUids)
+          ? body.targetUids
+              .filter((x): x is string => typeof x === 'string' && x.trim().length > 0 && x !== uid)
+              .map((x) => x.trim().slice(0, 128))
+              .slice(0, 5)
+          : [];
+        if (targetUids.length === 0) {
+          res.json({ ok: true, sent: 0, inAppCreated: 0 });
+          return;
+        }
+        const result = await routeNotificationEvent({
+          eventId: rawRefId ? `men_${rawRefId}` : undefined,
+          type: 'mention',
+          source: 'user_event',
+          title: rawTitle || 'ذكرك أحد الأعضاء في المجتمع',
+          body: rawBody || 'افتح المجتمع لمشاهدة المنشن.',
+          url: '/?view=community',
+          audience: 'user_uids',
+          targetUids,
+          excludeUid: uid,
+        });
+        res.json({ ok: true, sent: result.sent, inAppCreated: result.inAppCreated });
+        return;
+      }
+
+      if (eventType === 'community_post') {
+        const result = await routeNotificationEvent({
+          eventId: rawRefId ? `post_${rawRefId}` : undefined,
+          type: 'community_post',
+          source: 'user_event',
+          title: rawTitle || 'منشور جديد في مجتمع RESPECT',
+          body: rawBody || 'شاهد آخر مشاركة في المجتمع الآن.',
+          url: '/?view=community',
+          audience: 'all',
+          excludeUid: uid,
+        });
+        res.json({ ok: true, sent: result.sent, inAppCreated: result.inAppCreated });
+        return;
+      }
+
+      res.status(400).json({ ok: false, error: 'Unsupported notification event type' });
+    } catch {
+      res.status(500).json({ ok: false, error: 'تعذر معالجة حدث الإشعار حالياً.' });
     }
   });
 }
